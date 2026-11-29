@@ -33,7 +33,6 @@ import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import { LocalGitToolchainScanBanner } from '../repo/toolchain/LocalGitToolchainScanBanner'
 import { SeveredTerminalDaemonBanner } from '../maintenance/terminal-daemon/SeveredTerminalDaemonBanner'
 import { StalledTerminalDaemonBanner } from '../maintenance/terminal-daemon/StalledTerminalDaemonBanner'
-import { SidebarBotsSection } from '@/components/bots/SidebarBotsSection'
 import { SidebarBotsSplit, SidebarProjectsListSlot } from './SidebarBotsSplit'
 import { SidebarContentViewport } from './SidebarContentViewport'
 import { SidebarSectionDragOverlay } from './SidebarSectionDragOverlay'
@@ -52,6 +51,9 @@ import { WorktreeCardsUpdateNotice } from './workspace-card/template/WorktreeCar
 
 // Load the shared Activity badge/list pipeline after the sidebar shell.
 const SidebarAgentsList = lazyWithRetry(() => import('../activity/sidebar/SidebarAgentsList'))
+const SidebarBotsSection = lazyWithRetry(() =>
+  import('@/components/bots/SidebarBotsSection').then((m) => ({ default: m.SidebarBotsSection }))
+)
 
 const WorktreeMetaDialog = lazyWithRetry(
   () => import('./workspace-card/metadata/WorktreeMetaDialog')
@@ -75,8 +77,6 @@ const AgentDashboardSidebarHost = lazyWithRetry(
   () => import('../dashboard/sidebar/AgentDashboardSidebarHost')
 )
 
-const MIN_WIDTH = 220
-const MAX_WIDTH = 500
 const sidebarSectionDragModifiers: Modifier[] = [
   ({ draggingNodeRect, scrollableAncestorRects: [viewport], transform }) => ({
     ...transform,
@@ -99,15 +99,13 @@ const WORKTREE_SIDEBAR_RESIZE_HANDLE_UNDER_DRAWER_CLASS_NAME = '-right-1.5 w-3'
 export const WORKTREE_SIDEBAR_RESIZE_HANDLE_LINE_CLASS_NAME =
   'pointer-events-none absolute -right-px top-0 z-20 h-full w-px bg-transparent transition-colors peer-hover:bg-ring/50 peer-active:bg-ring'
 
-type SidebarProps = {
-  worktreeScrollOffsetRef: React.MutableRefObject<number>
-  worktreeScrollAnchorRef: React.MutableRefObject<VirtualizedScrollAnchor>
-}
-
 function Sidebar({
   worktreeScrollOffsetRef,
   worktreeScrollAnchorRef
-}: SidebarProps): React.JSX.Element {
+}: {
+  worktreeScrollOffsetRef: React.MutableRefObject<number>
+  worktreeScrollAnchorRef: React.MutableRefObject<VirtualizedScrollAnchor>
+}): React.JSX.Element {
   // Whether the list shows: collapsed on a rail page (rail on) while the saved choice stays.
   const sidebarOpen = useAppStore(selectWorkspaceListOpen)
   // Why the saved choice: a rail page only hides the rows (zero width, inert), so their drafts, open dialogs, sort
@@ -202,8 +200,8 @@ function Sidebar({
   const { containerRef, onResizeStart, isResizing } = useSidebarResize<HTMLDivElement>({
     isOpen: sidebarOpen,
     width: sidebarWidth,
-    minWidth: MIN_WIDTH,
-    maxWidth: MAX_WIDTH,
+    minWidth: 220,
+    maxWidth: 500,
     deltaSign: 1,
     setWidth: setSidebarWidth,
     onDraftWidthChange: setSidebarLiveWidth
@@ -239,7 +237,9 @@ function Sidebar({
       projectsCollapsed={projectsCollapsed}
       projectsFirst={projectsFirst}
     >
-      <SidebarBotsSection onOpenBot={closeWorkspaceBoard} reorderable />
+      <React.Suspense fallback={null}>
+        <SidebarBotsSection onOpenBot={closeWorkspaceBoard} reorderable />
+      </React.Suspense>
     </SidebarBotsSplit>
   ) : null
   const projectsSection = (
@@ -277,8 +277,8 @@ function Sidebar({
   )
 
   return (
+    // Why: the handle lives outside the clipped sidebar so its outer half isn't cut off.
     <TooltipProvider>
-      {/* Why: the handle lives outside the clipped sidebar so its outer half isn't cut off. */}
       <div className="relative flex min-h-0 flex-shrink-0 scrollbar-sleek-parent">
         <div
           ref={sidebarRef}
