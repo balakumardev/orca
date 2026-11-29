@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import type { UpdateCheckOptions } from '../../../shared/updater/update-status-types'
-import { isAutoUpdateDisabledForBuild } from '../lifecycle/updater-state'
+import { isAutoUpdateDisabledForBuild, type UpdateInstallTrigger } from '../lifecycle/updater-state'
 import { UpdaterSetup, type UpdaterSetupOptions } from '../lifecycle/updater-setup'
 import { isMacInstallRequested } from '../mac-install/updater-mac-install'
 import { createDefaultCustomUpdater } from './custom-updater-defaults'
@@ -48,11 +48,14 @@ export class CustomUpdaterSetup extends UpdaterSetup {
     super.downloadUpdate()
   }
 
-  override quitAndInstall(): void {
+  override quitAndInstall(
+    trigger: UpdateInstallTrigger = 'manual',
+    isCurrentTeamRestart?: () => boolean
+  ): void {
     if (this.customUpdater?.quitAndInstall()) {
       return
     }
-    super.quitAndInstall()
+    super.quitAndInstall(trigger, isCurrentTeamRestart)
   }
 
   // A staged fork update swaps through Electron's native Squirrel. electron-updater is never loaded on a custom

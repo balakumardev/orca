@@ -15,9 +15,21 @@ import type { UpdaterSetupOptions } from './lifecycle/updater-setup'
 import { CustomUpdaterSetup } from './custom/custom-updater-setup'
 import type { UpdateInstallMode } from './lifecycle/updater-state'
 import { setDesktopReportUpdateStatus } from '../orca-profiles/cloud-auth/desktop-client-report'
+import { registerUpdaterService } from './updater-service-slot'
 
 const updater = new CustomUpdaterSetup()
 setDesktopReportUpdateStatus(() => updater.getUpdateStatus())
+registerUpdaterService({
+  getUpdateStatus: () => updater.getUpdateStatus(),
+  isQuittingForUpdate: () => updater.isQuittingForUpdate(),
+  isNativeUpdateInstallUnderWay: () => updater.isNativeUpdateInstallUnderWay(),
+  applyTeamPolicyBeforeQuit: () => updater.applyTeamPolicyBeforeQuit(),
+  applyAutomaticUpdatesSetting: (enabled) => {
+    if (enabled === true) {
+      updater.applyAutomaticUpdatesSetting()
+    }
+  }
+})
 
 export function resolveUpdateInstallMode(isServeMode: boolean): UpdateInstallMode {
   return updater.resolveUpdateInstallMode(isServeMode)
@@ -69,7 +81,7 @@ export function downloadUpdate(): void {
 }
 
 export function quitAndInstall(): void {
-  updater.quitAndInstall()
+  updater.quitAndInstall('manual')
 }
 
 export function snoozeRequiredUpdate(): Promise<void> {

@@ -63,9 +63,15 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   ): boolean | undefined =>
     this.liveOwnerOrNull(sessionId)?.permissionModeRequiresAcquisition?.(sessionId, mode)
 
+  launchAccountKey = (sessionId: string): string | null =>
+    this.liveOwnerOrNull(sessionId)?.launchAccountKey?.(sessionId) ?? null
+
   applyPermissionMode: NonNullable<Adapter['applyPermissionMode']> = async (input) => {
     await this.liveOwnerOrNull(input.sessionId)?.applyPermissionMode?.(input)
   }
+
+  permissionPickedWhileStarting: NonNullable<Adapter['permissionPickedWhileStarting']> = (input) =>
+    this.liveOwnerOrNull(input.sessionId)?.permissionPickedWhileStarting?.(input)
 
   runningPermissionMode: NonNullable<Adapter['runningPermissionMode']> = (sessionId) =>
     this.liveOwnerOrNull(sessionId)?.runningPermissionMode?.(sessionId)
@@ -103,11 +109,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
       input.record.provider
     )?.adapter.nameProviderConversation?.(input)
 
-  stopProviderNaming = (): void => {
-    for (const adapter of this.adapters()) {
-      adapter.stopProviderNaming?.()
-    }
-  }
+  stopProviderNaming = (): void =>
+    this.adapters().forEach((adapter) => adapter.stopProviderNaming?.())
 
   // Every adapter, so a session still starting hears it; only one that holds the session acts.
   promptSuggestionInterestChanged = (sessionId: string, wanted: boolean): void => {
@@ -118,8 +121,7 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
 
   // Renaming an unloaded Codex chat prepares a new provider before it reaches the spawn fence.
   renameProviderSession: NonNullable<Adapter['renameProviderSession']> = (input) => {
-    const { sessionId, provider } = input.record
-    const adapter = this.capabilityOwner(sessionId, provider)?.adapter
+    const adapter = this.capabilityOwner(input.record.sessionId, input.record.provider)?.adapter
     return sourceUpdate.start(() => adapter?.renameProviderSession?.(input) ?? Promise.resolve())
   }
 
@@ -158,6 +160,9 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     this.liveOwnerOrNull(id)?.relayOpenWork?.(id, rootTurnRunning) ?? null
 
   liveTurnId = (id: string) => this.liveOwnerOrNull(id)?.liveTurnId?.(id)
+
+  keptLaunchOutgrown = (id: string, toolsOutdated: boolean, owesWork: () => Promise<boolean>) =>
+    this.liveOwnerOrNull(id)?.keptLaunchOutgrown?.(id, toolsOutdated, owesWork)
 
   steeringMode = (id: string) => this.liveOwnerOrNull(id)?.steeringMode?.(id)
 
@@ -245,20 +250,16 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
 
   generateText: NonNullable<Adapter['generateText']> = (input) => {
     const { adapter } = this.requireAgent(input)
+    const unavailable = `${input.agent} cannot run an independent text task`
     // Independent tasks can own children without reserving a session route.
-    return sourceUpdate.start(
-      () => adapter.generateText?.(input),
-      `${input.agent} cannot run an independent text task`
-    )
+    return sourceUpdate.start(() => adapter.generateText?.(input), unavailable)
   }
 
   copyConversation: NonNullable<Adapter['copyConversation']> = (input) => {
     const { adapter } = this.requireAgent(input.identity)
+    const unavailable = `${input.identity.agent} cannot copy a conversation`
     // A copy may acquire a provider before its destination has a session route.
-    return sourceUpdate.start(
-      () => adapter.copyConversation?.(input),
-      `${input.identity.agent} cannot copy a conversation`
-    )
+    return sourceUpdate.start(() => adapter.copyConversation?.(input), unavailable)
   }
 
   closeSession: NonNullable<Adapter['closeSession']> = (...args) =>
