@@ -311,7 +311,7 @@ world old; dview 43; jq -n '[{user: {login: "balakumardev"}}]' > "$FIX/revcommen
 run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person left an inline review comment"
 world old; dview 43 "$OLD_SHA" "[needs manual merge] Sync upstream v1.4.258 (mine)"
 run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "its title was edited"
-world old; dview 43; jq '. + {body: "> [!CAUTION]\n> **Rotate DEEPINFRA_API_KEY.**"}' "$FIX/view-43.json" > "$FIX/v.tmp" && mv "$FIX/v.tmp" "$FIX/view-43.json"
+world old; dview 43; jq '. + {body: "> [!CAUTION]\n> **Rotate OCGO_API_KEY.**"}' "$FIX/view-43.json" > "$FIX/v.tmp" && mv "$FIX/v.tmp" "$FIX/view-43.json"
 run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "its description carries a key-leak banner"
 world old; dview 43; rm "$FIX/events-43.json"
 run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "its events cannot be read (never read as 'nobody acted')"

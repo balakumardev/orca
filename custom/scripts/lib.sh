@@ -37,20 +37,15 @@ branch_sha() {
 # model_api_refused STATUS: the model provider turned the call away for a reason only a person can fix (401/403: key rejected, 402: no balance).
 model_api_refused() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 401 ] && [ "$1" -le 403 ]; }
 
-# deepinfra_prices MODEL: dollars per million tokens as DeepInfra bills them now, "IN OUT CACHED", from its public model list with the
-# promotional discount applied (the listed prices are before it; the cached price is a fraction of the input price). Prints nothing when
-# the list cannot be read or has no usable entry for the model: the caller then uses its built-in table.
-deepinfra_prices() {
-  local out
-  out="$(curl -fsS --max-time 20 "${DEEPINFRA_MODELS_URL:-https://api.deepinfra.com/models/list}" 2>/dev/null | jq -r --arg m "$1" '
-    [.[] | select(.model_name == $m and .pricing.type == "tokens") | .pricing][0]
-    | select(. != null and (.cents_per_input_token | type) == "number" and (.cents_per_output_token | type) == "number")
-    | (.discount // 0 | if type == "number" and . >= 0 and . < 1 then . else 0 end) as $d
-    | (.rate_per_input_token_cached // 1 | if type == "number" and . >= 0 and . <= 1 then . else 1 end) as $c
-    | (.cents_per_input_token * 1e4 * (1 - $d)) as $in
-    | [$in, (.cents_per_output_token * 1e4 * (1 - $d)), ($in * $c)]
-    | map(. * 1e6 | round / 1e6 | tostring) | join(" ")' 2>/dev/null)" || out=""
-  if [[ "$out" =~ ^[0-9.e-]+\ [0-9.e-]+\ [0-9.e-]+$ ]]; then printf '%s' "$out"; fi
+# model_prices MODEL: dollars per million tokens, "IN OUT CACHED" (cached = cache READ), from the built-in table of the models the agent runs on
+# (the OCGO account's price list). Prints nothing for a model that is not in the table: the caller stops, so no round is priced by a guess.
+# Cache WRITE is $0.12 for deepseek-v4.1-flash (the same as its input price, so the cache-creation tokens that `agent_usage_tokens` counts with the
+# fresh input are priced exactly) and $0.125 for claude-haiku-5-5 (a round is priced at its main model's rates, so that figure is not applied).
+model_prices() {
+  case "$1" in
+    deepseek-v4.1-flash) printf '0.12 0.48 0.0024' ;;
+    claude-haiku-5-5) printf '0.10 0.50 0.01' ;;
+  esac
   return 0
 }
 

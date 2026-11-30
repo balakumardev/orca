@@ -4,7 +4,7 @@ name: custom-agent
 # Trust model (the reason this is its own job):
 #   - The job has a read-only token and `persist-credentials: false`: the model can write nothing to GitHub.
 #   - It runs ONLY from the `custom` branch (the `agent` environment's branch policy), because the environment holds
-#     DEEPINFRA_API_KEY. A rehearsal from a feature branch skips this job; see the PR description for how to exercise it.
+#     OCGO_API_KEY. A rehearsal from a feature branch skips this job; see the PR description for how to exercise it.
 #   - No repository code runs as the runner user before the key-bearing step. The agent's own shell (pnpm, vitest, tsc, oxfmt)
 #     runs in a COPY of the tree as another OS user without sudo, set up by `agent-sandbox.sh setup` in a step that holds no
 #     key (the dependency install runs there, as that user). The key is in the environment of exactly one step (`Run the
@@ -73,9 +73,9 @@ on:
         description: Number of places where the API key (or a derived form of it) was found after the model ran. 0 = none. 'unknown' = the run step failed or was cancelled before its leak check finished (the round then uploads nothing). A count stops the later agent rounds; 'unknown' or no value stops them only when this job succeeded (custom-sync.yml).
         value: ${{ jobs.agent.outputs.key_leaks }}
     secrets:
-      DEEPINFRA_API_KEY:
+      OCGO_API_KEY:
         description: >-
-          The DeepInfra API key. It is stored in the `agent` environment. GitHub only resolves a secret inside a called
+          The OCGO API key (for https://ocgo.coolsolve.com). It is stored in the `agent` environment. GitHub only resolves a secret inside a called
           workflow when the caller passes it BY NAME, and then gives this job (which declares `environment: agent`) the
           environment's value. Never use `secrets: inherit` here: it would hand over every secret.
         required: true
@@ -184,7 +184,7 @@ jobs:
           # 1 only when the sandbox step succeeded: then the agent's commands run as another user, in a copy, with no key.
           # Otherwise the agent keeps its old read-only tools; it never gets a shell outside the sandbox.
           AGENT_SANDBOX: ${{ steps.sandbox.outputs.ready == 'true' && '1' || '0' }}
-          DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
+          OCGO_API_KEY: ${{ secrets.OCGO_API_KEY }}
         run: bash "$TOOLS_DIR/agent-round.sh" run
       - name: Copy back what the agent changed (no key in this step)
         if: always() && steps.sandbox.outputs.ready == 'true' && steps.run.outputs.key_leaks == '0'

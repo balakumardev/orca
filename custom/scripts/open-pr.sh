@@ -107,9 +107,9 @@ check_branch_may_go() {
 if jq -e '.unresolved == true and ((.agent.rounds // []) | length > 0) and all(.agent.rounds[]; ((.api_status // 0) >= 401 and (.api_status // 0) <= 403))' "$FACTS" >/dev/null; then
   refused="$(jq -r '[.agent.rounds[].api_status] | max' "$FACTS")"
   model_api_refused "$refused" || die "the facts of $branch carry an api_status that is not a refusal: '$refused'"
-  printf '::error title=No PR opened: the model API refused every round::HTTP %s on every model round of %s, nothing was resolved. Fix the DeepInfra balance or DEEPINFRA_API_KEY; the next scheduled sync starts this tag over by itself.\n' "$refused" "$branch" >&2
+  printf '::error title=No PR opened: the model API refused every round::HTTP %s on every model round of %s, nothing was resolved. Fix the OCGO balance or OCGO_API_KEY; the next scheduled sync starts this tag over by itself.\n' "$refused" "$branch" >&2
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    printf '### custom-sync: no PR opened for %s\nThe model API refused every round (HTTP %s) and nothing was resolved. A draft PR would block the retry, so none was opened. Fix the DeepInfra balance or DEEPINFRA_API_KEY; the next scheduled sync starts this tag over (after 3 failed syncs in 24 h scheduled syncs pause by themselves: then dispatch custom-sync by hand).\n' "$branch" "$refused" >>"$GITHUB_STEP_SUMMARY"
+    printf '### custom-sync: no PR opened for %s\nThe model API refused every round (HTTP %s) and nothing was resolved. A draft PR would block the retry, so none was opened. Fix the OCGO balance or OCGO_API_KEY; the next scheduled sync starts this tag over (after 3 failed syncs in 24 h scheduled syncs pause by themselves: then dispatch custom-sync by hand).\n' "$branch" "$refused" >>"$GITHUB_STEP_SUMMARY"
   fi
   exit 1
 fi

@@ -14,7 +14,6 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
-export DEEPINFRA_MODELS_URL="file:///nonexistent"
 unset GITHUB_OUTPUT GITHUB_STEP_SUMMARY AGENT_STOP_MAX_BLOCKS AGENT_STOP_BUDGET_SECONDS AGENT_STOP_CHECK_TIMEOUT
 FAKE_KEY="fake-key-0123456789abcdefghijklmnopqrstuvwxyz"
 fails=0
@@ -121,7 +120,7 @@ round() {
          && { [ "${HOOK:-1}" = 1 ] || stop='{"installed":false,"why":"the test turned it off"}'; } \
          && jq -n -c --arg repo "$sbx/repo" --arg path "$bin:$PATH" --argjson stop "$stop" '{user: "agentrun", repo: $repo, path: $path, dependencies_installed: false, stop_hook: $stop}' > "$out/sandbox.json" \
          && printf '%s' "$etc/managed-settings.json" > "$bin/managed-path" && printf '%s' "$out/sandbox.json" > "$bin/sandbox-json-path-target"; }; } \
-    && env "${env_[@]}" DEEPINFRA_API_KEY="$FAKE_KEY" ${STOP_ENV:-} bash "$scripts/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
+    && env "${env_[@]}" OCGO_API_KEY="$FAKE_KEY" ${STOP_ENV:-} bash "$scripts/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
     && { [ -n "${NOSANDBOX:-}" ] || AGENT_SANDBOX_SUDO=none AGENT_SANDBOX_DIR="$sbx" SYNC_OUT="$out" bash "$scripts/agent-sandbox.sh" collect > "$tmp/$name.collect.log" 2>&1; } \
     && env "${env_[@]}" GITHUB_STEP_SUMMARY="$tmp/$name.summary" bash "$scripts/agent-round.sh" finish > "$tmp/$name.finish.log" 2>&1
   ) || { bad "round $name ran to the end"; sed 's/^/    /' "$tmp/$name".*.log | tail -n 30; return 1; }

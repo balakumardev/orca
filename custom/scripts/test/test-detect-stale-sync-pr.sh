@@ -370,7 +370,7 @@ run; expect_stop "the description cannot be read: left alone" "description could
 # A key leak is for a person to rotate and decide, never retried by itself.
 reset; pristine; failed_draft
 # shellcheck disable=SC2016 # the backticks are markdown, not a command substitution
-printf '%s' '{"body": "> [!CAUTION]\n> **The agent output contained the API key; its edits were discarded. Rotate DEEPINFRA_API_KEY.**\n> - Round 1: `a.ts`\n\n**Merge with a MERGE COMMIT**"}' > "$FIX/view-43.json"
+printf '%s' '{"body": "> [!CAUTION]\n> **The agent output contained the API key; its edits were discarded. Rotate OCGO_API_KEY.**\n> - Round 1: `a.ts`\n\n**Merge with a MERGE COMMIT**"}' > "$FIX/view-43.json"
 run; expect_stop "a draft with a key-leak banner is left for a person to rotate the key" "key-leak warning"
 
 # The rest of the safety list still holds for a draft.

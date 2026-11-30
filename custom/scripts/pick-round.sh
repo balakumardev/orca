@@ -30,7 +30,7 @@ jq -s '[.[] | (.agent.rounds // [])[]] | unique_by(.round) | sort_by(.round)' "$
 spent_rounds="$(jq '[.[] | select(.skipped != true)] | length' "$all/agent-rounds.json")"
 if [ "$spent_rounds" -gt 0 ]; then
   spent="$(jq -r '[.[].estimated_cost_usd // 0] | add // 0' "$all/agent-rounds.json")"
-  spent_line="$(LC_ALL=C awk -v t="$spent" -v n="$spent_rounds" 'BEGIN { printf "Model cost of this run: $%.3f over %d model round(s). An estimate from the tokens the CLI reported, at DeepInfra prices with cached input at the cached rate; each agent job summary has the round by round figures.", t, n }')"
+  spent_line="$(LC_ALL=C awk -v t="$spent" -v n="$spent_rounds" 'BEGIN { printf "Model cost of this run: $%.3f over %d model round(s). An estimate from the tokens the CLI reported, at the built-in model prices with cached input at the cached rate; each agent job summary has the round by round figures.", t, n }')"
   log "$spent_line"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '### custom-sync: model cost\n%s\n' "$spent_line" >> "$GITHUB_STEP_SUMMARY"; fi
 fi

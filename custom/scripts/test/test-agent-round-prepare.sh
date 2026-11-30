@@ -23,7 +23,6 @@ scripts="${SCRIPTS_DIR:-$new_scripts}" # the scripts under test; a copy with the
 for tool in git jq node awk base64 od rev openssl; do command -v "$tool" >/dev/null 2>&1 || { echo "missing tool: $tool"; exit 2; }; done
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-export DEEPINFRA_MODELS_URL="file:///nonexistent" # finish looks the prices up; never from the network in a test
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 unset GITHUB_OUTPUT GITHUB_STEP_SUMMARY
@@ -108,7 +107,7 @@ round() {
   # An && chain: this subshell sits in an `||` list, where `set -e` is off, so every step must be chained to stop the next one.
   ( cd "$repo" \
     && env "${env_[@]}" bash "$sd/agent-round.sh" prepare > "$tmp/$name.prepare.log" 2>&1 \
-    && env "${env_[@]}" DEEPINFRA_API_KEY="$FAKE_KEY" bash "$sd/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
+    && env "${env_[@]}" OCGO_API_KEY="$FAKE_KEY" bash "$sd/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
     && env "${env_[@]}" GITHUB_STEP_SUMMARY="$tmp/$name.summary" bash "$sd/agent-round.sh" finish > "$tmp/$name.finish.log" 2>&1
   ) || { bad "round $name ran to the end"; sed 's/^/    /' "$tmp/$name".*.log | tail -n 8; return 1; }
   ok "round $name ran to the end"

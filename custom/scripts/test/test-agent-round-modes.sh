@@ -9,13 +9,6 @@ scripts="${SCRIPTS_DIR:-$(cd "$here/.." && pwd)}" # the scripts under test; a co
 for tool in git jq node awk base64 od rev openssl; do command -v "$tool" >/dev/null 2>&1 || { echo "missing tool: $tool"; exit 2; }; done
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-# The prices finish looks up: a made-up copy of DeepInfra's public model list (never the network in a test). The values are the real ones of
-# 2026-11-22: Flash-1017 listed at 0.00002 / 0.00006 cents per token with a 0.51 discount, Pro at 0.00013 / 0.00026 with none.
-cat > "$tmp/models-list.json" <<'JSON'
-[{"model_name":"deepseek-ai/DeepSeek-V4.1-Flash-1017","type":"text-generation","pricing":{"type":"tokens","discount":0.51,"cents_per_input_token":0.00002,"cents_per_output_token":0.00006,"rate_per_input_token_cached":0.03}},
- {"model_name":"deepseek-ai/DeepSeek-V4-Pro-0813","type":"text-generation","pricing":{"type":"tokens","discount":null,"cents_per_input_token":0.00013,"cents_per_output_token":0.00026,"rate_per_input_token_cached":0.07692308}}]
-JSON
-export DEEPINFRA_MODELS_URL="file://$tmp/models-list.json"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 unset GITHUB_OUTPUT GITHUB_STEP_SUMMARY
@@ -107,7 +100,7 @@ case "$mode" in
     big="$(awk 'BEGIN { for (i = 0; i < 400; i++) printf "filler line %d of a long report\\n", i }')"
     jq -n --arg big "$big" '{type:"result",subtype:"success",is_error:false,num_turns:3,usage:{input_tokens:10,output_tokens:5},result:($big + "\nLOST-LINES src/a.ts: restored in src/a.ts (x)\n   LOST-LINES src/b.tsx: already provided by src/b.tsx\nLOST-LINES src/c.ts: left, because y\nnot a LOST-LINES line\nLOST-LINES nocolon\n")}' ;;
   lastturn) # the real round 1 of the 2026-11-22 run: `usage` is only the last turn (1 turn), modelUsage holds the whole session
-    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"merged","usage":{"input_tokens":333,"cache_creation_input_tokens":0,"cache_read_input_tokens":22656,"output_tokens":235},"modelUsage":{"deepseek-ai/DeepSeek-V4.1-Flash-1017":{"inputTokens":92260,"outputTokens":47993,"cacheReadInputTokens":5733504,"cacheCreationInputTokens":0,"costUSD":4.527877}}}\n' ;;
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"merged","usage":{"input_tokens":333,"cache_creation_input_tokens":0,"cache_read_input_tokens":22656,"output_tokens":235},"modelUsage":{"deepseek-v4.1-flash":{"inputTokens":92260,"outputTokens":47993,"cacheReadInputTokens":5733504,"cacheCreationInputTokens":0,"costUSD":4.527877}}}\n' ;;
   refused) # the API turns the call away at once (no balance): the CLI reports it in its JSON and exits 1, nothing is edited
     printf '{"type":"result","subtype":"success","is_error":true,"api_error_status":402,"num_turns":1,"result":"API Error: 402 You need positive balance to do inference.","usage":{"input_tokens":0,"output_tokens":0}}\n'
     exit 1 ;;
@@ -130,7 +123,7 @@ round() {
   ( cd "$repo" \
     && env "${env_[@]}" bash "$scripts/agent-round.sh" prepare > "$tmp/$name.prepare.log" 2>&1 \
     && { [ -z "${FORGE_EXTRA:-}" ] || printf '%s\n' "$FORGE_EXTRA" >> "$tmp/$name.out/extra-edit-files.txt"; } \
-    && env "${env_[@]}" DEEPINFRA_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
+    && env "${env_[@]}" OCGO_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
     && env "${env_[@]}" GITHUB_STEP_SUMMARY="$tmp/$name.summary" bash "$scripts/agent-round.sh" finish > "$tmp/$name.finish.log" 2>&1
   ) || { bad "round $name ran to the end"; sed 's/^/    /' "$tmp/$name".*.log | tail -n 30; return 1; }
   ok "round $name ran to the end"
@@ -342,34 +335,31 @@ round f1 first refused 1 flash
 check "refused: the HTTP status is in the facts" test "$(facts f1 '.agent.rounds[-1].api_status')" = 402
 check "refused: nothing is resolved" test "$(facts f1 .unresolved)" = true
 check "refused: the job summary names the refusal" grep -q 'Result: ended: the model API refused the call (HTTP 402)' "$tmp/f1.summary"
-check "refused: an error annotation says what to fix" grep -q -F '::error title=Model API refused the call::Round 1: HTTP 402. The DeepInfra account has no balance' "$tmp/f1.finish.log"
+check "refused: an error annotation says what to fix" grep -q -F '::error title=Model API refused the call::Round 1: HTTP 402. The OCGO account has no balance or quota left' "$tmp/f1.finish.log"
 check "refused: the API's own text is not echoed into a workflow command" test -z "$(grep -F 'positive balance' "$tmp/f1.finish.log" || true)"
 check "an ordinary round records no refusal" test "$(facts r1 '.agent.rounds[-1].api_status')" = 0
 
-echo "what a round costs: cached input at the cached price, the discount applied, the prices read from DeepInfra"
+echo "what a round costs: cached input at the cached price, at the built-in prices of the model"
 round c1 first costly 1 flash
 check "cost: the cached tokens are recorded" test "$(facts c1 '.agent.rounds[-1].cached_tokens')" = 4741632
 check "cost: the prompt tokens are all of them" test "$(facts c1 '.agent.rounds[-1].input_tokens')" = 4849914
-check "cost: Flash is priced at the discounted rates DeepInfra lists (per million: 0.098 in, 0.00294 cached, 0.294 out)" test "$(facts c1 '[.agent.rounds[-1] | .price_in, .price_cached, .price_out] | join(" ")')" = "0.098 0.00294 0.294"
-check "cost: the price source is the live list" test "$(facts c1 '.agent.rounds[-1].price_source')" = live
-check "cost: about 4 cents, not the 99 cents of pricing every cached token in full" test "$(facts c1 '.agent.rounds[-1].estimated_cost_usd')" = 0.0364
-check "cost: the job summary shows it in bold with its basis" grep -q -F '**estimated $0.0364** (4849914 prompt tokens, 4741632 of them cached; 40358 output; per million tokens $0.098 in, $0.00294 cached, $0.294 out; prices: live)' "$tmp/c1.summary"
-check "cost: and the job log has a line for it" grep -q -F 'model cost of round 1: $0.0364' "$tmp/c1.finish.log"
-export DEEPINFRA_MODELS_URL="file:///nonexistent"
-round c2 first costly 1 flash
-export DEEPINFRA_MODELS_URL="file://$tmp/models-list.json"
-check "cost: with no readable price list the built-in table is used and says so" test "$(facts c2 '.agent.rounds[-1].price_source')" = table
-check "cost: the built-in table gives the same figure for today's prices" test "$(facts c2 '.agent.rounds[-1].estimated_cost_usd')" = 0.0364
+check "cost: Flash is priced at the built-in rates (per million: 0.12 in, 0.0024 cached, 0.48 out)" test "$(facts c1 '[.agent.rounds[-1] | .price_in, .price_cached, .price_out] | join(" ")')" = "0.12 0.0024 0.48"
+check "cost: the price source is the built-in table" test "$(facts c1 '.agent.rounds[-1].price_source')" = table
+check "cost: about 4 cents, not the 60 cents of pricing every cached token in full" test "$(facts c1 '.agent.rounds[-1].estimated_cost_usd')" = 0.0437
+check "cost: the job summary shows it in bold with its basis" grep -q -F '**estimated $0.0437** (4849914 prompt tokens, 4741632 of them cached; 40358 output; per million tokens $0.12 in, $0.0024 cached, $0.48 out; prices: table)' "$tmp/c1.summary"
+check "cost: and the job log has a line for it" grep -q -F 'model cost of round 1: $0.0437' "$tmp/c1.finish.log"
 round ll first lostlines 1 flash
 check "lost-lines: the stored report is cut but the LOST-LINES lines come from the full output" test "$(facts ll '[(.agent.rounds[-1].report | length > 5000), (.agent.rounds[-1].report | contains("LOST-LINES") | not)] | all')" = true
 check "lost-lines: three lines are kept, in order, indentation removed" test "$(facts ll '.agent.rounds[-1].lost_lines | join("|")')" = "LOST-LINES src/a.ts: restored in src/a.ts (x)|LOST-LINES src/b.tsx: already provided by src/b.tsx|LOST-LINES src/c.ts: left, because y"
 check "lost-lines: an ordinary round records an empty list" test "$(facts r1 '.agent.rounds[-1].lost_lines | length')" = 0
 round c4 first lastturn 1 flash
 check "cost: when usage is only the last turn the whole session is read from modelUsage (5825764 prompt tokens, 5733504 cached)" test "$(facts c4 '.agent.rounds[-1] | [.input_tokens, .cached_tokens, .output_tokens] | join(" ")')" = "5825764 5733504 47993"
-check "cost: and priced at 4 cents, not the 0.02 cents of one turn" test "$(facts c4 '.agent.rounds[-1].estimated_cost_usd')" = 0.0400
+check "cost: and priced at 5 cents, not the 0.02 cents of one turn" test "$(facts c4 '.agent.rounds[-1].estimated_cost_usd')" = 0.0479
 prepare_only nopro first 3 pro || true
 check "the Pro tier is refused, so no sync can reach that model" grep -q 'TIER must be flash' "$tmp/nopro.prepare.log"
 check "no Pro model name is left in the round script (the opus alias used to map to it)" test -z "$(grep -F 'Pro-0813' "$scripts/agent-round.sh" || true)"
+check "the round script names no model of the former route" test -z "$(grep -i -E 'deepinfra|Ling-3|deepseek-ai|Flash-1017' "$scripts/agent-round.sh" || true)"
+check "the plan names the model the account serves" test "$(facts c1 '.agent.rounds[-1].model')" = deepseek-v4.1-flash
 check "cost: and a round with a refused call costs nothing and looks nothing up" test "$(facts f1 '.agent.rounds[-1].estimated_cost_usd')" = 0.0000
 
 exit "$([ "$fails" -eq 0 ] && echo 0 || echo 1)"

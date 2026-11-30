@@ -203,7 +203,7 @@ jobs:
       base_sha: ${{ needs.detect.outputs.base_sha }}
       upstream_sha: ${{ needs.detect.outputs.upstream_sha }}
     secrets:
-      DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
+      OCGO_API_KEY: ${{ secrets.OCGO_API_KEY }}
 
   gates1:
     name: gates (round 1)
@@ -260,7 +260,7 @@ jobs:
       base_sha: ${{ needs.detect.outputs.base_sha }}
       upstream_sha: ${{ needs.detect.outputs.upstream_sha }}
     secrets:
-      DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
+      OCGO_API_KEY: ${{ secrets.OCGO_API_KEY }}
 
   gates2:
     name: gates (round 2)
@@ -350,7 +350,7 @@ jobs:
       base_sha: ${{ needs.detect.outputs.base_sha }}
       upstream_sha: ${{ needs.detect.outputs.upstream_sha }}
     secrets:
-      DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
+      OCGO_API_KEY: ${{ secrets.OCGO_API_KEY }}
 
   gates3:
     name: gates (round 3)

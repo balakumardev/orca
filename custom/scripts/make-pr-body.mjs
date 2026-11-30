@@ -414,14 +414,7 @@ if (agentRounds.length > 0) {
           `${esc(String(r.model).split('/').pop())}: $${r.price_in} in / $${r.price_cached} cached / $${r.price_out} out`
       )
       .join('; ')
-    const sources = [
-      ...new Set(
-        priced.map((r) =>
-          r.price_source === 'live' ? "DeepInfra's current price list" : 'the built-in price table'
-        )
-      )
-    ].join(' and ')
-    modelBlock += `\nEstimated total: $${total.toFixed(3)}, from the tokens the CLI reported, at per-million-token prices of ${sources} (${rates}), cached input at the cached rate. The exact bill is on DeepInfra's usage page.\n\n`
+    modelBlock += `\nEstimated total: $${total.toFixed(3)}, from the tokens the CLI reported, at per-million-token prices of the built-in price table (${rates}), cached input at the cached rate. The exact bill is in the OCGO account.\n\n`
   } else {
     modelBlock += `\nEstimated total: $${total.toFixed(3)}.\n\n`
   }

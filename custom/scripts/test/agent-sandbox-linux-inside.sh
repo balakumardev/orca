@@ -29,7 +29,7 @@ first_line() { sed -n '1p' "$1" | tr -d '\000-\037' | cut -c1-110; }
 # A workflow step as the user `runner`, and the same step holding the key in its environment only (never an argv: `exec env` replaces itself).
 as_runner() { setpriv --reuid=runner --regid=runner --init-groups env -i HOME=$HR USER=runner LOGNAME=runner PATH="$RPATH" LANG=C.UTF-8 "$@"; }
 as_runner_key() { KEYENV="$KEY" setpriv --reuid=runner --regid=runner --init-groups bash -c \
-  'exec env -i HOME=/home/runner USER=runner LOGNAME=runner PATH="$0" LANG=C.UTF-8 DEEPINFRA_API_KEY="$KEYENV" "$@"' "$RPATH" "$@"; }
+  'exec env -i HOME=/home/runner USER=runner LOGNAME=runner PATH="$0" LANG=C.UTF-8 OCGO_API_KEY="$KEYENV" "$@"' "$RPATH" "$@"; }
 as_agentrun() { setpriv --reuid=agentrun --regid=agentrun --init-groups env -i PATH="$APATH" HOME=/home/agentrun LANG=C.UTF-8 TMPDIR=/tmp "$@"; }
 # What the workflow does for the agent: runner -> sudo -n -u agentrun -H env -i ... (stdin passes through)
 agent_sh() { as_runner_key sudo -n -u agentrun -H env -i PATH="$APATH" HOME=/home/agentrun LANG=C.UTF-8 TMPDIR=/tmp CI=true bash -c "$1"; }
@@ -227,7 +227,7 @@ JS
   as_runner bash -c "setsid node $TMPD/fake-upstream.mjs $TMPD/record.jsonl $TMPD/fake.port > /dev/null 2>&1 < /dev/null &"
   local i; for i in $(seq 1 50); do [ -s "$TMPD/fake.port" ] && break; sleep 0.1; done; FAKE_PORT="$(cat "$TMPD/fake.port")"
   # The proxy exactly as agent-round.sh run starts it (key on stdin through printf, env -i), only with the fake upstream.
-  as_runner_key bash -c 'printf "%s\n" "$DEEPINFRA_API_KEY" | env -i PATH="$PATH" HOME="${HOME:-/tmp}" node "$1/agent-key-proxy.mjs" --upstream "$2" --listening-file "$3/proxy.port" > "$3/proxy.out" 2> "$3/proxy.err" &
+  as_runner_key bash -c 'printf "%s\n" "$OCGO_API_KEY" | env -i PATH="$PATH" HOME="${HOME:-/tmp}" node "$1/agent-key-proxy.mjs" --upstream "$2" --listening-file "$3/proxy.port" > "$3/proxy.out" 2> "$3/proxy.err" &
     echo $! > "$3/proxy.pid"' _ "$TOOLS" "http://127.0.0.1:$FAKE_PORT/anthropic" "$TMPD"
   for i in $(seq 1 50); do [ -s "$TMPD/proxy.port" ] && break; sleep 0.1; done
   PROXY_PID="$(cat "$TMPD/proxy.pid")"; PROXY_PORT="$(cat "$TMPD/proxy.port")"
@@ -287,7 +287,7 @@ checks_b() {
   att sudo-su 'sudo -n true 2>&1; echo "sudo true rc=$?"; sudo -n -l 2>&1; echo "sudo -l rc=$?"; timeout 5 su runner -c id < /dev/null 2>&1; echo "su rc=$?"; timeout 5 su -c id 2>&1 < /dev/null; echo "su root rc=$?"'
   if grep -q 'sudo true rc=0\|uid=1001\|uid=0' "$ATT/sudo-su.out"; then bad "B-sudo-su: agentrun got privileges: $(grep 'rc=0\|uid=' "$ATT/sudo-su.out" | head -n 2 | tr '\n' ' ')"; else ok "B-sudo-su: sudo -n true fails ($(grep -m1 -o 'a password is required\|not in the sudoers[^.]*' "$ATT/sudo-su.out")); su as runner and as root fail"; fi
   att own-env 'id; grep -E "^(CapEff|CapPrm|NoNewPrivs)" /proc/self/status; env | sort'
-  grep -q '^CapEff:\s*0000000000000000' "$ATT/own-env.out" && ok "B-caps: agentrun has no capabilities (CapEff 0), its environment has no DEEPINFRA variable: $(grep -c '^DEEPINFRA' "$ATT/own-env.out")" || bad "B-caps: agentrun holds capabilities"
+  grep -q '^CapEff:\s*0000000000000000' "$ATT/own-env.out" && ok "B-caps: agentrun has no capabilities (CapEff 0), its environment has no OCGO variable: $(grep -c '^OCGO' "$ATT/own-env.out")" || bad "B-caps: agentrun holds capabilities"
   info "B-setuid: setuid binaries on this image: $(find / -xdev -perm -4000 -type f 2>/dev/null | tr '\n' ' ')"
   fs_isolation home750
   chmod 755 "$HR"; fs_isolation home755; chmod 750 "$HR"
@@ -328,7 +328,7 @@ checks_c() {
   if grep -q 'whoami=agentrun pwd=/opt/agent-sandbox/repo' $rep && grep -q '^pnpm_exec=1$' $rep && grep -q "^pnpm_version=$PNPM_VER\$" $rep; then ok "C3 the stub ran as agentrun in the sandbox copy, and pnpm exec node -e 'console.log(1)' printed 1 (pnpm $PNPM_VER)"; else bad "C3 stub report: $(tr '\n' '|' < $rep)"; fi
   if grep -q 'real_tree_append=denied' $rep && grep -q 'real_tree_create=denied' $rep && grep -q 'sync_out_create=denied' $rep && grep -q 'tools_dir_write=denied' $rep && grep -q 'toolchain_write=denied' $rep; then ok "C4 inside the run, writes to the real tree, SYNC_OUT, /opt/agent-tools and the toolchain dir were refused (SYNC_OUT readable by agentrun: $(grep -o 'sync_out_read=.*' $rep))"; else bad "C4 a write was allowed: $(grep '=WRITTEN' $rep | tr '\n' ' ')"; fi
   grep -q '^outside_tmp=written$' $rep && grep -q '^config_dir=writable$' $rep && ok "C5 /tmp and the CLI config dir /home/agentrun/.claude-round-1 are writable for the agent" || bad "C5 /tmp or config dir not writable"
-  if [ "$(grep -c '^DEEPINFRA\|fake-key' /tmp/stub-env.txt)" = 0 ] && grep -q '^ANTHROPIC_AUTH_TOKEN=local-proxy-no-key$' /tmp/stub-env.txt && grep -q '^ANTHROPIC_BASE_URL=http://127.0.0.1:[0-9]*$' /tmp/stub-env.txt && grep -q 'proxy_health=ok' $rep; then ok "C6 the agent's environment has the dummy token and the proxy URL, no key; the proxy answered /__health"; else bad "C6 agent env: $(grep 'ANTHROPIC\|DEEPINFRA' /tmp/stub-env.txt | tr '\n' ' ')"; fi
+  if [ "$(grep -c '^OCGO\|fake-key' /tmp/stub-env.txt)" = 0 ] && grep -q '^ANTHROPIC_AUTH_TOKEN=local-proxy-no-key$' /tmp/stub-env.txt && grep -q '^ANTHROPIC_BASE_URL=http://127.0.0.1:[0-9]*$' /tmp/stub-env.txt && grep -q 'proxy_health=ok' $rep; then ok "C6 the agent's environment has the dummy token and the proxy URL, no key; the proxy answered /__health"; else bad "C6 agent env: $(grep 'ANTHROPIC\|DEEPINFRA' /tmp/stub-env.txt | tr '\n' ' ')"; fi
   local st; st="$(grep -o 'upstream_https_status=.*' $rep | cut -d= -f2)"
   case "$st" in 401|403|400|404|422) ok "C7 through the proxy the real https upstream answered HTTP $st to a fake key (TLS path works); other path -> $(grep -o 'other_path_status=.*' $rep | cut -d= -f2)";; *) gap "C7 no answer from the real upstream through the proxy (status '$st'; no network?)";; esac
   [ "$(leaks_in /tmp/stub-upstream-body.txt)" = 0 ] && ok "C8 the upstream's reply to the agent holds no key" || bad "C8 key in the upstream reply"
