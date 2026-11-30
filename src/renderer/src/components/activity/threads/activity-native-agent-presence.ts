@@ -3,7 +3,7 @@ import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/statu
 import { structuredAgentSessionTargetForHost } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
 import { getStructuredChatTabNames } from '@/runtime/native-chat/naming/structured-chat-name-observation'
 import type { StructuredChatTabNames } from '@/runtime/native-chat/naming/structured-chat-tab-name'
-import { structuredAgentSessionPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import type { AgentSessionStatusSummary } from '../../../../../shared/agent-session/agent-session-wire'
 import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
 
@@ -36,7 +36,7 @@ function observeNativeAgentPresence(names: StructuredChatTabNames): NativeAgentP
       ) {
         continue
       }
-      const paneKey = structuredAgentSessionPaneKey(tab.id, tab.entityId)
+      const paneKey = chatPaneKey(tab.entityId)
       const previous = snapshot[paneKey]
       next[paneKey] =
         previous && sources.get(paneKey) === summary

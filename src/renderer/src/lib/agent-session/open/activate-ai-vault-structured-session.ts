@@ -29,6 +29,7 @@ import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/h
 import type { RuntimeTargetGuard } from '@/runtime/rpc/targets/runtime-target-guard'
 import { nativeChatRestartStillStarting } from '@/components/native-chat-recovery/offers/native-chat-restart-runtimes'
 import { showChatOpenUnavailable, type ChatOpenUnavailable } from './chat-open-failure-toast'
+import { openOnPairedServer, pairedServerToAsk } from './paired-server-open'
 import { parseOrcaSessionAddress } from '../../../../../shared/agent-session/identity/orca-session-address'
 import { cancelPendingBotThreadOpen } from './bot-thread-open-lifecycle'
 
@@ -81,20 +82,16 @@ type StructuredSessionActivationArgs =
   | StructuredSessionActivationDeps
   | { deps?: StructuredSessionActivationDeps; retry?: () => Promise<unknown> }
 
-function structuredSessionActivationArgs(value: StructuredSessionActivationArgs | undefined): {
-  deps?: StructuredSessionActivationDeps
-  retry?: () => Promise<unknown>
-} {
-  if (!value) {
-    return {}
-  }
+const structuredSessionActivationArgs = (
+  value: StructuredSessionActivationArgs | undefined
+): { deps?: StructuredSessionActivationDeps; retry?: () => Promise<unknown> } =>
   // Only the adapter itself carries the required activation callbacks.
-  return 'activate' in value ? { deps: value } : value
-}
+  !value ? {} : 'activate' in value ? { deps: value } : value
 
 /** Read only structuredSession so history clicks and drag payloads follow the same reveal path. */
 export async function activateAiVaultStructuredSession(
   session: Pick<AiVaultSession, 'structuredSession'> & { agent?: string },
+  /** `retry`: what Retry repeats, so a caller with a prerequisite step repeats it too. */
   args?: StructuredSessionActivationArgs,
   target?: RuntimeClientTarget,
   current?: () => boolean,
@@ -114,26 +111,19 @@ export async function activateAiVaultStructuredSession(
     await openBotGroupRoom(room.group, room.roomId, room.label)
     return true
   }
-  await openDesktopStructuredSession(
-    { kind: 'history', structuredSession: session.structuredSession, agent: session.agent },
-    {
-      target,
+  // Retry repeats this same activation, including any prerequisite step the caller owns.
+  const reopen = (): Promise<unknown> =>
+    activateAiVaultStructuredSession(
+      session,
       deps,
+      target,
       current,
       expectedEnvironmentRuntimeId,
-      targetGuard,
-      retry:
-        retry ??
-        (() =>
-          activateAiVaultStructuredSession(
-            session,
-            deps,
-            target,
-            current,
-            expectedEnvironmentRuntimeId,
-            targetGuard
-          ))
-    }
+      targetGuard
+    )
+  await openDesktopStructuredSession(
+    { kind: 'history', structuredSession: session.structuredSession, agent: session.agent },
+    { target, deps, current, expectedEnvironmentRuntimeId, targetGuard, retry: retry ?? reopen }
   )
   return true
 }
@@ -149,20 +139,13 @@ type DesktopStructuredSessionOpenOptions = {
   targetGuard?: RuntimeTargetGuard
 }
 
-export function openDesktopStructuredSession(
+export async function openDesktopStructuredSession(
   source: StructuredSessionOpenSource,
   options: DesktopStructuredSessionOpenOptions = {}
 ): Promise<StructuredSessionOpenResult> {
-  const {
-    target,
-    deps,
-    locate,
-    feedback,
-    retry,
-    current,
-    expectedEnvironmentRuntimeId,
-    targetGuard
-  } = options
+  const { target, deps, retry, targetGuard } = options
+  // One notice for this open: its caller's, else the deps' own, else the shared one.
+  const openFeedback = options.feedback ?? deps ?? structuredSessionOpenFeedback
   // Without a signal to bound it, a newer open supersedes whatever bot thread was pending.
   if (!deps?.signal) {
     cancelPendingBotThreadOpen()
@@ -170,23 +153,42 @@ export function openDesktopStructuredSession(
   // Read when the open starts: the selection may move before it settles.
   const pairedHostId = openingPairedHostId(source, target)
   const retryOpen = retry === 'open' ? () => openDesktopStructuredSession(source, options) : retry
-  return openDesktopStructuredSessionInteraction(source, {
+  let pairedServer: string | undefined
+  const result = await openDesktopStructuredSessionInteraction(source, {
     target,
     deps,
-    locate,
-    current,
+    locate: options.locate,
+    current: options.current,
     // Keep the search-selected runtime through restoration and the main-process queue.
-    expectedEnvironmentRuntimeId,
-    present: (result, owner) =>
-      presentDesktopStructuredSession(
-        result,
-        source,
-        feedback ?? deps ?? structuredSessionOpenFeedback,
-        pairedHostId,
-        { owner, retry: retryOpen },
-        targetGuard
-      )
+    expectedEnvironmentRuntimeId: options.expectedEnvironmentRuntimeId,
+    present: (answer, owner) => {
+      pairedServer = pairedServerToAsk(answer, owner)
+      if (!pairedServer) {
+        presentDesktopStructuredSession(
+          answer,
+          source,
+          openFeedback,
+          pairedHostId,
+          { owner, retry: retryOpen },
+          targetGuard
+        )
+      }
+    }
   })
+  if (!pairedServer) {
+    return result
+  }
+  // This computer started it on a paired server, which alone knows where it runs: ask there, as
+  // `worker-show --environment` does.
+  const agent = source.kind === 'sender' ? source.displayName : source.agent
+  return openOnPairedServer(pairedServer, agent, openFeedback, (host, onServer) =>
+    openDesktopStructuredSession(source, {
+      ...options,
+      locate: undefined,
+      target: host,
+      feedback: onServer
+    })
+  )
 }
 
 /** The chat an open is for, when the source names one before the host answers. */
@@ -316,11 +318,10 @@ function presentDesktopStructuredSession(
       }
     } else {
       const sessionId = openingSessionId(source)
-      const { code, detail } = result.failure
       const { retry } = opening
       deps.unavailable(agent, {
         starting: !!sessionId && nativeChatRestartStillStarting(opening.owner, sessionId),
-        detail: detail ?? code,
+        detail: result.failure.detail ?? result.failure.code,
         retry:
           retry &&
           (() =>

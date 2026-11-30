@@ -6,7 +6,7 @@ export function isFailedLiveMainAgent(thread: AgentPaneThread): boolean {
   const entry = thread.currentAgentEntry
   return (
     thread.currentAgentState !== 'idle' &&
-    entry !== null &&
+    entry != null &&
     agentVerdictDisplayMark(entry) === 'failed'
   )
 }
