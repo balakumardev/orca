@@ -22,7 +22,6 @@ done
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-export DEEPINFRA_MODELS_URL="file:///nonexistent" # finish looks the prices up; never from the network in a test
 
 # Keep the user's git configuration (signing, hooks, pull.rebase) out of the picture.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -93,6 +92,7 @@ mode="$(cat "$(dirname "$0")/mode")"
 key="$ANTHROPIC_AUTH_TOKEN"
 cat > /dev/null                                   # the prompt
 printenv | cut -d= -f1 | sort > "$CLAUDE_CONFIG_DIR/env-names.txt"
+printenv | grep -E '^(ANTHROPIC_BASE_URL|ANTHROPIC_MODEL|ANTHROPIC_DEFAULT_(SONNET|OPUS|HAIKU)_MODEL)=' | sort > "$CLAUDE_CONFIG_DIR/model-env.txt" || true
 b64="$(printf '%s' "$key" | base64 | tr -d '\n')"
 hex="$(printf '%s' "$key" | od -An -v -tx1 | tr -d ' \n')"
 rev="$(printf '%s' "$key" | rev)"
@@ -140,7 +140,7 @@ round() {
   # An && chain: this subshell sits in an `||` list, where `set -e` is off, so a step that died would not stop the next one.
   ( cd "$repo" \
     && env "${AGENT_ENV[@]}" bash "$scripts/agent-round.sh" prepare > "$tmp/$name.prepare.log" 2>&1 \
-    && env "${AGENT_ENV[@]}" DEEPINFRA_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
+    && env "${AGENT_ENV[@]}" OCGO_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
     && env "${AGENT_ENV[@]}" bash "$scripts/agent-round.sh" finish > "$tmp/$name.finish.log" 2>&1
   ) || { bad "round $name ran to the end"; sed 's/^/    /' "$tmp/$name".*.log | tail -n 40; return 1; }
   ok "round $name ran to the end"
@@ -169,6 +169,9 @@ done
 check "the leaked stdout and stderr of the CLI are named too" jq -e '[.key_leak_files[] | select(startswith("CLI output: "))] | length == 2' "$run_json"
 check "the model never saw the runner's environment" test -z "$(grep -E '^(PROBE_SECRET|RUNNER_TEMP|GITHUB_)' "$tmp/leak.runner/claude-config-round-1/env-names.txt" || true)"
 check "the model got the key through ANTHROPIC_AUTH_TOKEN only" grep -qx ANTHROPIC_AUTH_TOKEN "$tmp/leak.runner/claude-config-round-1/env-names.txt"
+check "without a sandbox the CLI talks to the OCGO API (no path: the CLI adds /v1/messages)" grep -qx 'ANTHROPIC_BASE_URL=https://ocgo.coolsolve.com' "$tmp/leak.runner/claude-config-round-1/model-env.txt"
+check "the main model is deepseek-v4.1-flash on every alias" test "$(grep -c -x -E 'ANTHROPIC_(MODEL|DEFAULT_SONNET_MODEL|DEFAULT_OPUS_MODEL)=deepseek-v4.1-flash' "$tmp/leak.runner/claude-config-round-1/model-env.txt")" = 3
+check "the small and fast model is claude-haiku-5-5" grep -qx 'ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5' "$tmp/leak.runner/claude-config-round-1/model-env.txt"
 
 echo "A. the candidate holds none of the agent's edits"
 check "facts: unresolved" test "$(facts leak .unresolved)" = true
@@ -227,7 +230,7 @@ PR_TITLE="Sync upstream v1.0.1" AGENT_RESULTS="1=success 2=skipped 3=skipped" \
   || { bad "make-pr-body ran"; cat "$tmp/pr-leak/err.log"; }
 body="$tmp/pr-leak/pr-body.md"
 check "body: the caveat is the first block" test "$(head -n 1 "$body")" = "> [!CAUTION]"
-check "body: exact caveat sentence" grep -qF "The agent's output contained the API key; its edits were discarded. Rotate DEEPINFRA_API_KEY." "$body"
+check "body: exact caveat sentence" grep -qF "The agent's output contained the API key; its edits were discarded. Rotate OCGO_API_KEY." "$body"
 check "body: round number" grep -q '^> - Round 1: ' "$body"
 # shellcheck disable=SC2016 # literal backticks
 check "body: file names" grep -q '`src/alpha.ts`' "$body"
@@ -308,7 +311,7 @@ mkdir -p ".cache" && printf 'x\n' > ".cache/$key"           # in a file NAME
 ln -s "/tmp/$key" src/link-to-key                           # in a symlink target
 printf '{"result":"ok","usage":{"input_tokens":1,"output_tokens":1}}\n'
 STUB
-(cd "$d.repo" && env "${AGENT_ENV[@]}" DEEPINFRA_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$d.run.log" 2>&1)
+(cd "$d.repo" && env "${AGENT_ENV[@]}" OCGO_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$d.run.log" 2>&1)
 names="$(jq -r '.key_leak_files | join("\n")' "$d.out/agent-run.json")"
 check "a hit inside .git (outside objects) is named" test -n "$(printf '%s\n' "$names" | grep -F '.git/info/exclude' || true)"
 check "a hit in a file name or a symlink target is counted" test -n "$(printf '%s\n' "$names" | grep -F 'file name(s) or link target(s)' || true)"
@@ -330,7 +333,7 @@ printf '#!/bin/sh\nexit 1\n' > "$(dirname "$0")/jq" && chmod +x "$(dirname "$0")
 printf '{"result":"token %s","usage":{"input_tokens":1,"output_tokens":1}}\n' "$ANTHROPIC_AUTH_TOKEN"
 STUB
 crash_rc=0
-(cd "$e.repo" && env "${AGENT_ENV[@]}" DEEPINFRA_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$e.run.log" 2>&1) || crash_rc=$?
+(cd "$e.repo" && env "${AGENT_ENV[@]}" OCGO_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$e.run.log" 2>&1) || crash_rc=$?
 rm -f "$tmp/bin/jq"
 check "the run step failed (rc $crash_rc), as it should when its own check cannot finish" test "$crash_rc" -ne 0
 check "the raw CLI output was deleted" test ! -e "$e.out/agent-out.json"
@@ -352,7 +355,7 @@ echo \$\$ > "$tmp/cancel.stub.pid"
 sleep 60
 STUB
 chmod +x "$tmp/bin/claude"
-( cd "$f.repo" && exec env "${AGENT_ENV[@]}" DEEPINFRA_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$f.run.log" 2>&1 ) &
+( cd "$f.repo" && exec env "${AGENT_ENV[@]}" OCGO_API_KEY="$FAKE_KEY" bash "$scripts/agent-round.sh" run > "$f.run.log" 2>&1 ) &
 run_pid=$!
 disown "$run_pid"
 for _ in $(seq 1 100); do [ -s "$tmp/cancel.stub.pid" ] && break; sleep 0.1; done
@@ -371,11 +374,11 @@ printf '[]\n' > "$tmp/empty-rounds.json"
 PR_TITLE="Sync upstream v1.0.1" AGENT_RESULTS="1=failure 2=skipped 3=skipped" AGENT_KEY_LEAKS="1=unknown 2= 3=" \
   node "$scripts/make-pr-body.mjs" --facts "$tmp/noop.out/sync-facts.json" --raw "$tmp/raw" --out "$tmp/pr-g1" --agent-rounds "$tmp/empty-rounds.json" 2> /dev/null || bad "make-pr-body ran (unknown)"
 check "unknown: opens with the caution block" test "$(head -n 1 "$tmp/pr-g1/pr-body.md")" = "> [!CAUTION]"
-check "unknown: says the check did not complete and to rotate" grep -q "key-leak check did not complete.*Treat DEEPINFRA_API_KEY as exposed and rotate it" "$tmp/pr-g1/pr-body.md"
+check "unknown: says the check did not complete and to rotate" grep -q "key-leak check did not complete.*Treat OCGO_API_KEY as exposed and rotate it" "$tmp/pr-g1/pr-body.md"
 check "unknown: names the round" grep -q '^> - Round 1: the leak check did not complete' "$tmp/pr-g1/pr-body.md"
 PR_TITLE="Sync upstream v1.0.1" AGENT_RESULTS="1=failure 2=skipped 3=skipped" AGENT_KEY_LEAKS="1=4 2= 3=" \
   node "$scripts/make-pr-body.mjs" --facts "$tmp/noop.out/sync-facts.json" --raw "$tmp/raw" --out "$tmp/pr-g2" --agent-rounds "$tmp/empty-rounds.json" 2> /dev/null || bad "make-pr-body ran (count only)"
-check "count only: the exact caveat sentence" grep -qF "The agent's output contained the API key; its edits were discarded. Rotate DEEPINFRA_API_KEY." "$tmp/pr-g2/pr-body.md"
+check "count only: the exact caveat sentence" grep -qF "The agent's output contained the API key; its edits were discarded. Rotate OCGO_API_KEY." "$tmp/pr-g2/pr-body.md"
 check "count only: round 1 listed" grep -q '^> - Round 1: (no file names recorded)' "$tmp/pr-g2/pr-body.md"
 PR_TITLE="Sync upstream v1.0.1" AGENT_RESULTS="1=success 2=skipped 3=skipped" AGENT_KEY_LEAKS="1=0 2= 3=" \
   node "$scripts/make-pr-body.mjs" --facts "$tmp/noop.out/sync-facts.json" --raw "$tmp/raw" --out "$tmp/pr-g2" --agent-rounds "$tmp/empty-rounds.json" 2> /dev/null || bad "make-pr-body ran (zero)"
@@ -391,13 +394,13 @@ check "killed: does not tell anyone to rotate the key" test "$(grep -c -i 'rotat
 check "killed: the caveat says the same, not 'Key leak in agent round 1'" bash -c "grep -qF 'The key-leak check of agent round 1 did not run: the round was killed first' '$tmp/pr-g3/pr-body.md' && ! grep -qF 'Key leak in agent round' '$tmp/pr-g3/pr-body.md'"
 PR_TITLE="Sync upstream v1.0.1" AGENT_RESULTS="1=failure 2=skipped 3=skipped" AGENT_KEY_LEAKS="1=unknown 2= 3=" ROUNDS_DIR="$tmp/rd-uploaded" \
   node "$scripts/make-pr-body.mjs" --facts "$tmp/noop.out/sync-facts.json" --raw "$tmp/raw" --out "$tmp/pr-g4" --agent-rounds "$tmp/empty-rounds.json" 2> /dev/null || bad "make-pr-body ran (uploaded)"
-check "unknown and the round DID upload an artifact: the caution and the rotate warning stay" bash -c "test \"\$(head -n 1 '$tmp/pr-g4/pr-body.md')\" = '> [!CAUTION]' && grep -q 'Treat DEEPINFRA_API_KEY as exposed and rotate it' '$tmp/pr-g4/pr-body.md'"
+check "unknown and the round DID upload an artifact: the caution and the rotate warning stay" bash -c "test \"\$(head -n 1 '$tmp/pr-g4/pr-body.md')\" = '> [!CAUTION]' && grep -q 'Treat OCGO_API_KEY as exposed and rotate it' '$tmp/pr-g4/pr-body.md'"
 PR_TITLE="Sync upstream v1.0.1" AGENT_RESULTS="1=success 2=skipped 3=skipped" AGENT_KEY_LEAKS="1=unknown 2= 3=" ROUNDS_DIR="$tmp/rd-killed" \
   node "$scripts/make-pr-body.mjs" --facts "$tmp/noop.out/sync-facts.json" --raw "$tmp/raw" --out "$tmp/pr-g5" --agent-rounds "$tmp/empty-rounds.json" 2> /dev/null || bad "make-pr-body ran (unknown, job ok)"
-check "unknown for a job that did not fail: the caution and the rotate warning stay" grep -q 'Treat DEEPINFRA_API_KEY as exposed and rotate it' "$tmp/pr-g5/pr-body.md"
+check "unknown for a job that did not fail: the caution and the rotate warning stay" grep -q 'Treat OCGO_API_KEY as exposed and rotate it' "$tmp/pr-g5/pr-body.md"
 PR_TITLE="Sync upstream v1.0.1" AGENT_RESULTS="1=failure 2=skipped 3=skipped" AGENT_KEY_LEAKS="1=4 2= 3=" ROUNDS_DIR="$tmp/rd-killed" \
   node "$scripts/make-pr-body.mjs" --facts "$tmp/noop.out/sync-facts.json" --raw "$tmp/raw" --out "$tmp/pr-g5" --agent-rounds "$tmp/empty-rounds.json" 2> /dev/null || bad "make-pr-body ran (count, killed)"
-check "a COUNT from a job that died afterwards is still a leak: rotate" grep -qF "The agent's output contained the API key; its edits were discarded. Rotate DEEPINFRA_API_KEY." "$tmp/pr-g5/pr-body.md"
+check "a COUNT from a job that died afterwards is still a leak: rotate" grep -qF "The agent's output contained the API key; its edits were discarded. Rotate OCGO_API_KEY." "$tmp/pr-g5/pr-body.md"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all key-leak checks passed"; else echo "$fails check(s) FAILED"; exit 1; fi

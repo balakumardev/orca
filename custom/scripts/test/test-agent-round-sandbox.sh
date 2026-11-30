@@ -56,7 +56,7 @@ chmod +x "$bin/sudo" "$bin/timeout" "$bin/claude"
 
 cd "$real"
 rc=0
-PATH="$bin:$PATH" SYNC_OUT="$out" TOOLS_DIR="$scripts" ROUND=1 MODE=first TIER=flash RUNNER_TEMP="$tmp/runner" AGENT_SANDBOX=1 DEEPINFRA_API_KEY="$FAKE_KEY" \
+PATH="$bin:$PATH" SYNC_OUT="$out" TOOLS_DIR="$scripts" ROUND=1 MODE=first TIER=flash RUNNER_TEMP="$tmp/runner" AGENT_SANDBOX=1 OCGO_API_KEY="$FAKE_KEY" \
   bash "$scripts/agent-round.sh" run > "$tmp/run.log" 2>&1 || rc=$?
 [ "$rc" = 0 ] || sed 's/^/    /' "$tmp/run.log" | tail -n 20
 
@@ -69,8 +69,9 @@ check "it ran through sudo as the sandbox user" grep -q -- '-u agentrun' "$bin/s
 check "the agent's environment holds no real key" bash -c "! grep -qF '$FAKE_KEY' '$bin/seen.env'"
 check "the agent's token is the dummy" grep -q '^ANTHROPIC_AUTH_TOKEN=local-proxy-no-key$' "$bin/seen.env"
 check "the agent talks to the local proxy" grep -q '^ANTHROPIC_BASE_URL=http://127.0.0.1:[0-9]*$' "$bin/seen.env"
+check "the agent's models are the main model and the small one of the OCGO account" bash -c "grep -qx 'ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-v4.1-flash' '$bin/seen.env' && grep -qx 'ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5' '$bin/seen.env'"
 check "the proxy answered while the agent ran" test "$(cat "$bin/seen.health")" = ok
-check "the agent's environment carries no DEEPINFRA variable" bash -c "! grep -q '^DEEPINFRA' '$bin/seen.env'"
+check "the agent's environment carries no OCGO variable" bash -c "! grep -q '^OCGO' '$bin/seen.env'"
 check "the agent has Bash without a command list" bash -c "grep -q -- '--allowedTools Read,Edit,Write,Grep,Glob,Bash\$' '$bin/seen.args' || grep -q -- '--allowedTools Read,Edit,Write,Grep,Glob,Bash ' '$bin/seen.args'"
 check "no read-only command list in sandbox mode" bash -c "! grep -q 'Bash(git' '$bin/seen.args'"
 check "the key is in no argv the sudo shim saw" bash -c "! grep -qF '$FAKE_KEY' '$bin/sudo.calls'"
@@ -83,7 +84,7 @@ check "the run record says no leak" jq -e '.key_leaks == 0 and .exit_code == 0' 
 echo "a sandbox that was not set up"
 rm -f "$out/sandbox.json"
 rc=0
-PATH="$bin:$PATH" SYNC_OUT="$out" TOOLS_DIR="$scripts" ROUND=1 MODE=first TIER=flash RUNNER_TEMP="$tmp/runner2" AGENT_SANDBOX=1 DEEPINFRA_API_KEY="$FAKE_KEY" \
+PATH="$bin:$PATH" SYNC_OUT="$out" TOOLS_DIR="$scripts" ROUND=1 MODE=first TIER=flash RUNNER_TEMP="$tmp/runner2" AGENT_SANDBOX=1 OCGO_API_KEY="$FAKE_KEY" \
   bash "$scripts/agent-round.sh" run > "$tmp/run2.log" 2>&1 || rc=$?
 check "AGENT_SANDBOX=1 without sandbox.json stops the step" test "$rc" != 0
 check "and says why" grep -q 'refusing to run commands outside it' "$tmp/run2.log"

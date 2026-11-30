@@ -4,7 +4,7 @@
 # sudo and prove only the shell logic; they cannot prove the OS-user separation. This one can.
 #
 # Needs: docker running (OrbStack or Docker Desktop: `orbctl start`), network (apt, nodejs.org, the npm registry, and one request that
-# carries a FAKE key to the real DeepInfra endpoint through the proxy), and about 1 to 2 minutes with a warm image cache (up to 5 on a cold one). It creates ONE container from ubuntu:24.04
+# carries a FAKE key to the real OCGO endpoint through the proxy), and about 1 to 2 minutes with a warm image cache (up to 5 on a cold one). It creates ONE container from ubuntu:24.04
 # (pulling the image if it is missing) and removes that container when it ends, however it ends. It touches no other container, image or
 # volume, and no real secret: every key in it is a fresh random fake. The container follows the host's CPU architecture.
 #

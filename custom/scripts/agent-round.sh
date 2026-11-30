@@ -3,7 +3,7 @@
 # present in exactly one workflow step (`run`); `prepare` and `finish` only run git, jq and our own scripts.
 #
 #   agent-round.sh prepare   build the merge state (or fetch the previous candidate) and write the prompt
-#   agent-round.sh run       call Claude Code CLI against DeepInfra's Anthropic-compatible endpoint (needs the key)
+#   agent-round.sh run       call Claude Code CLI against the OCGO Anthropic-compatible endpoint (needs the key)
 #   agent-round.sh finish    record tokens/cost/report in sync-facts.json, enforce scope, commit, bundle
 #
 # Env (all subcommands): SYNC_OUT, TOOLS_DIR, ROUND (1..3), MODE (first | repair | retry), TIER (flash; the only tier).
@@ -21,7 +21,7 @@
 #               PREV_GATES (dir holding the previous round's gates.json, optional),
 #               and for MODE first|retry the start variables of sync-merge.sh (UPSTREAM_SHA BASE_SHA BASE_BRANCH BRANCH
 #               LABEL TAG IS_TEST TAG_IS_RELEASE).
-# run also: DEEPINFRA_API_KEY (never echoed, never in argv), AGENT_WALL_SECONDS (optional).
+# run also: OCGO_API_KEY (never echoed, never in argv), AGENT_WALL_SECONDS (optional).
 #
 # The model's output is untrusted text: nothing it says is executed or treated as a verification result.
 # shellcheck source=lib.sh
@@ -30,12 +30,17 @@
 : "${SYNC_OUT:?}" "${TOOLS_DIR:?}" "${ROUND:?}" "${MODE:?}" "${TIER:?}"
 sync_out
 
+# The model API: Anthropic Messages, reached at `$MODEL_API_BASE_URL/v1/messages` (the CLI appends `/v1/messages` to ANTHROPIC_BASE_URL, so the
+# base has no `/v1` and no path). agent-key-proxy.mjs has the same base as its default upstream; change both together.
+MODEL_API_BASE_URL="https://ocgo.coolsolve.com"
 case "$TIER" in
-  # Dollars per million tokens: DeepInfra's price on 2026-11-22 (Flash with its 51% promotion). Only the fallback: `finish` reads the
-  # current prices from DeepInfra's public model list (deepinfra_prices) and uses these when that fails.
-  flash) MODEL="deepseek-ai/DeepSeek-V4.1-Flash-1017"; PRICE_IN="0.098"; PRICE_OUT="0.294"; PRICE_CACHED="0.00294" ;;
-  *) die "TIER must be flash (the Pro model is not used: it was judged weaker than Flash-1017 for conflict resolution)" ;;
+  # MODEL runs the rounds; SMALL_MODEL is the CLI's small and fast model (ANTHROPIC_DEFAULT_HAIKU_MODEL). Their prices are in model_prices (lib.sh).
+  flash) MODEL="deepseek-v4.1-flash"; SMALL_MODEL="claude-haiku-5-5" ;;
+  *) die "TIER must be flash (the only tier: the Pro model is not used, it was judged weaker than Flash for conflict resolution)" ;;
 esac
+# Dollars per million tokens, from the built-in table (no lookup over the network). A model without an entry stops the round before it spends anything.
+read -r PRICE_IN PRICE_OUT PRICE_CACHED <<<"$(model_prices "$MODEL")" || true
+[ -n "${PRICE_CACHED:-}" ] || die "no built-in price for the model $MODEL: add it to model_prices in lib.sh"
 case "$MODE" in first|repair|retry) ;; *) die "MODE must be first, repair or retry" ;; esac
 
 section_text() { # FILE SECTION...: print the lines of the prompt that belong to the given sections
@@ -231,18 +236,18 @@ leak_needles() {
 # Names of files (relative to the given directory) whose CONTENT carries a needle. Binary files count (-a).
 files_with_key() { # DIR [extra grep args...]
   local dir="$1"; shift
-  ( cd "$dir" && grep -r -a -l -F -f <(leak_needles "$DEEPINFRA_API_KEY") "$@" -- . 2>/dev/null ) | sed 's#^\./##' || true
+  ( cd "$dir" && grep -r -a -l -F -f <(leak_needles "$OCGO_API_KEY") "$@" -- . 2>/dev/null ) | sed 's#^\./##' || true
 }
 
 # How many file NAMES (and symlink targets) in the tree carry a needle: a name is an exfiltration channel too.
 names_with_key() { # DIR
   ( cd "$1" && { find . -path ./.git -prune -o -print; find . -path ./.git -prune -o -type l -exec readlink -- {} \; ; } 2>/dev/null \
-    | grep -c -F -f <(leak_needles "$DEEPINFRA_API_KEY") ) || true
+    | grep -c -F -f <(leak_needles "$OCGO_API_KEY") ) || true
 }
 
 # Only ever print a path that is itself free of the key.
 safe_name() {
-  if grep -q -F -f <(leak_needles "$DEEPINFRA_API_KEY") <<<"$1"; then printf '<name contained the key>'; else printf '%s' "$1"; fi
+  if grep -q -F -f <(leak_needles "$OCGO_API_KEY") <<<"$1"; then printf '<name contained the key>'; else printf '%s' "$1"; fi
 }
 
 # stop_hook_record ON SB_USER STATE_DIR WHY: the JSON object that says what the stop check did in this round (agent-run.json `stop_hook`, then the
@@ -273,7 +278,7 @@ stop_hook_record() {
 }
 
 cmd_run() {
-  : "${DEEPINFRA_API_KEY:?DEEPINFRA_API_KEY must be set for this step}"
+  : "${OCGO_API_KEY:?OCGO_API_KEY must be set for this step}"
   local plan="$SYNC_OUT/agent-plan.json" wall out="$SYNC_OUT/agent-out.json" started rc=0
   wall="${AGENT_WALL_SECONDS:-$(jq -r .wall_seconds "$plan")}"
   if [ "$(jq -r .skip "$plan")" = true ]; then
@@ -331,7 +336,7 @@ cmd_run() {
   if [ "$sandbox" = 1 ]; then
     # The key goes to the proxy on stdin: printf is a builtin, so it is in no argv, and `env -i` keeps it out of the proxy's environment.
     # The proxy runs as THIS user; the agent runs as another one, so it cannot read this user's processes, environment or files.
-    printf '%s\n' "$DEEPINFRA_API_KEY" | env -i PATH="$PATH" HOME="${HOME:-/tmp}" node "$TOOLS_DIR/agent-key-proxy.mjs" \
+    printf '%s\n' "$OCGO_API_KEY" | env -i PATH="$PATH" HOME="${HOME:-/tmp}" node "$TOOLS_DIR/agent-key-proxy.mjs" \
       --listening-file "$cfg/proxy.port" > "$cfg/proxy.out" 2> "$cfg/proxy.err" &
     proxy_pid=$!
     local i
@@ -346,7 +351,7 @@ cmd_run() {
     ANTHROPIC_MODEL="$(jq -r .model "$plan")"
     ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
     ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
-    ANTHROPIC_DEFAULT_HAIKU_MODEL="inclusionAI/Ling-3.0-flash"
+    ANTHROPIC_DEFAULT_HAIKU_MODEL="$SMALL_MODEL"
     CLAUDE_CODE_MAX_CONTEXT_TOKENS=131072
     CLAUDE_CODE_MAX_OUTPUT_TOKENS=16384
     CLAUDE_CODE_SUBAGENT_MODEL=inherit
@@ -377,7 +382,7 @@ cmd_run() {
     (
       cd "$top"
       with_wall env -i PATH="$PATH" HOME="${HOME:-/tmp}" LANG=C.UTF-8 TMPDIR="${TMPDIR:-/tmp}" \
-        ANTHROPIC_BASE_URL="https://api.deepinfra.com/anthropic" ANTHROPIC_AUTH_TOKEN="$DEEPINFRA_API_KEY" \
+        ANTHROPIC_BASE_URL="$MODEL_API_BASE_URL" ANTHROPIC_AUTH_TOKEN="$OCGO_API_KEY" \
         CLAUDE_CONFIG_DIR="$cfg" "${model_env[@]}" \
         claude "${claude_args[@]}" < "$SYNC_OUT/agent-prompt.txt" > "$raw_out" 2> "$raw_err"
     ) || rc=$?
@@ -416,7 +421,7 @@ cmd_run() {
     while IFS= read -r f; do [ -z "$f" ] || rm -f -- "$SYNC_OUT/$f"; done < <(files_with_key "$SYNC_OUT")
     local names
     names="$(printf '%s, ' "${hits[@]}" | tr -d '\000-\037' | sed -e 's/%/%25/g' -e 's/, $//')"
-    printf '::error title=Key leak::Round %s: the agent output contained the API key (file names only): %s. Its edits were discarded. Rotate DEEPINFRA_API_KEY.\n' "$ROUND" "$names"
+    printf '::error title=Key leak::Round %s: the agent output contained the API key (file names only): %s. Its edits were discarded. Rotate OCGO_API_KEY.\n' "$ROUND" "$names"
   else
     # Clean: the CLI's output moves to the uploaded directory (a missing file just means the CLI never started).
     [ ! -f "$raw_out" ] || mv "$raw_out" "$out"
@@ -443,7 +448,7 @@ cmd_finish() {
   jq -e . "$out" >/dev/null 2>&1 && usage_ok=true
   local report="" lost_lines="" in_tok=0 out_tok=0 cached_tok=0 turns=0 stop="" errflag=true api_status=0
   if [ "$usage_ok" = true ]; then
-    # in_tok is every prompt token; cached_tok is the part read from DeepInfra's cache (billed at the much lower cached price).
+    # in_tok is every prompt token; cached_tok is the part read from the model API's cache (billed at the much lower cached price).
     local u_fresh u_cached u_created
     read -r u_fresh u_cached u_created out_tok <<<"$(agent_usage_tokens "$out")"
     in_tok=$((u_fresh + u_cached + u_created)); cached_tok="$u_cached"
@@ -462,10 +467,8 @@ cmd_finish() {
   fi
   # A round that leaked the key has no report: nothing the model wrote is shown, in any encoding.
   if [ "$leaks" -gt 0 ]; then report="[report withheld: this round's output contained the API key]"; lost_lines=""; fi
-  # The current price comes from DeepInfra's public model list (no key); the built-in table above is the fallback.
-  local cost live="" price_src=table
-  if [ "$((in_tok + out_tok))" -gt 0 ]; then live="$(deepinfra_prices "$MODEL")"; fi # a skipped or refused round used nothing: no lookup
-  if [ -n "$live" ]; then read -r PRICE_IN PRICE_OUT PRICE_CACHED <<<"$live"; price_src=live; fi
+  # The prices are the built-in table's (model_prices in lib.sh, read at the top): the round's tokens at those rates.
+  local cost price_src=table
   cost="$(model_cost_usd "$((in_tok - cached_tok))" "$cached_tok" "$out_tok" "$PRICE_IN" "$PRICE_CACHED" "$PRICE_OUT")"
   log "model cost of round $ROUND: \$$cost (prompt $in_tok tokens, $cached_tok of them cached; $out_tok output; per million tokens \$$PRICE_IN in, \$$PRICE_CACHED cached, \$$PRICE_OUT out; prices: $price_src)"
   local tmp
@@ -485,9 +488,9 @@ cmd_finish() {
   # Fixed wording per status (never the API's own text, which is not ours to put in a workflow command).
   if model_api_refused "$api_status"; then
     if [ "$api_status" = 402 ]; then
-      printf '::error title=Model API refused the call::Round %s: HTTP 402. The DeepInfra account has no balance. Add balance or set up top-up; the next scheduled sync starts over by itself.\n' "$ROUND"
+      printf '::error title=Model API refused the call::Round %s: HTTP 402. The OCGO account has no balance or quota left. Add balance or raise the quota; the next scheduled sync starts over by itself.\n' "$ROUND"
     else
-      printf '::error title=Model API refused the call::Round %s: HTTP %s. DeepInfra rejected DEEPINFRA_API_KEY. Replace the secret; the next scheduled sync starts over by itself.\n' "$ROUND" "$api_status"
+      printf '::error title=Model API refused the call::Round %s: HTTP %s. OCGO rejected OCGO_API_KEY. Replace the secret; the next scheduled sync starts over by itself.\n' "$ROUND" "$api_status"
     fi
   fi
 

@@ -41,7 +41,7 @@
 #     head_ref_force_pushed, reviews requested, ...), the issue comments, the reviews and the inline review comments carry no login
 #     other than the automation's. Any event of a person counts, however small; an author that cannot be read counts as a person; a
 #     read that fails leaves the draft alone. (The head check above covers pushes.)
-#   - Its description carries no key-leak banner (`> [!CAUTION]`, pr-body-key-leaks.mjs): a person has to rotate DEEPINFRA_API_KEY, and a
+#   - Its description carries no key-leak banner (`> [!CAUTION]`, pr-body-key-leaks.mjs): a person has to rotate OCGO_API_KEY, and a
 #     retry would put the same prompt in front of the model again.
 #   - A draft needs no "stale": a failed draft is retried although custom has not moved. The first parent must still be custom's tip
 #     or a proper ancestor of it (compare says ahead). The retry cap is the same and counts these closures too (the marker is shared), so
@@ -178,7 +178,7 @@ failed_draft_is_unattended() {
   fi
   body="$(gh pr view "$n" --repo "$repo" --json body --jq '.body // ""')" || { SYNC_PR_WHY="it is a draft whose description could not be read"; return 1; }
   if [[ "$body" == *'[!CAUTION]'* ]]; then
-    SYNC_PR_WHY="it is a draft with a key-leak warning at the top of its description: a person must rotate DEEPINFRA_API_KEY and decide, a retry would show the model the same prompt"
+    SYNC_PR_WHY="it is a draft with a key-leak warning at the top of its description: a person must rotate OCGO_API_KEY and decide, a retry would show the model the same prompt"
     return 1
   fi
   if ! only_the_automation_acted "$repo" "$n"; then SYNC_PR_WHY="it is a draft and $SYNC_PR_WHY: it is a person's now"; return 1; fi

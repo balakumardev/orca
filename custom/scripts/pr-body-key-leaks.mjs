@@ -62,7 +62,7 @@ export function keyLeakReport({ agentRounds, leakEnv, roundResults, roundsDir })
     warnRounds.length === 0
       ? ''
       : `> [!CAUTION]
-${confirmed.length > 0 ? "> **The agent's output contained the API key; its edits were discarded. Rotate DEEPINFRA_API_KEY.**\n" : ''}${unknown.length > 0 ? `> **The agent's key-leak check did not complete${confirmed.length > 0 ? ' in another round' : ''}. Treat DEEPINFRA_API_KEY as exposed and rotate it.**\n` : ''}${warnRounds
+${confirmed.length > 0 ? "> **The agent's output contained the API key; its edits were discarded. Rotate OCGO_API_KEY.**\n" : ''}${unknown.length > 0 ? `> **The agent's key-leak check did not complete${confirmed.length > 0 ? ' in another round' : ''}. Treat OCGO_API_KEY as exposed and rotate it.**\n` : ''}${warnRounds
           .map((n) => {
             const { files, unknown: notDone } = leaks.get(n)
             if (notDone) {

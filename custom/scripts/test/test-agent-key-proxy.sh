@@ -8,7 +8,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 scripts="$(cd "$here/.." && pwd)"
 command -v node >/dev/null 2>&1 || { echo "missing tool: node"; exit 2; }
 tmp="$(mktemp -d)"
-cleanup() { [ -z "${proxy_pid:-}" ] || kill "$proxy_pid" 2>/dev/null || true; [ -z "${fake_pid:-}" ] || kill "$fake_pid" 2>/dev/null || true; rm -rf "$tmp"; }
+cleanup() { [ -z "${proxy_pid:-}" ] || kill "$proxy_pid" 2>/dev/null || true; [ -z "${proxy2_pid:-}" ] || kill "$proxy2_pid" 2>/dev/null || true; [ -z "${fake_pid:-}" ] || kill "$fake_pid" 2>/dev/null || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 
 FAKE_KEY="fake-key-0123456789abcdefghijklmnopqrstuvwxyz"
@@ -17,7 +17,7 @@ ok() { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fails=$((fails + 1)); }
 check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
 
-# The fake upstream records the headers of the last request in a file and answers /anthropic/v1/messages with a stream.
+# The fake upstream records the headers of the last request in a file and answers /anthropic/v1/messages and /v1/messages with a stream.
 cat > "$tmp/fake-upstream.mjs" <<'JS'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -27,7 +27,7 @@ const server = http.createServer((req, res) => {
   req.on('data', (c) => chunks.push(c))
   req.on('end', () => {
     fs.writeFileSync(recordFile, JSON.stringify({ url: req.url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString() }))
-    if (req.url.startsWith('/anthropic/v1/messages')) {
+    if (req.url.startsWith('/anthropic/v1/messages') || req.url.startsWith('/v1/messages')) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'x-upstream': 'yes', 'set-cookie': 'a=b' })
       res.write('data: one\n\n')
       setTimeout(() => { res.write('data: two\n\n'); res.end() }, 400)
@@ -74,6 +74,16 @@ else
 fi
 check "not in the proxy's output" bash -c "! grep -qF '$FAKE_KEY' '$tmp/proxy.out' '$tmp/proxy.err'"
 check "the log has method, path and status only" bash -c "grep -q '^POST /v1/messages 200$' '$tmp/proxy.err' && ! grep -qiE 'bearer|authorization|hello' '$tmp/proxy.err'"
+
+echo "an upstream without a path (the default upstream has none: https://ocgo.coolsolve.com)"
+printf '%s\n' "$FAKE_KEY" | node "$scripts/agent-key-proxy.mjs" --upstream "http://127.0.0.1:$fake_port" --listening-file "$tmp/proxy2.port" > "$tmp/proxy2.out" 2> "$tmp/proxy2.err" & proxy2_pid=$!
+for _ in $(seq 1 50); do [ -s "$tmp/proxy2.port" ] && break; sleep 0.1; done
+port2="$(cat "$tmp/proxy2.port")"
+curl -s -N -X POST "http://127.0.0.1:$port2/v1/messages?beta=true" -H 'content-type: application/json' -d '{}' > /dev/null
+check "the request goes to /v1/messages on the upstream, with no base path in front of it" jq -e '.url == "/v1/messages?beta=true"' "$tmp/record.json"
+check "the upstream got the real key as a bearer token" jq -e --arg k "Bearer $FAKE_KEY" '.headers.authorization == $k' "$tmp/record.json"
+check "the default upstream of the script is the OCGO API, without a path" grep -q -F "const DEFAULT_UPSTREAM = 'https://ocgo.coolsolve.com'" "$scripts/agent-key-proxy.mjs"
+check "the script names no other upstream" bash -c "! grep -q -i deepinfra '$scripts/agent-key-proxy.mjs'"
 
 echo "start-up errors"
 rc=0; printf '' | node "$scripts/agent-key-proxy.mjs" >/dev/null 2>"$tmp/e1" || rc=$?
