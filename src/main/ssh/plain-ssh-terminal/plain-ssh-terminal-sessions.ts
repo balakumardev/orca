@@ -275,9 +275,14 @@ export function closePlainSshTerminalsOwnedBy(owner: number): void {
   }
 }
 
-/** Include pending opens: these sessions cannot survive an automatic app restart. */
+/** SSH targets with a plain terminal open or opening: what quit's closeAllPlainSshTerminals would end. */
+export function plainSshTerminalTargetIds(): string[] {
+  return [...slots.keys()]
+}
+
+/** Whether any plain SSH terminal is open or opening in this process (quit would end it). */
 export function hasPlainSshTerminalSessions(): boolean {
-  return slots.size > 0 || sessions.size > 0
+  return slots.size > 0 || [...sessions.values()].some((session) => !session.hungUp)
 }
 
 /** Kill ephemeral sessions on quit and wait for their exits. */
