@@ -310,12 +310,18 @@ cmd_finish_core() {
   branch="$(facts_get .branch)"; upstream_sha="$(facts_get .upstream_sha)"
 
   # Files the agent may change. Resolve round: exactly the files the merge left conflicted. Repair round (after real
-  # gate output): those plus the files our customization commits own. Never fork infrastructure (custom/**,
-  # .github/**, our-wins paths) and never upstream CI, whatever the model says.
+  # gate output): those plus the files our customization commits own, the new path of a file the hunk-survival gate named,
+  # the files an earlier repair round added, and every other regular file of the new release's tree that is not on the deny list
+  # (REPAIR_EDIT_DENY_PATTERNS in lib.sh: the cause of a red gate can be in an upstream file no customization owns, v1.4.284), and it
+  # may add new files under src/. Never fork infrastructure (custom/**, .github/**, our-wins paths) and never upstream CI, whatever
+  # the model says; a denied path stays editable only when a conflict, a customization commit or the hunk-survival gate names it.
   local allowed="$SYNC_OUT/allowed-files.txt" allowed_edit="$SYNC_OUT/allowed-edit-files.txt"
   jq -r '.conflicts[] | select(.resolution == "pending" or .resolution == "agent" or .resolution == "unresolved") | .path' "$facts" | sort -u > "$allowed"
-  # The list lives in lib.sh (allowed_edit_tsv): the stop check the agent runs inside reads the very same one (agent-round.sh prepare).
-  allowed_edit_tsv "$facts" "$repair" "$upstream_sha" | cut -f2 | sort -u > "$allowed_edit"
+  # The list lives in lib.sh (allowed_edit_tsv): the stop check the agent runs inside reads the very same one (agent-round.sh prepare). A repair
+  # round's list holds every editable file of the new release (kind `release`), so the kinds are kept for the caveats of step 1b.
+  local allowed_tsv="$SYNC_OUT/allowed-edit-files.tsv"
+  allowed_edit_tsv "$facts" "$repair" "$upstream_sha" > "$allowed_tsv"
+  cut -f2 "$allowed_tsv" | sort -u > "$allowed_edit"
 
   # 0. The model step found the API key in this round's output (AGENT_KEY_LEAK=1, set by agent-round.sh finish): every
   #    edit is discarded, so nothing the model wrote, and no copy of the key, can reach the candidate. The round is
@@ -338,8 +344,17 @@ cmd_finish_core() {
       printf '%s\n' "$p" >> "$oos"
     fi
   done < <(git diff --name-only --diff-filter=u $diff_against | sort -u)
+  # A file the model created is removed, except in a repair round, where a small regular file under src/ that is not on the deny list stays
+  # (repair_new_file_keepable; at most REPAIR_NEW_FILES_MAX of them). Step 1b checks and adds it.
+  local newf="$SYNC_OUT/repair-new-files.txt" n_new=0
+  : > "$newf"
   while IFS= read -r p; do
     [ -n "$p" ] || continue
+    if [ -n "$repair" ] && [ "$n_new" -lt "$REPAIR_NEW_FILES_MAX" ] && repair_new_file_keepable "$p"; then
+      printf '%s\n' "$p" >> "$newf"
+      n_new=$((n_new + 1))
+      continue
+    fi
     rm -rf -- "$p"
     printf '%s\n' "$p" >> "$oos"
   done < <(git ls-files --others --exclude-standard)
@@ -351,9 +366,11 @@ cmd_finish_core() {
   # 1b. Repair round: edits to files that were NOT conflicted must keep the file present, marker-free and valid. The ones that
   #     stay are recorded (facts.repair_edits, kept across rounds): the PR's resolution diff covers only the conflicted
   #     files, and a model can make a gate pass by weakening a test, so the reviewer is told which other files it changed.
+  #     The same goes for the files it added (facts.repair_new_files) and for the edits to upstream files that no customization owns
+  #     (kind `release` of the broad scope: facts.repair_upstream_edits).
   if [ -n "$repair" ]; then
-    local kept="$SYNC_OUT/repair-edits.txt" gone="$SYNC_OUT/repair-deleted.txt"
-    : > "$kept"; : > "$gone"
+    local kept="$SYNC_OUT/repair-edits.txt" gone="$SYNC_OUT/repair-deleted.txt" newkept="$SYNC_OUT/repair-new-kept.txt" upstream_kept="$SYNC_OUT/repair-upstream-edits.txt"
+    : > "$kept"; : > "$gone"; : > "$newkept"; : > "$upstream_kept"
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       grep -qxF -- "$p" "$allowed" && continue
@@ -369,15 +386,37 @@ cmd_finish_core() {
           printf '%s\n' "$p" >> "$gone"
           caveat "The agent deleted $p in a repair round: a file only our branch has, which it judged obsolete. Its report says why; check that no customization lost behaviour."
         fi
-      elif [ ! -f "$p" ] || has_markers "$p" || { [[ "$p" == *.json ]] && ! jq empty "$p" >/dev/null 2>&1; }; then
+      elif [ ! -f "$p" ] || [ -L "$p" ] || has_markers "$p" || { [[ "$p" == *.json ]] && ! jq empty "$p" >/dev/null 2>&1; }; then
         git checkout -q HEAD -- "$p"
-        caveat "A repair edit to $p left it missing, with conflict markers or invalid JSON; the edit was reverted."
+        caveat "A repair edit to $p left it missing, a symlink, with conflict markers or invalid JSON; the edit was reverted."
       else
         git add --sparse -- "$p"
         printf '%s\n' "$p" >> "$kept"
       fi
     done < <(git diff --name-only $diff_against | sort -u)
+    # A new file gets the same checks, and is then added: the commit below is written from the index, so a file that is not added is not in it.
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      if is_delete_request "$p" || has_markers "$p" || { [[ "$p" == *.json ]] && ! jq empty "$p" >/dev/null 2>&1; }; then
+        rm -f -- "$p"
+        caveat "A repair round added $p, which held conflict markers, only the delete marker or invalid JSON; the file was removed."
+      else
+        git add --sparse -- "$p"
+        printf '%s\n' "$p" >> "$newkept"
+      fi
+    done < "$newf"
+    if [ -s "$newkept" ]; then
+      caveat "A repair round added $(wc -l < "$newkept" | tr -d ' ') new file(s) under src/, which no earlier review has seen: $(paste -sd' ' "$newkept")"
+    fi
+    awk -F'\t' 'NR == FNR { if ($1 == "release") rel[$2] = 1; next } ($0 in rel)' "$allowed_tsv" "$kept" > "$upstream_kept"
+    facts_set repair_new_files "$(jq -R -s -c --argjson prev "$(jq -c '.repair_new_files // []' "$facts")" 'split("\n") | map(select(length > 0)) | $prev + . | unique' "$newkept")"
+    facts_set repair_upstream_edits "$(jq -R -s -c --argjson prev "$(jq -c '.repair_upstream_edits // []' "$facts")" 'split("\n") | map(select(length > 0)) | $prev + . | unique' "$upstream_kept")"
     facts_set repair_edits "$(jq -R -s -c --argjson prev "$(jq -c '.repair_edits // []' "$facts")" 'split("\n") | map(select(length > 0)) | $prev + . | unique' "$kept")"
+    # The gates of a sync read our-files.txt (custom-gates.yml copies it from this round's artifact) as the files their lint, format, line-cap and
+    # hygiene checks cover; sync mode never looks at a file no customization commit touched. The files a repair edited or added become ours when
+    # the PR lands, and every later pull request is then judged on them, so they are in scope from here on, and the formatter (2b) runs on them.
+    { cat "$SYNC_OUT/our-files.txt"; jq -r '((.repair_edits // []) + (.repair_new_files // []))[]' "$facts"; } | LC_ALL=C sort -u > "$SYNC_OUT/our-files.txt.new"
+    mv "$SYNC_OUT/our-files.txt.new" "$SYNC_OUT/our-files.txt"
     if [ -s "$gone" ]; then
       facts_set repair_deleted "$(jq -R -s -c --argjson prev "$(jq -c '.repair_deleted // []' "$facts")" 'split("\n") | map(select(length > 0)) | $prev + . | unique' "$gone")"
     fi

@@ -24,12 +24,12 @@ describe('web app rail default cohort', () => {
     window.localStorage.clear()
   })
 
-  it('defaults on for a new browser and preserves the default when other settings save', () => {
+  it('defaults off for a new browser and preserves the default when other settings save', () => {
     const fresh = getStoredSettings()
-    expect(fresh.experimentalAppRail).toBe(true)
+    expect(fresh.experimentalAppRail).toBe(false)
 
-    writeStoredSettings({ ...fresh, theme: 'dark' })
-    expect(getStoredSettings().experimentalAppRail).toBe(true)
+    writeStoredSettings({ ...fresh, theme: 'light' })
+    expect(getStoredSettings().experimentalAppRail).toBe(false)
   })
 
   it('stays off for an existing browser without a saved choice and keeps explicit opt-in', () => {

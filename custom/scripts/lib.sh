@@ -193,13 +193,115 @@ is_delete_request() { # PATH
   [ -f "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" -le 64 ] && [ "$(tr -d '[:space:]' < "$1")" = "$DELETE_SENTINEL" ]
 }
 
+# What a repair round may NOT edit through its broad scope (the whole release tree, see allowed_edit_tsv), ONE list for every reader:
+# repair_edit_denied_path matches a path against it with `case` (and against our_wins_path and foreign_ci_path first), and
+# release_editable_files turns the same patterns into one regular expression for the 30000 paths of a release tree, so a path cannot be
+# denied by one and allowed by the other (test-repair-edit-scope.sh walks a whole tree through both). `*` matches `/`, like in case.
+# Only [A-Za-z0-9_.*/@+-] may appear in a pattern (glob_alternation turns them into a regex; a pattern with another character stops the script).
+# A file at the repository root is never editable through the broad scope either (repair_edit_denied_path). These stay editable when a
+# conflict, a customization commit (`owned`) or the hunk-survival gate (`moved`) names them: the broad scope only ADDS paths.
+REPAIR_EDIT_DENY_PATTERNS=(
+  # dot files and dot directories anywhere: .git*, .github, .claude, .husky, .env*, .npmrc, .pnpmfile*, .oxlintrc.json, .oxfmtrc.json, .mcp.json
+  '.*' '*/.*'
+  # install, build and release surface: the gates install and run third-party code, and the release is built, signed and published from the result
+  'node_modules/*' '*/node_modules/*' '*/package.json' '*pnpm-lock.yaml' '*pnpm-workspace.yaml' 'patches/*' '*/patches/*'
+  '*/Cargo.*' '*.gradle' '*/Gemfile*' '*/build.rs' '*.gyp*' '*.sh' '*.config.*' '*/tsconfig*.json' 'Casks/*' 'resources/*'
+  # what no gate of ours builds or checks, or that is built into the shipped apps outside TypeScript: native and mobile native code, cloud services,
+  # docs and examples, platform manifests, Dockerfiles, YAML, binary assets (a failing check can never be fixed there, and it ships or deploys)
+  'native/*' 'cloud/*' 'docs/*' 'examples/*' 'mobile/plugins/*' 'mobile/modules/*' 'mobile/packages/*' 'mobile/assets/*'
+  '*/Dockerfile*' '*.yml' '*.yaml' '*/app.json' '*/eas.json' '*.plist' '*.entitlements' '*.xml' '*.pbxproj' '*.xcconfig' '*.podspec'
+  '*.swift' '*.kt' '*.rs' '*.m' '*.mm' '*.c' '*.cc' '*.cpp' '*.h' '*.py' '*.sql'
+  '*.png' '*.jpg' '*.jpeg' '*.webp' '*.gif' '*.ico' '*.icns' '*.woff' '*.woff2' '*.ttf' '*.mp3' '*.mp4' '*.wav' '*.pdf'
+  'mobile/fastlane/*' '*.rb' '*/google-services.json' '*.md' '*.mdx'
+  # gates and tests: a round must not turn a gate green by weakening it
+  'config/*' 'tests/*' '*/tests/*' '*/test/*' '*/testing/*' '*/test-*' '*test-support*' '*fixtures*' '*.fixture.*' '*mock*' '*-test-*' '*_test.*'
+  '*/__*__/*' '*.test.*' '*.spec.*' '*.test-*' '*.snap' '*.setup.*' '*ratchet*' '*baseline*' '*/scripts/*'
+  '*/goldens/*' '*golden*' 'mobile/rpc-foundation/*.json' '*/live-probe/*' '*.eval.*'
+  # generated files (a generator script writes them) and the inputs of the skill generators
+  '*.generated.*' '*/generated/*' '*.gen.*' '*/bundled-skill-guides.ts' 'skills/*' 'skill-guides/*' 'skill-stubs/*'
+  # instructions that an agent reads
+  '*/AGENTS.md' '*/CLAUDE.md'
+)
+
+# repair_edit_denied_path PATH: may the broad scope NOT offer PATH? (0 = denied)
+repair_edit_denied_path() {
+  local pat
+  case "$1" in */*) ;; *) return 0 ;; esac
+  if our_wins_path "$1" || foreign_ci_path "$1"; then return 0; fi
+  for pat in "${REPAIR_EDIT_DENY_PATTERNS[@]}"; do
+    # shellcheck disable=SC2254 # the pattern is meant to be a glob
+    case "$1" in $pat) return 0 ;; esac
+  done
+  return 1
+}
+
+# glob_alternation: stdin = one glob per line (only [A-Za-z0-9_.*/@+-], `*` matches anything including `/`), stdout = one anchored extended
+# regular expression that matches a path matched by any of them. Exits 1 on a pattern with another character.
+glob_alternation() {
+  awk '
+    !/^[A-Za-z0-9_.*\/@+-]+$/ { bad = 1; next }
+    { g = $0; gsub(/\./, "\\.", g); gsub(/\+/, "\\+", g); gsub(/\*/, ".*", g); re = re (re == "" ? "" : "|") g }
+    END { if (bad) exit 1; print "^(" re ")$" }'
+}
+
+# release_editable_files UPSTREAM_SHA: the paths (one per line) of the regular files (mode 100644 and 100755: no symlink, no submodule) of the
+# release's tree that the broad scope offers: not at the root, not fork scaffolding (OUR_WINS_PATTERNS), not upstream CI, not on the deny list.
+# One `git ls-tree` (trees only, no blob is fetched) and one awk pass, about 0.2 s for 36000 paths. A path git has to quote (a tab, a quote,
+# a backslash) is left out.
+release_editable_files() {
+  local re
+  re="$(printf '%s\n' "${OUR_WINS_PATTERNS[@]}" "${REPAIR_EDIT_DENY_PATTERNS[@]}" | glob_alternation)" || die "a pattern of OUR_WINS_PATTERNS or REPAIR_EDIT_DENY_PATTERNS has a character glob_alternation cannot turn into a regex"
+  # The regex goes in through the environment: awk -v would process the backslashes in it.
+  git -c core.quotePath=false ls-tree -r --full-tree "$1" | DENY_RE="$re" awk -F'\t' '
+    BEGIN { deny = ENVIRON["DENY_RE"] }
+    { split($1, m, " ") }
+    m[1] != "100644" && m[1] != "100755" { next }
+    { p = $2 }
+    p == "" || substr(p, 1, 1) == "\"" || index(p, "/") == 0 || p ~ deny { next }
+    { print p }'
+}
+
+# repair_new_file_path_ok PATH: may a repair round ADD a file at PATH? A plain relative path under src/, not on the deny list, and not a type
+# declaration (an ambient `declare module` could turn the typecheck green).
+repair_new_file_path_ok() {
+  case "$1" in
+    src/*) ;;
+    *) return 1 ;;
+  esac
+  case "$1" in
+    *$'\n'* | *$'\r'* | *$'\t'* | *//* | */./* | */../* | */. | */.. | */ | *.d.ts | *.d.mts | *.d.cts) return 1 ;;
+  esac
+  ! repair_edit_denied_path "$1"
+}
+
+# The most new files a repair round may keep (read by sync-merge.sh finish), and the largest one (bytes). A model that needs more than that is not
+# repairing a merge.
+# shellcheck disable=SC2034
+REPAIR_NEW_FILES_MAX=20
+REPAIR_NEW_FILE_MAX_BYTES=1048576
+
+# repair_new_file_keepable PATH: finish keeps the untracked file PATH that a repair round created (run from the root of the work tree): a path
+# repair_new_file_path_ok accepts, a regular file (no symlink, no directory above it that is one), small.
+repair_new_file_keepable() {
+  local d
+  repair_new_file_path_ok "$1" || return 1
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  [ "$(wc -c < "$1" | tr -d ' ')" -le "$REPAIR_NEW_FILE_MAX_BYTES" ] || return 1
+  d="$(dirname -- "$1")"
+  [ "$(cd -- "$d" && pwd -P)" = "$(pwd -P)/$d" ]
+}
+
 # allowed_edit_tsv FACTS REPAIR UPSTREAM_SHA: the files a model round may edit, one `<kind><TAB><path>` per line, sorted by path, from the facts
 # of the candidate and (reading $SYNC_OUT/our-files.txt and $SYNC_OUT/extra-edit-files.txt) the repair extras. REPAIR is 1 or empty.
-# kind: the conflict kind (content, both-added, deleted-by-them, deleted-by-us, other), `owned` (a file our customization commits own) or
-# `moved` (a file the hunk-survival gate named). ONE list for two readers, so they cannot drift apart: sync-merge.sh finish enforces it
-# (only the paths), and agent-round.sh prepare hands it to the stop check the agent runs inside (agent-stop-check.sh).
+# kind: the conflict kind (content, both-added, deleted-by-them, deleted-by-us, other), `owned` (a file our customization commits own),
+# `moved` (a file the hunk-survival gate named), `new` (a file an earlier repair round added: facts.repair_new_files) or `release` (every other
+# file of the new release, see below). ONE list for two readers, so they cannot drift apart: sync-merge.sh finish enforces it (only the paths),
+# and agent-round.sh prepare hands it to the stop check the agent runs inside (agent-stop-check.sh). A path keeps the first kind it gets.
 # Resolve round: exactly the files the merge left conflicted. Repair round: those plus the files our customization commits own, never fork
-# infrastructure (our-wins paths) or upstream CI, and the new paths of moved files, each checked again against the new release's tree.
+# infrastructure (our-wins paths) or upstream CI, the new paths of moved files, each checked again against the new release's tree, the new files
+# earlier repair rounds added, and every regular file of the new release's tree that is not on REPAIR_EDIT_DENY_PATTERNS (2026-12-01: the
+# upstream sync of v1.4.284 stayed red because its repair round found the cause in an upstream file that no customization owns, and finish reset
+# the fix). The release block is last and long (about 30000 lines): readers must not walk it line by line.
 allowed_edit_tsv() {
   local facts="$1" repair="$2" upstream_sha="$3" p
   {
@@ -222,6 +324,12 @@ allowed_edit_tsv() {
           fi
         done < "$SYNC_OUT/extra-edit-files.txt"
       fi
+      while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        if repair_new_file_path_ok "$p"; then printf 'new\t%s\n' "$p"; fi
+      done < <(jq -r '(.repair_new_files // [])[] | strings' "$facts")
+      # A tree that cannot be read narrows the scope to the groups above; it never widens it.
+      release_editable_files "$upstream_sha" | awk '{ print "release\t" $0 }' || log "the release tree of $upstream_sha could not be listed: the broad repair scope is empty"
     fi
   } | awk -F'\t' '!seen[$2]++' | LC_ALL=C sort -t "$(printf '\t')" -k2,2
 }

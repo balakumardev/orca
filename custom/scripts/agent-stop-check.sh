@@ -5,6 +5,11 @@
 #   2 lint-caps         the oxlint line caps of those files (lint-caps.mjs, the same estimate as the `lint-caps` gate)
 #   3 typecheck         `pnpm tc` (skipped when the sandbox has no dependencies); only errors in files the round may edit block, because
 #                       the model cannot fix the others and a round must not burn its turns on them
+# files.tsv of a REPAIR round also holds every editable file of the new release (kind `release`, about 30000 lines, see allowed_edit_tsv in
+# lib.sh). Groups 1 and 2 look only at the short kinds (conflicted, owned, moved, new) and at the release files and new files the round has
+# CHANGED (git diff against HEAD, the candidate, plus untracked files, in the sandbox copy); an untouched upstream file is never read, so the
+# check stays fast and cannot block on a file the round did not touch. Group 3 uses the whole list as the scope of a typecheck error: an
+# error in an upstream file no customization owns is the round's to fix now, and blocks.
 #   4 lost-lines        a repair round that was shown vanished-lines entries (lost-files.txt) must end with a report that holds a
 #                       `LOST-LINES <file>: ...` line for each of them (any verdict: the decision is the model's, review-needed.sh judges it
 #                       later). The text is the `last_assistant_message` the CLI puts in the hook's JSON; a CLI that does not send it skips the check.
@@ -79,6 +84,9 @@ MAX_BLOCKS="$(num_or "${AGENT_STOP_MAX_BLOCKS:-}" 6)"
 BUDGET="$(num_or "${AGENT_STOP_BUDGET_SECONDS:-}" 1200)"
 CHECK_TIMEOUT="$(num_or "${AGENT_STOP_CHECK_TIMEOUT:-}" 600)"
 FILES_TSV="$HOOK_DIR/files.tsv"
+CHECK_TSV="$FILES_TSV" # the files groups 1 and 2 read: files.tsv itself, or (a repair round) its short kinds plus what changed, see prepare_scope
+SCOPE_TXT=""           # every path a typecheck error may be in, one per line
+HAS_RELEASE=0
 
 sj() { S_JSON="$(jq -c "$@" <<<"$S_JSON")"; }
 save_state() { printf '%s\n' "$S_JSON" > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"; }
@@ -98,7 +106,7 @@ upstream_has() {
 sentinel_legit() {
   case "$1" in
     content | both-added) return 1 ;;
-    owned | moved) if upstream_has "$2"; then return 1; fi ;;
+    owned | moved | release) if upstream_has "$2"; then return 1; fi ;;
   esac
   return 0
 }
@@ -126,7 +134,7 @@ check_conflict_markers() {
 - $p: still holds conflict marker lines (<<<<<<<, |||||||, ======= or >>>>>>>)"; n=$((n + 1))
     fi
     [ "$n" -lt 40 ] || break
-  done < "$FILES_TSV"
+  done < "$CHECK_TSV"
   if [ -n "$bad" ]; then CHECK=fail; FAIL_TEXT="$(printf '%s\n' "$bad" | sed '/^$/d')"; fi
 }
 
@@ -138,14 +146,14 @@ check_lint_caps() {
       [ -n "$p" ] && [ -f "$p" ] && [ ! -L "$p" ] || continue
       if is_delete_request "$p"; then continue; fi
       printf '%s\0' "$p"
-    done < "$FILES_TSV" | with_timeout 60 xargs -r -0 node "$HOOK_DIR/lint-caps.mjs" | jq -s -c 'map(.over) | add // []'
+    done < "$CHECK_TSV" | with_timeout 60 xargs -r -0 node "$HOOK_DIR/lint-caps.mjs" | jq -s -c 'map(.over) | add // []'
   )"
   over="$(jq -r '.[] | "- \(.path): \(.lines) lines, the cap is \(.cap)"' <<<"$json")"
   if [ -n "$over" ]; then CHECK=fail; FAIL_TEXT="$(printf '%s\n' "$over" | trunc_bytes 3000)"; fi
 }
 
 check_typecheck() {
-  local log rc=0 limit remaining t0 files errs inscope="" f paths="$STATE_DIR/scope.txt" kind p
+  local log rc=0 limit remaining t0 files errs inscope="" f
   CHECK=pass; FAIL_TEXT=""
   if [ "$DEPS" != 1 ]; then CHECK=skip; return 0; fi
   remaining=$((BUDGET - S_SPENT - ($(date +%s) - START)))
@@ -158,13 +166,6 @@ check_typecheck() {
   if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$rc" -eq 143 ]; } && [ $(($(date +%s) - t0)) -ge $((limit - 1)) ]; then
     rm -f "$log"; CHECK=timeout; FAIL_TEXT="typecheck"; return 0
   fi
-  # The files the round may edit, minus the ones it is dropping with the delete marker (tsc complains about those).
-  : > "$paths"
-  while IFS="$(printf '\t')" read -r kind p; do
-    [ -n "$p" ] || continue
-    if [ -f "$p" ] && is_delete_request "$p"; then continue; fi
-    printf '%s\n' "$p" >> "$paths"
-  done < "$FILES_TSV"
   files="$(gate_details_clean < "$log" | perl -ne 'if (/^(?:\[[^\]]*\]\s*)?(.*?)\(\d+,\d+\): error TS\d+/) { print "$1\n" } elsif (/^(?:\[[^\]]*\]\s*)?(.*?):\d+:\d+ - error TS\d+/) { print "$1\n" }' | LC_ALL=C sort -u)"
   if [ -z "$files" ]; then
     rm -f "$log"; CHECK=oos; FAIL_TEXT="pnpm tc exited $rc without a TypeScript error line (a tool failure the model cannot fix)"; return 0
@@ -172,7 +173,9 @@ check_typecheck() {
   while IFS= read -r f; do
     f="${f#./}"; f="${f#"$PWD"/}"
     [ -n "$f" ] || continue
-    if grep -q -x -F -- "$f" "$paths" || grep -q -F -- "/$f" "$paths"; then inscope="$inscope $f"; fi
+    # A file the round is dropping with the delete marker is not an error it can fix (tsc complains about those).
+    if [ -f "$f" ] && is_delete_request "$f"; then continue; fi
+    if grep -q -x -F -- "$f" "$SCOPE_TXT" || grep -q -F -- "/$f" "$SCOPE_TXT"; then inscope="$inscope $f"; fi
   done <<<"$files"
   if [ -z "$inscope" ]; then
     rm -f "$log"; CHECK=oos; FAIL_TEXT="pnpm tc is red, but only in files this round may not edit"; return 0
@@ -202,6 +205,29 @@ $(printf '%s\n' "$missing" | sed 's/^/- /' | trunc_bytes 3000)"
 
 sig_of() { printf '%s' "$1" | cksum | tr -d ' ' ; }
 
+# prepare_scope: set CHECK_TSV and SCOPE_TXT (see the header). No loop here walks files.tsv line by line: it is cut, awk'ed and looked up in bulk.
+prepare_scope() {
+  local changed="$STATE_DIR/changed.txt" untracked="$STATE_DIR/untracked.txt" p
+  SCOPE_TXT="$STATE_DIR/scope.txt"
+  cut -f2 "$FILES_TSV" > "$SCOPE_TXT"
+  if awk -F'\t' '$1 == "release" { found = 1 } END { exit found ? 0 : 1 }' "$FILES_TSV"; then HAS_RELEASE=1; else return 0; fi
+  # The sandbox copy's git state is the candidate the round started from (HEAD), so what differs from it is what the round did. A git that
+  # cannot say (a blobless clone that needs the network) leaves both lists empty: the release files are then not checked, never wrongly blocked.
+  CHECK_TSV="$STATE_DIR/check.tsv"
+  { GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false diff --no-renames --name-only -z HEAD 2>/dev/null || true; } | tr '\0' '\n' > "$changed"
+  { GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false ls-files -z --others --exclude-standard 2>/dev/null || true; } | tr '\0' '\n' > "$untracked"
+  {
+    awk -F'\t' '$1 != "release"' "$FILES_TSV"
+    awk -F'\t' 'NR == FNR { if ($1 == "release") rel[$2] = 1; next } ($0 in rel) { print "release\t" $0 }' "$FILES_TSV" "$changed"
+    while IFS= read -r p; do
+      [ -n "$p" ] && [ -f "$p" ] && [ ! -L "$p" ] || continue
+      if repair_new_file_path_ok "$p"; then printf 'new\t%s\n' "$p"; fi
+    done < "$untracked"
+  } > "$CHECK_TSV"
+  # A new file the round added is in scope for the typecheck too.
+  awk -F'\t' '$1 == "new" { print $2 }' "$CHECK_TSV" >> "$SCOPE_TXT"
+}
+
 START="$(date +%s)"
 HOOK_INPUT="$(cat || true)" # the CLI's JSON on stdin. Only last_assistant_message is read: the cwd of the session can be anywhere, the files to check are the sandbox copy's
 REPO="$(conf_get REPO)"
@@ -228,6 +254,7 @@ allow() { # OUTCOME WHY
 if [ "$S_BLOCKS" -ge "$MAX_BLOCKS" ]; then allow block-cap "the limit of $MAX_BLOCKS blocks is reached; the checks were not run"; exit 0; fi
 if [ "$S_SPENT" -ge "$BUDGET" ]; then allow time-budget "the time budget of ${BUDGET}s for all stop checks is used up; the checks were not run"; exit 0; fi
 
+prepare_scope
 result=green
 for g in conflict_markers lint_caps typecheck lost_lines; do
   name="${g//_/-}"
@@ -258,7 +285,12 @@ $FAIL_TEXT
 "
       case "$g" in
         conflict_markers) reason="${reason}Fix each file listed (every marker line must go; delete a file only with the delete marker where the task allows it), then finish again." ;;
-        lint_caps) reason="${reason}Bring each file under its cap without splitting it or dropping behaviour: merge duplicated lines and remove dead code, then run pnpm exec oxfmt --write on it. If you cannot get under the cap after an honest try, finish again unchanged and say so in your report." ;;
+        lint_caps)
+          if [ "$HAS_RELEASE" = 1 ]; then
+            reason="${reason}Bring each file under its cap: for a file of upstream's, put the logic you added into a NEW file under src/ with a concrete name (never helpers, utils or common) and keep only a short import and call in the upstream file; for the others merge duplicated lines and remove dead code. Then run pnpm exec oxfmt --write on every file you touched. If you cannot get under the cap after an honest try, finish again unchanged and say so in your report."
+          else
+            reason="${reason}Bring each file under its cap without splitting it or dropping behaviour: merge duplicated lines and remove dead code, then run pnpm exec oxfmt --write on it. If you cannot get under the cap after an honest try, finish again unchanged and say so in your report."
+          fi ;;
         lost_lines) reason="${reason}Your report is checked by a script. Put your FINAL message (the report) in this exact shape, one line per file above, each line starting at the beginning of a line with no bullet and no backticks: LOST-LINES <file>: restored in <path> | already provided by <path> | left, because <reason>. Copy <file> letter for letter from the list above, never from memory. Read upstream's new file first and decide; do not write a line you have not checked." ;;
         typecheck) reason="${reason}Fix these errors in the files you may edit (for a missing import, find where upstream defines it), run pnpm tc again, then finish. If an error is outside what you may edit, say so in your report." ;;
       esac

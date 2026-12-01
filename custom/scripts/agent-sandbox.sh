@@ -45,7 +45,7 @@ as_agent() { # CMD...: run as the unprivileged user with an empty environment bu
 # while a cheap deterministic check is red (its own bounds are in that script). Files and registration are ROOT-OWNED, so the agent (another
 # OS user, no sudo) can neither edit the script, its inputs nor the registration; only its state directory is the agent's.
 #   - the hook directory $AGENT_TOOLS_DIR/stop-hook: the script, lib.sh, gate-details.sh, lint-caps.mjs, lost-lines-claims.sh, files.tsv (the files the round may
-#     edit, written by agent-round.sh prepare), lost-files.txt (the files the round's report must account for) and hook.conf (state dir, whether dependencies exist, the upstream commit);
+#     edit, written by agent-round.sh prepare; a repair round's holds the whole editable release tree too, about 30000 lines of kind `release`), lost-files.txt (the files the round's report must account for) and hook.conf (state dir, whether dependencies exist, the upstream commit);
 #   - the registration: $AGENT_CLAUDE_MANAGED_DIR/managed-settings.json. NOT `--settings`: the run uses --safe-mode, which switches off every
 #     hook that comes from `--settings` (measured with the pinned CLI, 2.1.325), while the managed settings, which --safe-mode documents as
 #     still applying, do run hooks.

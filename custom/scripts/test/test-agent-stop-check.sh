@@ -2,6 +2,9 @@
 # Test for agent-stop-check.sh, the Stop hook of the sync's model rounds, installed the way agent-sandbox.sh installs it (the real installer,
 # with the privilege changes switched off): what each red group says, that a green run is silent, every bound (block cap, time budget, per-check
 # timeout, no progress), that it fails open on any internal error and NEVER exits 2 (which would block), and what the installer registers.
+# Group 5 is the broad scope of a repair round (files.tsv lists the whole release as kind `release`, about 30000 lines): the list is read in bulk
+# and fast, markers and line caps are checked only in the release files the round CHANGED and in new files under src/, a typecheck error in a
+# release file blocks, and nothing is checked when git cannot say what changed.
 # Run: bash custom/scripts/test/test-agent-stop-check.sh   (needs git, jq, node, perl; a stub pnpm; no network; macOS or Linux)
 set -euo pipefail
 
@@ -40,6 +43,8 @@ case "$(cat "$TC_DIR/mode")" in
   red-in) printf 'src/a.ts(3,5): error TS2322: Type string is not assignable to type number (call %s).\n' "$n"; exit 2 ;;
   red-same) printf 'src/a.ts(3,5): error TS2322: Type string is not assignable to type number.\n'; exit 2 ;;
   red-out) printf 'src/other.ts(1,1): error TS2304: Cannot find name foo.\n'; exit 2 ;;
+  red-b) printf 'src/b.ts(2,1): error TS2322: Type string is not assignable to type number.\n'; exit 2 ;;
+  red-new) printf 'src/newfile.ts(1,1): error TS2304: Cannot find name foo.\n'; exit 2 ;;
   red-none) echo "build-workspace-packages failed"; exit 1 ;;
   huge) i=0; while [ "$i" -lt 20000 ]; do i=$((i + 1)); printf 'src/a.ts(%s,1): error TS2322: a long and verbose message that goes on and on and on and on (%s)\n' "$i" "$i"; done; exit 2 ;;
   slow) exec sleep 30 ;;
@@ -53,10 +58,10 @@ tc_calls() { wc -l < "$tc/calls" | tr -d ' '; }
 
 hook="$tmp/tools/stop-hook/agent-stop-check.sh"; state="$tmp/sb/stop-hook-state"
 TAB="$(printf '\t')"
-# install_hook DEPS FILES_TSV_BODY: the real installer, with no privilege change (AGENT_SANDBOX_SUDO=none) and every directory in the temp dir.
+# install_hook DEPS FILES_TSV_BODY (or @FILE: a files.tsv made elsewhere): the real installer, with no privilege change (AGENT_SANDBOX_SUDO=none) and every directory in the temp dir.
 install_hook() {
   rm -rf "${tmp:?}/tools" "${tmp:?}/sb/stop-hook-state" "${tmp:?}/etc"
-  printf '%b' "$2" > "$out/stop-check-files.tsv"
+  if [ "${2:0:1}" = "@" ]; then cp "${2:1}" "$out/stop-check-files.tsv"; else printf '%b' "$2" > "$out/stop-check-files.tsv"; fi
   printf '%b' "${3:-}" > "$out/stop-check-lost-files.txt"
   jq -n -c --arg u "$up" '{upstream_sha: $u}' > "$out/sync-facts.json"
   AGENT_SANDBOX_SUDO=none AGENT_TOOLS_DIR="$tmp/tools" AGENT_SANDBOX_DIR="$tmp/sb" AGENT_CLAUDE_MANAGED_DIR="$tmp/etc" SYNC_OUT="$out" \
@@ -242,6 +247,61 @@ if silent && [ "$(st .outcome)" = no-progress ]; then ok "the same refusal twice
 install_hook 1 "content${TAB}src/a.ts\n" "$LONGA\n"; set_tc red-in
 run_hook_msg "nothing"
 check "typecheck still comes first: a red typecheck blocks before the report is judged" reason_has typecheck
+
+echo "group 5: a repair round's files.tsv holds the whole release (kind release), which must neither slow the check down nor widen what it reads"
+reset_repo() { git -C "$repo" reset -q --hard && git -C "$repo" clean -q -f -d; }
+# an upstream file with conflict markers in it, and one over its line cap, both committed: they are the release as it was, not the round's work
+printf 'export const m = 1\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> theirs\n' > "$repo/src/legacy-markers.ts"
+awk 'BEGIN { for (i = 1; i <= 320; i++) printf "export const w%d = %d\n", i, i }' > "$repo/src/legacy-big.ts"
+git -C "$repo" add -A && git -C "$repo" commit -q -m "legacy upstream files"
+{
+  awk 'BEGIN { for (i = 1; i <= 30000; i++) printf "release\tfake/dir%d/file%d.ts\n", i % 300, i }'
+  printf 'release\tsrc/a.ts\nrelease\tsrc/b.ts\nrelease\tsrc/legacy-markers.ts\nrelease\tsrc/legacy-big.ts\ncontent\tsrc/conflicted.ts\n'
+} > "$tmp/big-files.tsv"
+check "fixture: the list has 30000 release lines" test "$(grep -c '^release' "$tmp/big-files.tsv")" -gt 30000
+install_hook 1 "@$tmp/big-files.tsv"; set_tc green
+t0="$(date +%s)"; run_hook; t1="$(date +%s)"
+if silent && [ $((t1 - t0)) -lt 15 ]; then ok "an untouched release is silent, even with a file full of markers and one over its cap in it, and a 30000-line list is read in $((t1 - t0))s"; else bad "release list: rc=$h_rc out=[$h_out] took $((t1 - t0))s"; fi
+printf 'info the 30000-line files.tsv: the hook took %ss\n' "$((t1 - t0))"
+printf 'one more line\n' >> "$repo/src/legacy-markers.ts"; run_hook
+check "the same file blocks once the round has changed it" blocked
+check "...and the reason names it" reason_has src/legacy-markers.ts conflict-markers
+reset_repo
+printf 'export const extra = 1\n' >> "$repo/src/legacy-big.ts"; run_hook
+check "an upstream file over its cap blocks once the round has changed it" reason_has src/legacy-big.ts "the cap is 300" lint-caps
+check "...and the reason tells it to put the new logic in a new file under src/" reason_has "NEW file under src/" "never helpers, utils or common"
+reset_repo
+install_hook 1 "content${TAB}src/a.ts\n"; printf 'export const extra = 1\n' >> "$repo/src/legacy-big.ts"; awk 'BEGIN { for (i = 1; i <= 320; i++) printf "export const w%d = %d\n", i, i }' >> "$repo/src/legacy-big.ts"; run_hook
+check "without a release kind (a resolve round) a changed file outside the list is not looked at, and the reason of a cap never mentions a new file" silent
+reset_repo
+
+install_hook 1 "@$tmp/big-files.tsv"; set_tc green
+printf 'export const n = 1\n<<<<<<< HEAD\nx\n>>>>>>> t\n' > "$repo/src/added-by-round.ts"; run_hook
+check "a new file the round added under src/ is checked: markers in it block" reason_has src/added-by-round.ts conflict-markers
+reset_repo
+mkdir -p "$repo/docs"; printf '<<<<<<< HEAD\nx\n>>>>>>> t\n' > "$repo/docs/n.md"; printf 'declare module "x"\n<<<<<<< HEAD\n>>>>>>> t\n' > "$repo/src/types.d.ts"; printf '<<<<<<< HEAD\n>>>>>>> t\n' > "$repo/src/n.test.ts"; run_hook
+check "a new file outside src/, a type declaration and a test are not on the list (finish removes them), so they are not read" silent
+reset_repo
+awk 'BEGIN { for (i = 1; i <= 301; i++) printf "export const z%d = %d\n", i, i }' > "$repo/src/added-big.ts"; run_hook
+check "a new file over its cap blocks" reason_has src/added-big.ts "the cap is 300"
+reset_repo
+printf 'DELETE-THIS-FILE\n' > "$repo/src/b.ts"; run_hook
+check "the delete marker in a release file blocks (an upstream file is never deleted: finish would revert it)" reason_has src/b.ts DELETE-THIS-FILE
+reset_repo
+
+set_tc red-b; install_hook 1 "@$tmp/big-files.tsv"; run_hook
+check "a typecheck error in an upstream file that no customization owns and the round did not touch is the round's to fix: it blocks" reason_has src/b.ts typecheck "error TS2322"
+install_hook 1 "content${TAB}src/a.ts\n"; run_hook
+check "...while in a resolve round (no release kind) the same error is out of scope and does not block" silent
+set_tc red-out; install_hook 1 "@$tmp/big-files.tsv"; run_hook
+check "an error in a file that is not on the list at all (a test, config, a file that is not upstream's) still does not block" silent
+set_tc red-new; install_hook 1 "@$tmp/big-files.tsv"; printf 'export const n = 1\n' > "$repo/src/newfile.ts"; run_hook
+check "an error in a new file the round added under src/ blocks" reason_has src/newfile.ts typecheck
+reset_repo
+set_tc green
+install_hook 1 "@$tmp/big-files.tsv"; mv "$repo/.git" "$tmp/dot-git-away"; printf '<<<<<<< HEAD\n>>>>>>> t\n' >> "$repo/src/a.ts"; run_hook
+check "when git cannot say what changed, the release files are not checked (no block, no hook error)" silent
+mv "$tmp/dot-git-away" "$repo/.git"; reset_repo
 
 echo "fail open"
 install_hook 1 "content${TAB}src/a.ts\n"; set_tc red-in

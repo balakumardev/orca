@@ -86,7 +86,8 @@ mode="$(cat "$(dirname "$0")/mode")"
 cat > /dev/null
 case "$mode" in
   resolve) seq 1 60 | sed "s/^/alpha merged line /" > src/alpha.ts ;;
-  repair-owned) echo 'epsilon REPAIRED' >> src/epsilon.ts; echo 'gamma TOUCHED' >> src/gamma.ts ;; # ours, and a file no customization owns
+  # ours; a file no customization owns (editable since the broad repair scope, 2026-12-01); and fork scaffolding (never editable)
+  repair-owned) echo 'epsilon REPAIRED' >> src/epsilon.ts; echo 'gamma TOUCHED' >> src/gamma.ts; echo 'claude TOUCHED' >> CLAUDE.md ;;
   noop) : ;;
 esac
 printf '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"done","usage":{"input_tokens":10,"output_tokens":5}}\n'
@@ -167,7 +168,11 @@ if [ -s "$tmp/r1b.out/merge.bundle" ] && round r2 repair noop 2 flash r1b "$tmp/
   check "the repair prompt does not offer our skill for editing" test -z "$(grep -F '.claude/skills' <(sed -n '/^FILES YOU MAY EDIT/,/^FINISH by printing/p' "$prompt2") || true)"
   check "the repair prompt does not offer custom/** or .github for editing" test -z "$(grep -E -- '^- (custom/|\.github/)' "$prompt2" || true)"
   allowed="$tmp/r2.out/allowed-edit-files.txt"
-  check "allowed-edit-files: the conflicted and the owned product files" test "$(tr '\n' ' ' < "$allowed")" = "src/alpha.ts src/epsilon.ts src/zeta.ts "
+  # Changed on purpose (the broad repair scope): src/gamma.ts is upstream's and no customization owns it, so a repair round may edit it too.
+  check "allowed-edit-files: the conflicted, the owned and the other editable files of the release" test "$(tr '\n' ' ' < "$allowed")" = "src/alpha.ts src/epsilon.ts src/gamma.ts src/zeta.ts "
+  check "allowed-edit-files.tsv keeps the kinds: conflicted, owned, and release for the file nobody owns" test "$(tr '\t\n' ': ' < "$tmp/r2.out/allowed-edit-files.tsv")" = "content:src/alpha.ts owned:src/epsilon.ts release:src/gamma.ts owned:src/zeta.ts "
+  check "the stop check is handed the same list, kinds included" test "$(tr '\t\n' ': ' < "$tmp/r2.out/stop-check-files.tsv")" = "content:src/alpha.ts owned:src/epsilon.ts release:src/gamma.ts owned:src/zeta.ts "
+  check "the repair prompt lists only the conflicted and owned files, and states the broad rule once" bash -c "! grep -q -x -- '- src/gamma.ts.*' '$prompt2' && grep -q -F 'and also any other regular file of upstream' '$prompt2'"
   check "allowed-edit-files: no CLAUDE.md, no skill, no custom/**, no workflow" test -z "$(grep -E -- '^(CLAUDE.md|\.claude/|custom/|\.github/)' "$allowed" || true)"
 fi
 
@@ -268,16 +273,20 @@ if (cd "$tmp/r0.repo" && SYNC_OUT="$tmp/r0.out" UPSTREAM_SHA="$UP2_SHA" BASE_SHA
     check "zero conflicted files: the repair prompt says the merge may have had no conflict at all" grep -q -F 'or none: then git merged every file by itself' "$p0"
     check "zero conflicted files: the round is not skipped (agent-plan.json)" test "$(jq -r '"\(.skip) \(.mode) \(.files)"' "$tmp/r0rep.out/agent-plan.json")" = "false repair 3"
     check "the failing gate of round 0 is in CHECK OUTPUT (read from gates-0-static/gates.json)" grep -q -F 'ROUND0-TYPECHECK-MARK' "$p0"
-    check "allowed-edit-files: exactly the product files we own" test "$(tr '\n' ' ' < "$tmp/r0rep.out/allowed-edit-files.txt")" = "src/alpha.ts src/epsilon.ts src/zeta.ts "
+    check "allowed-edit-files: the product files we own, plus src/gamma.ts (upstream's, no customization owns it: the broad scope)" test "$(tr '\n' ' ' < "$tmp/r0rep.out/allowed-edit-files.txt")" = "src/alpha.ts src/epsilon.ts src/gamma.ts src/zeta.ts "
     f0="$tmp/r0rep.out/sync-facts.json"
-    check "the edit to our file is kept and recorded as a repair edit" test "$(jq -c '.repair_edits' "$f0")" = '["src/epsilon.ts"]'
-    check "the edit to a file no customization owns is reverted and reported" test "$(jq -c '.out_of_scope' "$f0")" = '["src/gamma.ts"]'
+    # Changed on purpose (the broad repair scope): the v1.4.284 case. The model fixed an upstream file that no customization owns and finish
+    # used to reset the fix ("it was not allowed to touch"); now the edit stays, is recorded as an edit to an upstream file, and a caveat names it.
+    check "the edit to our file and the edit to an upstream file no customization owns are kept and recorded as repair edits" test "$(jq -c '.repair_edits' "$f0")" = '["src/epsilon.ts","src/gamma.ts"]'
+    check "the edit to the upstream file is recorded as such (the PR body names it)" test "$(jq -c '.repair_upstream_edits' "$f0")" = '["src/gamma.ts"]'
+    check "the edit to fork scaffolding is reverted and reported" test "$(jq -c '.out_of_scope' "$f0")" = '["CLAUDE.md"]'
     check "the candidate is resolved and carries round 2's own record (and none of round 0, which has none)" test "$(jq -r '"\(.unresolved) \([.agent.rounds[].round] | join(","))"' "$f0")" = "false 2"
     m0="$(jq -r .merge_sha "$f0")"
     check "the repaired merge keeps round 0's two parents (the base and the link commit)" \
       test "$(git -C "$tmp/r0rep.repo" rev-parse "$m0^1") $(git -C "$tmp/r0rep.repo" rev-parse "$m0^2")" = "$BASE_SHA $(jq -r .link_sha "$tmp/r0.out/sync-facts.json")"
-    check "the repaired tree has upstream's change and our repair, not the out-of-scope edit" \
-      bash -c 'git -C "$1" show "$2:src/gamma.ts" | grep -q -x "gamma UPSTREAM" && git -C "$1" show "$2:src/epsilon.ts" | grep -q -x "epsilon REPAIRED" && ! git -C "$1" show "$2:src/gamma.ts" | grep -q "gamma TOUCHED"' _ "$tmp/r0rep.repo" "$m0"
+    check "the repaired tree has upstream's change and both repair edits, and not the edit to fork scaffolding" \
+      bash -c 'git -C "$1" show "$2:src/gamma.ts" | grep -q -x "gamma UPSTREAM" && git -C "$1" show "$2:src/gamma.ts" | grep -q -x "gamma TOUCHED" && git -C "$1" show "$2:src/epsilon.ts" | grep -q -x "epsilon REPAIRED" && ! git -C "$1" show "$2:CLAUDE.md" | grep -q "claude TOUCHED"' _ "$tmp/r0rep.repo" "$m0"
+    check "the gates of the round see the edited files: our-files.txt now lists them" bash -c 'grep -q -x src/gamma.ts "$1" && grep -q -x src/epsilon.ts "$1"' _ "$tmp/r0rep.out/our-files.txt"
     check "the repaired candidate is bundled for the gates" test -s "$tmp/r0rep.out/merge.bundle"
   fi
 else
