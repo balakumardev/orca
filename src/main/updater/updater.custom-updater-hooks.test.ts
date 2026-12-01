@@ -191,7 +191,7 @@ describe('updater hooks for the self-updater patch', () => {
       updater.checkForUpdatesFromMenu({ channel: 'rc' })
       updater.checkForUpdates()
       updater.downloadUpdate()
-      updater.quitAndInstall()
+      updater.quitAndInstall('manual')
       await vi.advanceTimersByTimeAsync(1000)
 
       expect(fake.checkFromMenu).toHaveBeenCalledWith({ channel: 'rc' })
@@ -248,7 +248,7 @@ describe('updater hooks for the self-updater patch', () => {
       const fake = fakeCustomUpdater(false)
       const { updater } = await setup(VERSION, fake)
 
-      updater.quitAndInstall()
+      updater.quitAndInstall('manual')
       await vi.advanceTimersByTimeAsync(2000)
 
       expect(fake.quitAndInstall).toHaveBeenCalledOnce()
@@ -323,7 +323,7 @@ describe('updater hooks for the self-updater patch', () => {
         updater.checkForUpdatesFromMenu()
         updater.checkForUpdates()
         updater.downloadUpdate()
-        updater.quitAndInstall()
+        updater.quitAndInstall('manual')
         await vi.advanceTimersByTimeAsync(2000)
 
         expect(fake.start).not.toHaveBeenCalled()

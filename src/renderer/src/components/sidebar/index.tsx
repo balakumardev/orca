@@ -33,7 +33,6 @@ import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import { LocalGitToolchainScanBanner } from '../repo/toolchain/LocalGitToolchainScanBanner'
 import { SeveredTerminalDaemonBanner } from '../maintenance/terminal-daemon/SeveredTerminalDaemonBanner'
 import { StalledTerminalDaemonBanner } from '../maintenance/terminal-daemon/StalledTerminalDaemonBanner'
-import { SidebarBotsSection } from '@/components/bots/SidebarBotsSection'
 import { SidebarBotsSplit, SidebarProjectsListSlot } from './SidebarBotsSplit'
 import { SidebarContentViewport } from './SidebarContentViewport'
 import { SidebarSectionDragOverlay } from './SidebarSectionDragOverlay'
@@ -48,29 +47,18 @@ import {
 } from '@/components/app-rail/app-rail-layout'
 import { useRailPageListFocusRelease } from '@/components/app-rail/rail-page-list-focus-loss'
 import { setWorkspaceListRegionPresent } from '@/components/app-rail/workspace-list-region-presence'
+import { SidebarModalHost } from './SidebarModalHost'
 import { WorktreeCardsUpdateNotice } from './workspace-card/template/WorktreeCardsUpdateNotice'
 
 // Load the shared Activity badge/list pipeline after the sidebar shell.
 const SidebarAgentsList = lazyWithRetry(() => import('../activity/sidebar/SidebarAgentsList'))
 
-const WorktreeMetaDialog = lazyWithRetry(
-  () => import('./workspace-card/metadata/WorktreeMetaDialog')
+const SidebarBotsSection = lazyWithRetry(() =>
+  import('@/components/bots/SidebarBotsSection').then((module) => ({
+    default: module.SidebarBotsSection
+  }))
 )
-const RemoveFolderDialog = lazyWithRetry(
-  () => import('./workspace-actions/deletion/RemoveFolderDialog')
-)
-const SleepTwinWorkspaceDialog = lazyWithRetry(
-  () => import('./workspace-actions/sleep/SleepTwinWorkspaceDialog')
-)
-const WorktreeVisibilityDialog = lazyWithRetry(
-  () => import('./workspace-visibility/dialog/WorktreeVisibilityDialog')
-)
-const OrcaYamlTrustDialog = lazyWithRetry(
-  () => import('./workspace-creation/hook-trust/OrcaYamlTrustDialog')
-)
-const ForgetSshWorkspaceDialog = lazyWithRetry(
-  () => import('./workspace-actions/deletion/ForgetSshWorkspaceDialog')
-)
+
 const AgentDashboardSidebarHost = lazyWithRetry(
   () => import('../dashboard/sidebar/AgentDashboardSidebarHost')
 )
@@ -239,7 +227,9 @@ function Sidebar({
       projectsCollapsed={projectsCollapsed}
       projectsFirst={projectsFirst}
     >
-      <SidebarBotsSection onOpenBot={closeWorkspaceBoard} reorderable />
+      <React.Suspense fallback={null}>
+        <SidebarBotsSection onOpenBot={closeWorkspaceBoard} reorderable />
+      </React.Suspense>
     </SidebarBotsSplit>
   ) : null
   const projectsSection = (
@@ -392,15 +382,7 @@ function Sidebar({
         )}
       </div>
 
-      {/* Render dialogs outside the sidebar to avoid clipping; mount each flow only while its modal is active. */}
-      <React.Suspense fallback={null}>
-        {activeModal === 'edit-meta' ? <WorktreeMetaDialog /> : null}
-        {activeModal === 'confirm-remove-folder' ? <RemoveFolderDialog /> : null}
-        {activeModal === 'confirm-sleep-twin' ? <SleepTwinWorkspaceDialog /> : null}
-        {activeModal === 'worktree-visibility' ? <WorktreeVisibilityDialog /> : null}
-        {activeModal === 'confirm-orca-yaml-hooks' ? <OrcaYamlTrustDialog /> : null}
-        {activeModal === 'forget-ssh-workspace' ? <ForgetSshWorkspaceDialog /> : null}
-      </React.Suspense>
+      <SidebarModalHost activeModal={activeModal} />
       {sidebarOpen ? (
         <WorkspaceKanbanDrawer
           leftSidebarStyle={leftSidebarStyle}

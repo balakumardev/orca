@@ -63,9 +63,15 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   ): boolean | undefined =>
     this.liveOwnerOrNull(sessionId)?.permissionModeRequiresAcquisition?.(sessionId, mode)
 
+  launchAccountKey = (sessionId: string): string | null =>
+    this.liveOwnerOrNull(sessionId)?.launchAccountKey?.(sessionId) ?? null
+
   applyPermissionMode: NonNullable<Adapter['applyPermissionMode']> = async (input) => {
     await this.liveOwnerOrNull(input.sessionId)?.applyPermissionMode?.(input)
   }
+
+  permissionPickedWhileStarting: NonNullable<Adapter['permissionPickedWhileStarting']> = (input) =>
+    this.liveOwnerOrNull(input.sessionId)?.permissionPickedWhileStarting?.(input)
 
   runningPermissionMode: NonNullable<Adapter['runningPermissionMode']> = (sessionId) =>
     this.liveOwnerOrNull(sessionId)?.runningPermissionMode?.(sessionId)
@@ -103,11 +109,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
       input.record.provider
     )?.adapter.nameProviderConversation?.(input)
 
-  stopProviderNaming = (): void => {
-    for (const adapter of this.adapters()) {
-      adapter.stopProviderNaming?.()
-    }
-  }
+  stopProviderNaming = (): void =>
+    this.adapters().forEach((adapter) => adapter.stopProviderNaming?.())
 
   // Every adapter, so a session still starting hears it; only one that holds the session acts.
   promptSuggestionInterestChanged = (sessionId: string, wanted: boolean): void => {
@@ -158,6 +161,9 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     this.liveOwnerOrNull(id)?.relayOpenWork?.(id, rootTurnRunning) ?? null
 
   liveTurnId = (id: string) => this.liveOwnerOrNull(id)?.liveTurnId?.(id)
+
+  keptLaunchOutgrown = (id: string, toolsOutdated: boolean, owesWork: () => Promise<boolean>) =>
+    this.liveOwnerOrNull(id)?.keptLaunchOutgrown?.(id, toolsOutdated, owesWork)
 
   steeringMode = (id: string) => this.liveOwnerOrNull(id)?.steeringMode?.(id)
 
@@ -243,23 +249,19 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     return reader(input)
   }
 
-  generateText: NonNullable<Adapter['generateText']> = (input) => {
-    const { adapter } = this.requireAgent(input)
-    // Independent tasks can own children without reserving a session route.
-    return sourceUpdate.start(
-      () => adapter.generateText?.(input),
+  // Independent tasks can own children without reserving a session route.
+  generateText: NonNullable<Adapter['generateText']> = (input) =>
+    sourceUpdate.start(
+      () => this.requireAgent(input).adapter.generateText?.(input),
       `${input.agent} cannot run an independent text task`
     )
-  }
 
-  copyConversation: NonNullable<Adapter['copyConversation']> = (input) => {
-    const { adapter } = this.requireAgent(input.identity)
-    // A copy may acquire a provider before its destination has a session route.
-    return sourceUpdate.start(
-      () => adapter.copyConversation?.(input),
+  // A copy may acquire a provider before its destination has a session route.
+  copyConversation: NonNullable<Adapter['copyConversation']> = (input) =>
+    sourceUpdate.start(
+      () => this.requireAgent(input.identity).adapter.copyConversation?.(input),
       `${input.identity.agent} cannot copy a conversation`
     )
-  }
 
   closeSession: NonNullable<Adapter['closeSession']> = (...args) =>
     this.stopSession(args[0], (adapter) => adapter.closeSession?.(...args))

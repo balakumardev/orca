@@ -29,6 +29,7 @@ import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/h
 import type { RuntimeTargetGuard } from '@/runtime/rpc/targets/runtime-target-guard'
 import { nativeChatRestartStillStarting } from '@/components/native-chat-recovery/offers/native-chat-restart-runtimes'
 import { showChatOpenUnavailable, type ChatOpenUnavailable } from './chat-open-failure-toast'
+import { openOnPairedServer, pairedServerToAsk } from './paired-server-open'
 import { parseOrcaSessionAddress } from '../../../../../shared/agent-session/identity/orca-session-address'
 import { cancelPendingBotThreadOpen } from './bot-thread-open-lifecycle'
 
@@ -85,16 +86,14 @@ function structuredSessionActivationArgs(value: StructuredSessionActivationArgs 
   deps?: StructuredSessionActivationDeps
   retry?: () => Promise<unknown>
 } {
-  if (!value) {
-    return {}
-  }
   // Only the adapter itself carries the required activation callbacks.
-  return 'activate' in value ? { deps: value } : value
+  return !value ? {} : 'activate' in value ? { deps: value } : value
 }
 
 /** Read only structuredSession so history clicks and drag payloads follow the same reveal path. */
 export async function activateAiVaultStructuredSession(
   session: Pick<AiVaultSession, 'structuredSession'> & { agent?: string },
+  /** `retry`: what Retry repeats, so a caller with a prerequisite step repeats it too. */
   args?: StructuredSessionActivationArgs,
   target?: RuntimeClientTarget,
   current?: () => boolean,
@@ -114,26 +113,19 @@ export async function activateAiVaultStructuredSession(
     await openBotGroupRoom(room.group, room.roomId, room.label)
     return true
   }
-  await openDesktopStructuredSession(
-    { kind: 'history', structuredSession: session.structuredSession, agent: session.agent },
-    {
-      target,
+  // Retry repeats this open with the same runtime and guard.
+  const reopen = (): Promise<boolean> =>
+    activateAiVaultStructuredSession(
+      session,
       deps,
+      target,
       current,
       expectedEnvironmentRuntimeId,
-      targetGuard,
-      retry:
-        retry ??
-        (() =>
-          activateAiVaultStructuredSession(
-            session,
-            deps,
-            target,
-            current,
-            expectedEnvironmentRuntimeId,
-            targetGuard
-          ))
-    }
+      targetGuard
+    )
+  await openDesktopStructuredSession(
+    { kind: 'history', structuredSession: session.structuredSession, agent: session.agent },
+    { target, deps, current, expectedEnvironmentRuntimeId, targetGuard, retry: retry ?? reopen }
   )
   return true
 }
@@ -149,20 +141,12 @@ type DesktopStructuredSessionOpenOptions = {
   targetGuard?: RuntimeTargetGuard
 }
 
-export function openDesktopStructuredSession(
+export async function openDesktopStructuredSession(
   source: StructuredSessionOpenSource,
   options: DesktopStructuredSessionOpenOptions = {}
 ): Promise<StructuredSessionOpenResult> {
-  const {
-    target,
-    deps,
-    locate,
-    feedback,
-    retry,
-    current,
-    expectedEnvironmentRuntimeId,
-    targetGuard
-  } = options
+  const { target, deps, locate, feedback, retry } = options
+  const { current, expectedEnvironmentRuntimeId, targetGuard } = options
   // Without a signal to bound it, a newer open supersedes whatever bot thread was pending.
   if (!deps?.signal) {
     cancelPendingBotThreadOpen()
@@ -170,35 +154,54 @@ export function openDesktopStructuredSession(
   // Read when the open starts: the selection may move before it settles.
   const pairedHostId = openingPairedHostId(source, target)
   const retryOpen = retry === 'open' ? () => openDesktopStructuredSession(source, options) : retry
-  return openDesktopStructuredSessionInteraction(source, {
+  let pairedServer: string | undefined
+  const result = await openDesktopStructuredSessionInteraction(source, {
     target,
     deps,
     locate,
     current,
     // Keep the search-selected runtime through restoration and the main-process queue.
     expectedEnvironmentRuntimeId,
-    present: (result, owner) =>
-      presentDesktopStructuredSession(
-        result,
-        source,
-        feedback ?? deps ?? structuredSessionOpenFeedback,
-        pairedHostId,
-        { owner, retry: retryOpen },
-        targetGuard
-      )
+    present: (answer, owner) => {
+      pairedServer = pairedServerToAsk(answer, owner)
+      if (!pairedServer) {
+        presentDesktopStructuredSession(
+          answer,
+          source,
+          feedback ?? deps ?? structuredSessionOpenFeedback,
+          pairedHostId,
+          { owner, retry: retryOpen },
+          targetGuard
+        )
+      }
+    }
   })
+  if (!pairedServer) {
+    return result
+  }
+  // This computer started it on a paired server, which alone knows where it runs: ask there, as
+  // `worker-show --environment` does.
+  const agent = source.kind === 'sender' ? source.displayName : source.agent
+  const base = feedback ?? deps ?? structuredSessionOpenFeedback
+  return openOnPairedServer(pairedServer, agent, base, (host, onServer) =>
+    openDesktopStructuredSession(source, {
+      ...options,
+      locate: undefined,
+      target: host,
+      feedback: onServer
+    })
+  )
 }
 
 /** The chat an open is for, when the source names one before the host answers. */
-function openingSessionId(source: StructuredSessionOpenSource): string | undefined {
+function openingSessionId(source: StructuredSessionOpenSource): string | null | undefined {
   return source.kind === 'history'
     ? source.structuredSession.sessionId
     : source.kind === 'notification'
       ? source.sessionId
       : (source.party.orcaSessionId ??
         source.fallback?.sessionId ??
-        parseOrcaSessionAddress(source.party.address) ??
-        undefined)
+        parseOrcaSessionAddress(source.party.address))
 }
 
 /** The host an open targets, so its same-id workspace is selected, never a twin on another host. */
