@@ -272,20 +272,13 @@ jobs:
 
       # With sign=true these run in release mode (ORCA_MAC_RELEASE=1): hardened runtime, secure timestamps, the
       # custom batch signer. That is what notarization requires, and it is why the helper signing happens here.
-      - name: Build the Swift helper (Orca Computer Use)
+      # build:native is upstream's own list of macOS helpers (build-native-for-platform.mjs), the same call its build:mac:release makes. A
+      # hand-kept list here missed the socket-owner helper (v1.4.280) and the menu bar helper (v1.4.284): electron-builder then failed
+      # with `Missing <helper> helper` after the sync PR had already merged.
+      - name: Build the macOS native helpers
         env:
           ORCA_MAC_RELEASE: ${{ needs.plan.outputs.sign == 'true' && '1' || '' }}
-        run: pnpm run build:computer-macos
-
-      - name: Build the small native helpers
-        env:
-          ORCA_MAC_RELEASE: ${{ needs.plan.outputs.sign == 'true' && '1' || '' }}
-        run: |
-          set -euo pipefail
-          pnpm run build:keyboard-layout-macos
-          pnpm run build:process-footprint-macos
-          pnpm run build:socket-owner-macos
-          pnpm run build:notification-status-macos
+        run: pnpm run build:native
 
       - name: Ensure the Electron runtime
         run: custom/scripts/retry.sh 3 pnpm run ensure:electron-runtime
