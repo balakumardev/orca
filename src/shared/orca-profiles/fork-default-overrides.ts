@@ -11,6 +11,7 @@ export const FORK_COHORT_MANAGED_DEFAULTS = {
 } satisfies Partial<GlobalSettings>
 
 // The fork's opinionated defaults for new profiles; a saved value always wins over these.
+// tabAutoGenerateTitle stays upstream's: it names every Activity row after its tab, so split-pane agents become indistinguishable.
 const FORK_SETTINGS_OVERRIDES = {
   ...FORK_COHORT_MANAGED_DEFAULTS,
   agentSkillSharingEnabled: true,
@@ -24,7 +25,6 @@ const FORK_SETTINGS_OVERRIDES = {
   showSkillsButton: true,
   showMobileButton: false,
   sourceControlViewMode: 'tree',
-  tabAutoGenerateTitle: true,
   theme: 'dark',
   terminalThemeDark: 'custom:ghostty:black-metal-mayhem',
   terminalUseSeparateLightTheme: false
