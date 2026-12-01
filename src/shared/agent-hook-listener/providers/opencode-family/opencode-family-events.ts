@@ -7,6 +7,7 @@ import type { AgentMainAgentStatus } from '../../../agent-status/lifecycle/main-
 import type { HookListenerState } from '../../listener-state'
 import { resolvePrompt, resolveToolState } from '../../prompt-fields'
 import { extractToolFields, isNewTurnEvent } from '../../provider-event-routing'
+import { openCodeBackgroundShellFields } from './opencode-background-shells'
 
 export function normalizeOpenCodeFamilyEvent(
   source: 'opencode' | 'opencode2' | 'mimo-code',
@@ -82,6 +83,8 @@ export function normalizeOpenCodeFamilyEvent(
         ? true
         : undefined,
     ...(mainAgent ? { mainAgent } : {}),
+    // Live background shells hold a finished turn open as monitoring.
+    ...openCodeBackgroundShellFields(state, paneKey, eventName, hookPayload, mainAgent),
     ...(stateName === 'done' && mainAgent?.outcome === 'cancellation' ? { interrupted: true } : {})
   })
 }
