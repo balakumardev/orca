@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { getDefaultPersistedState } from '../../../../shared/orca-profiles/constants'
 import type { PersistedState } from '../../../../shared/orca-profiles/persisted-state-types'
-import { DEFAULT_EXPERIMENTAL_SETTINGS } from '../../../../shared/settings/default-experimental-settings'
+import { FORK_COHORT_MANAGED_DEFAULTS } from '../../../../shared/orca-profiles/fork-default-overrides'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 
 /** What the first load would seed for a new profile; writers that run before it must seed the same. */
@@ -13,8 +13,8 @@ export const NEW_PROFILE_COHORT_SEEDS = {
   floatingWorkspaceInSettings: false,
   claudeCodeThemeSync: false,
   claudeCodeThemeSyncOffer: 'pending',
-  experimentalNewWorktreeCardStyle: DEFAULT_EXPERIMENTAL_SETTINGS.experimentalNewWorktreeCardStyle,
-  experimentalAppRail: DEFAULT_EXPERIMENTAL_SETTINGS.experimentalAppRail,
+  experimentalNewWorktreeCardStyle: FORK_COHORT_MANAGED_DEFAULTS.experimentalNewWorktreeCardStyle,
+  experimentalAppRail: FORK_COHORT_MANAGED_DEFAULTS.experimentalAppRail,
   deleteOrcaChatsWithWorkspace: true,
   deleteAgentTranscriptsWithWorkspace: false
 } as const satisfies Partial<GlobalSettings>

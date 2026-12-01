@@ -45,20 +45,25 @@ describe('existing-profile default cohorts', () => {
     workspaceSession: {}
   })
 
-  it('defaults on for a new profile, persists across restart, and keeps an opt-out', async () => {
+  it('defaults off for a new profile and keeps a saved opt-in across restart and an offline defaults spread', async () => {
     const store = createStore()
-    expect(store.getSettings().experimentalAppRail).toBe(true)
+    expect(store.getSettings().experimentalAppRail).toBe(false)
+    store.updateSettings({ experimentalAppRail: true })
     await store.flushAsync()
     await closeTestStores()
 
-    const reopened = createStore()
-    expect(reopened.getSettings().experimentalAppRail).toBe(true)
-    reopened.updateSettings({ experimentalAppRail: false })
-    await reopened.flushAsync()
+    expect(createStore().getSettings().experimentalAppRail).toBe(true)
     await closeTestStores()
 
-    const afterOptOut = createStore()
-    expect(afterOptOut.getSettings().experimentalAppRail).toBe(false)
+    updateAgentHookSettingsInProfileState(
+      {
+        dataFile: dataFile(),
+        databaseFile: profileStateDatabaseFile(testState.dir),
+        profileId: 'persistence-test'
+      },
+      true
+    )
+    expect(createStore().getSettings().experimentalAppRail).toBe(true)
   })
 
   it('defaults Activity Center off and keeps it coupled to App rail on settings updates', () => {
@@ -78,7 +83,7 @@ describe('existing-profile default cohorts', () => {
     expect(store.getSettings().experimentalActivityCenter).toBe(false)
   })
 
-  it('stays off for an existing profile without a choice, keeps explicit opt-in, and enables telemetry-only secondary profiles', async () => {
+  it('stays off for an existing profile without a choice, keeps explicit opt-in, and starts telemetry-only secondary profiles off', async () => {
     writeDataFile(legacyProfile({ theme: 'dark' }))
     const existing = createStore()
     expect(existing.getSettings().experimentalAppRail).toBe(false)
@@ -100,7 +105,7 @@ describe('existing-profile default cohorts', () => {
         }
       }
     })
-    expect(createStore().getSettings().experimentalAppRail).toBe(true)
+    expect(createStore().getSettings().experimentalAppRail).toBe(false)
   })
 
   it('deletes Orca chats with their workspace only for new profiles or an earlier opt-in', async () => {

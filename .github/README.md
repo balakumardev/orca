@@ -169,7 +169,7 @@ A profile that is created from now on starts with these settings instead of upst
 - Sidebar and Activity: Smart sorting, the full agent activity display, child agents shown, the default-branch workspace not exempt from Hide sleeping, and a usage line in the status bar (`{provider} | {5h}:{5h.reset} | Week {7d}:{7d.reset} |`).
 - Other: source control changes as a tree, the local base branch refreshed when a worktree is created, the Artifacts and Skills buttons shown and the Mobile button hidden, and the desktop takes a terminal's size back 60 seconds after the phone leaves it (upstream holds it until you press Restore).
 
-It leaves out anything specific to one setup (which editor to open in, task providers, accounts, plugins, which agents are disabled), voice dictation, the automatic workspace cleanup and the Claude Code theme sync. The code is one file, `src/shared/orca-profiles/fork-default-overrides.ts`.
+It leaves out anything specific to one setup (which editor to open in, task providers, accounts, plugins, which agents are disabled), voice dictation, the automatic workspace cleanup and the Claude Code theme sync. The code is `src/shared/orca-profiles/fork-default-overrides.ts`, plus two lines in `new-profile-cohort-seeds.ts` so a profile created before its first launch gets the same rail and card choices. The floating terminal follows upstream's own rule for new profiles; this fork does not change it.
 
 ### Updates from this fork (`self-updater`, `disable-updater`)
 

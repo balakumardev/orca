@@ -4,15 +4,19 @@ import type { TerminalCustomTheme } from '../terminal-themes/terminal-custom-the
 import type { WorktreeCardProperty } from '../ui-chrome/ui-chrome-types'
 import type { PersistedUIState } from './persisted-ui-state-types'
 
+// Also read by NEW_PROFILE_COHORT_SEEDS: writers that run before first load must seed these same values.
+export const FORK_COHORT_MANAGED_DEFAULTS = {
+  experimentalAppRail: false,
+  experimentalNewWorktreeCardStyle: false
+} satisfies Partial<GlobalSettings>
+
 // The fork's opinionated defaults for new profiles; a saved value always wins over these.
 const FORK_SETTINGS_OVERRIDES = {
+  ...FORK_COHORT_MANAGED_DEFAULTS,
   agentSkillSharingEnabled: true,
   appIcon: 'watercolor',
   defaultTuiAgent: 'claude',
-  experimentalAppRail: false,
-  experimentalNewWorktreeCardStyle: false,
   experimentalTerminalAttention: true,
-  floatingTerminalEnabled: true,
   keepComputerAwakeWhileAgentsRun: true,
   mobileAutoRestoreFitMs: 60_000,
   refreshLocalBaseRefOnWorktreeCreate: true,
