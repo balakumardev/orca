@@ -11,6 +11,7 @@ import { restoreOrStripOverlayEnv } from '../../../../shared/agent-launch/startu
 import { selectOpenCodeHookAgent } from '../../../../shared/agent-launch/startup/opencode-launch-command'
 import { isTuiAgentEnabled } from '../../../../shared/agent-launch/catalog/tui-agent-selection'
 import { resolveOpenCodeConfigDirectory } from '../../../../shared/agent-launch/plugins/opencode/opencode-config-directory'
+import { installOpenCodeStatusPluginInReportedConfigDirs } from '../../../opencode/status-hooks/opencode-reported-config-dir'
 import { readSessionShellStartupEnvVar } from '../../../pty/shell-startup/shell-startup-env'
 import type { BuildPtyHostEnvOptions } from './types'
 
@@ -88,6 +89,18 @@ export function applyOpenCodeStatusPluginEnv(
       XDG_CONFIG_HOME: shellConfigHome ?? executionEnv.XDG_CONFIG_HOME
     })
     Object.assign(env, service.buildPtyEnv(id, config.directory, defaultConfigDir))
+    // No config-dir env reaches the CLI here, so a launcher's own XDG_CONFIG_HOME decides where it loads plugins.
+    if (!env.OPENCODE_CONFIG_DIR) {
+      void installOpenCodeStatusPluginInReportedConfigDirs({
+        ptyId: id,
+        service,
+        defaultConfigDir,
+        launchCommand: command,
+        options,
+        env: executionEnv,
+        shellConfigHome
+      })
+    }
   }
   if (env.OPENCODE_CONFIG_DIR) {
     // Shell startup can re-export the default; preserve this pane's overlay and original source.
