@@ -1,4 +1,5 @@
 import { getTuiStatusDeliverySource } from '../opencode/status-hooks/plugin-source/status-plugin-delivery-source'
+import { getTuiShellTrackerSource } from './status-plugin-tui-shell-tracker-source'
 
 // Report from each TUI’s own PTY and current session data so ownership and reconnects self-correct.
 export function getOpenCode2TuiSource(): string[] {
@@ -50,6 +51,7 @@ async function setupOpenCode2Tui(ctx) {
     const permissionSeenAt = new Map();
 
     const rootOf = (sessionID) => data.root(sessionID) || sessionID;
+    const shells = createTuiShellTracker(rootOf);
     const family = (root) => new Set([root, ...(typeof data.family === "function" ? data.family(root) || [] : [])]);
     const running = (root) => [...family(root)].some((id) => data.status(id) === "running");
     const currentRoute = () => {
@@ -89,7 +91,8 @@ async function setupOpenCode2Tui(ctx) {
       const errorName = !rootRunning && (session?.outcome === "failed"
         ? (sameTurn && ending[1]) || "UnknownError"
         : session?.outcome === "interrupted" && sameTurn ? ending[1] : "");
-      return { root_state: rootState, ...(errorName ? { root_turn_error_name: errorName } : {}) };
+      const heldBy = level.kind === "monitoring" ? { background_commands: level.commands } : {};
+      return { root_state: rootState, ...(errorName ? { root_turn_error_name: errorName } : {}), ...heldBy };
     }
 
     function own(root, owned) {
@@ -106,7 +109,7 @@ async function setupOpenCode2Tui(ctx) {
       let owned = [...memory.owned];
       if (route && !owned.includes(route) && running(route)) owned = own(route, owned);
       // Retain roots after navigation so turns started here can still reach Done.
-      owned = owned.filter((root) => root === route || running(root));
+      owned = owned.filter((root) => root === route || running(root) || shells.commands(root).length > 0);
       if (owned.join("\n") !== memory.owned.join("\n")) setMemory((draft) => { draft.owned = owned; });
       const active = owned.filter(running);
       const seenPermissions = new Set();
@@ -121,7 +124,9 @@ async function setupOpenCode2Tui(ctx) {
       }
       if (waiting) return waiting;
       const busy = active.at(-1);
-      return busy ? { kind: "busy", root: busy } : { kind: "idle", root: memory.lastRoot };
+      if (busy) return { kind: "busy", root: busy };
+      const held = shells.held(owned, memory.lastRoot);
+      return held ? { kind: "monitoring", ...held } : { kind: "idle", root: memory.lastRoot };
     }
 
     function publish() {
@@ -160,8 +165,9 @@ async function setupOpenCode2Tui(ctx) {
         await setDeliveryTarget("waiting", levelKey(level), hookEventName, { ...translated.properties, ...properties }, factoryID);
         return;
       }
-      if (level.kind === "idle") await flushPendingAssistantPart(true);
-      await setDeliveryTarget(level.kind, levelKey(level), level.kind === "busy" ? "SessionBusy" : "SessionIdle", properties, factoryID);
+      // Monitoring reports the finished turn's reply like Idle does, but stays Busy for Orca.
+      if (level.kind !== "busy") await flushPendingAssistantPart(true);
+      await setDeliveryTarget(level.kind, levelKey(level), level.kind === "idle" ? "SessionIdle" : "SessionBusy", properties, factoryID);
     }
 
     function postPrompt(root, prompt) {
@@ -181,6 +187,7 @@ async function setupOpenCode2Tui(ctx) {
       const properties = event.data || {};
       const sessionID = properties.sessionID;
       if (event.type === "server.connected") {
+        shells.clear();
         // OpenCode resyncs only displayed sessions; refetch owned sessions to clear disconnected replies.
         for (const root of memory.owned) {
           for (const member of family(root)) {
@@ -190,6 +197,7 @@ async function setupOpenCode2Tui(ctx) {
         }
         return;
       }
+      if (shells.observe(event)) return;
       if (event.type === "permission.replied") return boundedSet(resolved, properties.requestID, TUI_RESOLVED_REQUESTS_MAX);
       if (event.type === "form.replied" || event.type === "form.cancelled") {
         return boundedSet(resolved, properties.id, TUI_RESOLVED_REQUESTS_MAX);
@@ -269,6 +277,10 @@ async function setupOpenCode2Tui(ctx) {
           const level = lastLevel;
           void enqueueLifecycle(() => deliver(level, false));
         }
+        if (shouldRestateHold(ticks, lastLevel, factoryID)) {
+          statusDeliveryDirty = true;
+          void enqueueLifecycle(() => deliver(lastLevel, false));
+        }
       } catch {}
     }, TUI_TICK_MS);
     if (tick.unref) tick.unref();
@@ -300,5 +312,5 @@ async function setupOpenCode2Tui(ctx) {
 
 `
     .split('\n')
-    .concat(getTuiStatusDeliverySource())
+    .concat(getTuiStatusDeliverySource(), getTuiShellTrackerSource())
 }
