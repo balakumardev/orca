@@ -9,7 +9,7 @@ import type { Repo } from '../../../../../shared/repository/repo-types'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { TerminalTab } from '../../../../../shared/workspace-layout/terminal-tab-types'
 import type { Worktree } from '../../../../../shared/worktree/types'
-import { structuredAgentSessionPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { resetStructuredAgentSessionStatusFeedsForTests } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
 import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import { makePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
@@ -318,9 +318,9 @@ it('lists a host-owned native agent before its first turn, but not drafts or dis
     unifiedTabsByWorktree: { [worktree.id]: tabs },
     agentStatusByPaneKey: acceptedAgentStatuses([
       [
-        structuredAgentSessionPaneKey('live-chat', 'live-chat'),
+        chatPaneKey('live-chat'),
         {
-          paneKey: structuredAgentSessionPaneKey('live-chat', 'live-chat'),
+          paneKey: chatPaneKey('live-chat'),
           state: 'done',
           agentType: 'claude',
           prompt: '',
