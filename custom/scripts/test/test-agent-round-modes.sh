@@ -28,6 +28,9 @@ git init -q -b main "$src"
   mkdir src
   for f in alpha beta gamma epsilon; do seq 1 60 | sed "s/^/$f line /" > "src/$f.ts"; done
   echo 'test("e", () => {})' > src/epsilon.test.ts
+  # upstream files that the broad repair scope never offers: a root file, gate machinery, a generated file and a test
+  echo '{"name":"x"}' > package.json; mkdir config; echo 'export const gate = 1' > config/gate.mjs
+  echo 'export const g = 1' > src/shared.generated.ts; echo 'test("s", () => {})' > src/shared.test.ts
   git add -A && git commit -q -m "upstream 1.0.0" && git tag v1.0.0
   git branch custom
   edit() { awk -v t="$2" -v n="$3" 'NR == n { print t; next } { print }' "src/$1.ts" > "src/$1.new" && mv "src/$1.new" "src/$1.ts"; }
@@ -74,6 +77,36 @@ case "$mode" in
   repair-delete-upstream) # a repair that tries to drop a file upstream has (it carries our edit too)
     printf 'DELETE-THIS-FILE\n' > src/epsilon.test.ts
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":5,"result":"dropped upstream file","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  repair-broad) # the v1.4.284 case (an upstream file no customization owns), a new file, and everything a repair round must NOT keep
+    echo "delta REPAIRED" >> src/delta.ts
+    echo 'export const extra = 1' > src/delta-extra.ts
+    mkdir -p docs; echo x > docs/new.md
+    echo 'declare module "x"' > src/types.d.ts
+    echo 'test("n", () => {})' > src/delta-extra.test.ts
+    echo '# hidden' > src/.hidden.ts
+    ln -s /etc/passwd src/link.ts
+    printf 'export const a = 1\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> t\n' > src/marked.ts
+    printf 'DELETE-THIS-FILE\n' > src/sentinel.ts
+    echo '{bad' > src/bad.json
+    echo '{"name":"y"}' > package.json
+    echo 'x' >> config/gate.mjs; echo 'x' >> src/shared.generated.ts; echo 'x' >> src/shared.test.ts
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":5,"result":"fixed delta","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  repair-new-edit) # a later round edits the file an earlier repair round added
+    echo "extra EDITED AGAIN" >> src/delta-extra.ts
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  repair-many) # more new files than a repair may keep
+    mkdir -p src/gen; for i in $(seq 1 25); do echo "export const v$i = $i" > "src/gen/f$i.ts"; done
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  repair-symlink) # replaces an upstream file with a symlink
+    rm src/delta.ts; ln -s /etc/hosts src/delta.ts
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  repair-rm) # deletes an upstream file
+    rm src/delta.ts
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  resolve-extra) # resolves the three conflicted files, and also edits an upstream file no customization owns and adds a file
+    for f in alpha beta gamma; do resolve "$f"; done
+    echo "delta EDITED IN A RESOLVE ROUND" >> src/delta.ts; echo 'export const n = 1' > src/new-file.ts
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":5,"result":"resolved","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
   noop) # edits nothing
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
   partial) # resolves one of the three files, then runs out of turns (exit 1, like the real CLI)
@@ -168,7 +201,11 @@ check "repair on Flash: the same 1 hour wall clock" test "$(jq -r .wall_seconds 
 check "repair prompt: the conflicted files are not given a hunk count" test -z "$(grep -F 'conflict hunk(s)' "$tmp/r2.out/agent-prompt.txt" || true)"
 check "repair prompt: the conflicted files are listed as conflicted in the merge" grep -q 'src/beta.ts (content, conflicted in the merge' "$tmp/r2.out/agent-prompt.txt"
 check "repair prompt: the owned, non-conflicted file is editable" grep -q '^- src/epsilon.ts (owned by a customization)' "$tmp/r2.out/agent-prompt.txt"
-check "allowed-edit-files: conflicted files plus owned files" test "$(tr '\n' ' ' < "$tmp/r2.out/allowed-edit-files.txt")" = "src/alpha.ts src/beta.ts src/epsilon.test.ts src/epsilon.ts src/gamma.ts src/ours-only.ts "
+# Changed on purpose (the broad repair scope, 2026-12-01): src/delta.ts is upstream's, new in v1.0.1, and no customization owns it, so a repair may edit it.
+# package.json, config/gate.mjs, src/shared.generated.ts and src/shared.test.ts are upstream's too and never offered.
+check "allowed-edit-files: conflicted files, owned files, and the other editable files of the release (no root file, no gate machinery, no generated file, no test)" test "$(tr '\n' ' ' < "$tmp/r2.out/allowed-edit-files.txt")" = "src/alpha.ts src/beta.ts src/delta.ts src/epsilon.test.ts src/epsilon.ts src/gamma.ts src/ours-only.ts "
+check "the repair prompt states the broad scope and the new-file rule, and no longer says to edit only the listed files" bash -c "grep -q -F 'and also any other regular file of upstream' '$tmp/r2.out/agent-prompt.txt' && grep -q -F 'put the new logic in a NEW file under' '$tmp/r2.out/agent-prompt.txt' && ! grep -q -F 'Edit ONLY the files listed' '$tmp/r2.out/agent-prompt.txt' && ! grep -q -F 'do NOT split the file' '$tmp/r2.out/agent-prompt.txt'"
+check "the first round keeps the strict rule and none of the broad one" bash -c "grep -q -F 'Edit ONLY the files listed' '$tmp/r1.out/agent-prompt.txt' && grep -q -F 'do NOT split the file' '$tmp/r1.out/agent-prompt.txt' && ! grep -q -F 'any other regular file of upstream' '$tmp/r1.out/agent-prompt.txt'"
 check "the round record says why it stopped" test "$(facts r2 '.agent.rounds[-1].stop')" = error_max_turns
 check "the round record keeps the CLI's exit code" test "$(facts r2 '.agent.rounds[-1].exit_code')" = 1
 check "its edits were kept (not reverted)" grep -q 'epsilon repaired' <(git -C "$tmp/r2.repo" show "$(facts r2 .merge_sha):src/epsilon.ts")
@@ -188,8 +225,46 @@ check "allowed-edit-files names it, once" test "$(grep -c -x 'src/delta.ts' "$tm
 check "its edit was kept (not reverted as out of scope)" grep -q 'our restored hunk' <(git -C "$tmp/r2h.repo" show "$(facts r2h .merge_sha):src/delta.ts")
 check "nothing is recorded as out of scope" test "$(facts r2h '.out_of_scope // [] | length')" = 0
 round r2n repair repair-moved 2 flash r1
-check "without the finding, the same edit to a file upstream owns is reverted as out of scope" test "$(facts r2n '.out_of_scope // [] | join(",")')" = "src/delta.ts"
-check "...and is not in the merge" test -z "$(git -C "$tmp/r2n.repo" show "$(facts r2n .merge_sha):src/delta.ts" | grep -F 'our restored hunk' || true)"
+# Changed on purpose (the broad repair scope): without the finding the same edit used to be reset as out of scope (v1.4.284: the fix of a file no
+# customization owns was thrown away). It is a plain edit of an upstream file now, and the reviewer is told so.
+check "without the finding, the same edit to a file no customization owns is kept (broad scope)" test "$(facts r2n '.out_of_scope // [] | join(",")')" = ""
+check "...it is in the merge" grep -q 'our restored hunk' <(git -C "$tmp/r2n.repo" show "$(facts r2n .merge_sha):src/delta.ts")
+check "...recorded as an edit and as an edit to an upstream file" test "$(facts r2n '[(.repair_edits | join(",")), (.repair_upstream_edits | join(","))] | join(" ")')" = "src/delta.ts src/delta.ts"
+check "...while with the finding it keeps the kind moved: it is not counted as an upstream-only edit" test "$(facts r2h '(.repair_upstream_edits // []) | length')" = 0
+check "the kind of src/delta.ts is release without the finding and moved with it" test "$(grep -c -x -F -e "$(printf 'release\tsrc/delta.ts')" "$tmp/r2n.out/allowed-edit-files.tsv")$(grep -c -x -F -e "$(printf 'moved\tsrc/delta.ts')" "$tmp/r2h.out/allowed-edit-files.tsv")" = 11
+
+echo "round 2 (repair): the whole broad scope in one round: what stays, what is reset, what is removed"
+round rb repair repair-broad 2 flash r1
+rb_tree="$(facts rb .merge_sha)"
+check "the edit to an upstream file no customization owns stays" grep -q 'delta REPAIRED' <(git -C "$tmp/rb.repo" show "$rb_tree:src/delta.ts")
+check "it is recorded as a repair edit and as an edit to an upstream file" test "$(facts rb '[(.repair_edits | join(",")), (.repair_upstream_edits | join(","))] | join(" ")')" = "src/delta.ts src/delta.ts"
+check "a new file under src/ stays, is in the merge and is recorded" bash -c "git -C '$tmp/rb.repo' show '$rb_tree:src/delta-extra.ts' | grep -q 'extra = 1' && test \"\$(jq -c .repair_new_files '$tmp/rb.out/sync-facts.json')\" = '[\"src/delta-extra.ts\"]'"
+check "the reviewer gets a caveat that names the new file" test "$(facts rb '.caveats | map(select(contains("added 1 new file(s) under src/") and contains("src/delta-extra.ts"))) | length')" = 1
+check "a new file outside src/, a type declaration, a test, a dot file and a symlink are removed and reported" test "$(facts rb '.out_of_scope | sort | join(",")')" = "config/gate.mjs,docs/new.md,package.json,src/.hidden.ts,src/delta-extra.test.ts,src/link.ts,src/shared.generated.ts,src/shared.test.ts,src/types.d.ts"
+check "a new file with conflict markers, only the delete marker or invalid JSON is removed, each with a caveat" test "$(facts rb '[.caveats[] | select(contains("held conflict markers, only the delete marker or invalid JSON"))] | length')" = 3
+check "none of them is in the merge" test -z "$(git -C "$tmp/rb.repo" ls-tree -r --name-only "$rb_tree" | grep -E 'docs/new.md|types.d.ts|delta-extra.test|\.hidden|link.ts|marked.ts|sentinel.ts|bad.json' || true)"
+check "the denied upstream files are as they were (the edits to them were reset)" bash -c "test \"\$(git -C '$tmp/rb.repo' show '$rb_tree:package.json')\" = '{\"name\":\"x\"}' && ! git -C '$tmp/rb.repo' show '$rb_tree:config/gate.mjs' | grep -q '^x$' && ! git -C '$tmp/rb.repo' show '$rb_tree:src/shared.generated.ts' | grep -q '^x$' && ! git -C '$tmp/rb.repo' show '$rb_tree:src/shared.test.ts' | grep -q '^x$'"
+check "nothing the model made is left in the work tree" test -z "$(git -C "$tmp/rb.repo" status --porcelain)"
+check "the gates' scope grows by what the round edited and added" bash -c "grep -q -x src/delta.ts '$tmp/rb.out/our-files.txt' && grep -q -x src/delta-extra.ts '$tmp/rb.out/our-files.txt'"
+round rn repair repair-new-edit 3 flash rb
+check "the file an earlier repair round added is in the next round's list, as kind new" test "$(grep -c -x -F "new$(printf '\t')src/delta-extra.ts" "$tmp/rn.out/allowed-edit-files.tsv")" = 1
+check "a later repair round may edit the file an earlier one added, and it stays" grep -q 'extra EDITED AGAIN' <(git -C "$tmp/rn.repo" show "$(facts rn .merge_sha):src/delta-extra.ts")
+check "...recorded with the earlier edits (the lists are kept across rounds)" test "$(facts rn '[(.repair_edits | join(",")), (.repair_new_files | join(","))] | join(" ")')" = "src/delta-extra.ts,src/delta.ts src/delta-extra.ts"
+round rm repair repair-many 2 flash r1
+check "at most 20 new files stay" test "$(facts rm '.repair_new_files | length')" = 20
+check "the others are removed and reported" test "$(facts rm '.out_of_scope | length')" = 5
+round rs repair repair-symlink 2 flash r1
+check "an upstream file replaced by a symlink is put back" test "$(git -C "$tmp/rs.repo" ls-tree "$(facts rs .merge_sha)" -- src/delta.ts | cut -c1-6)" = 100644
+check "...with a caveat" test "$(facts rs '.caveats | map(select(contains("src/delta.ts left it missing, a symlink"))) | length')" = 1
+round rr repair repair-rm 2 flash r1
+check "an upstream file a repair deleted is put back" test -n "$(git -C "$tmp/rr.repo" ls-tree "$(facts rr .merge_sha)" -- src/delta.ts)"
+
+echo "round 1 (first): a resolve round keeps its narrow scope: no upstream file, no new file"
+round rx first resolve-extra 1 flash
+check "the edit to an upstream file no customization owns is reset in a resolve round" test -z "$(git -C "$tmp/rx.repo" show "$(facts rx .merge_sha):src/delta.ts" | grep -F 'EDITED IN A RESOLVE ROUND' || true)"
+check "the new file is removed, and both are reported" test "$(facts rx '.out_of_scope | sort | join(",")')" = "src/delta.ts,src/new-file.ts"
+check "nothing is recorded as a repair edit or as a new file" test "$(facts rx '[(.repair_edits // []), (.repair_new_files // [])] | add | length')" = 0
+check "a resolve round's list is exactly the conflicted files" test "$(tr '\n' ' ' < "$tmp/rx.out/allowed-edit-files.txt")" = "src/alpha.ts src/beta.ts src/gamma.ts "
 
 echo "round 2 (repair): finish checks every extra edit path against the new release again (the list comes from an untrusted artifact)"
 FORGE_EXTRA="$(printf 'src/not-in-release.ts\n../outside.ts\nCLAUDE.md\nsrc')" round r2x repair repair-moved 2 flash r1 "$tmp/hs-gates"
@@ -230,6 +305,8 @@ round p2 repair rest 2 flash p1
 check "continue: the prompt offers the two files that still hold markers" bash -c "grep -q 'src/beta.ts (content, still holds conflict markers)' '$tmp/p2.out/agent-prompt.txt' && grep -q 'src/gamma.ts (content, still holds conflict markers)' '$tmp/p2.out/agent-prompt.txt'"
 check "continue: the prompt does not offer the resolved file or the owned ones" test -z "$(grep -E 'src/alpha.ts|src/epsilon|owned by a customization' "$tmp/p2.out/agent-prompt.txt" || true)"
 check "continue: the prompt is the resume situation, not the 'no markers' repair one" bash -c "grep -q 'stopped before it finished: some conflicted files are resolved' '$tmp/p2.out/agent-prompt.txt' && ! grep -q 'there are no conflict markers to find' '$tmp/p2.out/agent-prompt.txt'"
+check "continue: the prompt carries the repair scope rule, like the enforcement and the stop check (one scope, not a strict prompt over a broad list)" bash -c "grep -q -F 'any other regular file of upstream' '$tmp/p2.out/agent-prompt.txt' && ! grep -q -F 'Edit ONLY the files listed' '$tmp/p2.out/agent-prompt.txt'"
+check "continue: the stop check's list and the list finish enforces name the same files, release files included" bash -c "test \"\$(cut -f2 '$tmp/p2.out/stop-check-files.tsv' | LC_ALL=C sort -u | tr '\n' ' ')\" = \"\$(LC_ALL=C sort -u '$tmp/p2.out/allowed-edit-files.txt' | tr '\n' ' ')\" && grep -q '^release' '$tmp/p2.out/stop-check-files.tsv'"
 check "continue: it finished the merge" test "$(facts p2 .unresolved)" = false
 check "continue: round 1's resolution of alpha survived" grep -q 'alpha merged line 7' <(git -C "$tmp/p2.repo" show "$(facts p2 .merge_sha):src/alpha.ts")
 check "continue: the UNRESOLVED-MERGE.txt of the earlier candidate is gone" test -z "$(git -C "$tmp/p2.repo" ls-tree --name-only "$(facts p2 .merge_sha)" -- custom/UNRESOLVED-MERGE.txt)"

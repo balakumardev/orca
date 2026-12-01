@@ -4,7 +4,8 @@
 #
 # Covers: the release sentence follows the on: block of custom-release.yml (no push trigger, push trigger, push that cannot
 # fire for the base branch, string and list forms, missing file, no parser); the link to the Playwright evidence artifact; the
-# gate warning prefix; what an agent round's exit means (ran out of turns); the repair-edit caveat.
+# gate warning prefix; what an agent round's exit means (ran out of turns); the repair-edit caveat, and the wording the broad repair scope adds to
+# it (the edits to upstream files no customization owns, the new files under src/, and none of that without such edits).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -160,6 +161,18 @@ has "$body" 'Agent round 2 ran out of turns (61/60); its edits were kept and the
 ! has "$body" 'ended with an error or a non-zero exit; see the model block' && ok "no unexplained generic error caveat" || bad "generic error caveat still present"
 grep -q -E '^\| 1 \| first \|.*\| 0 \|$' "$body" && ok "a clean round shows just its exit code" || bad "clean round row: $(grep '^| 1 | first' "$body")"
 has "$body" 'Repair round(s) edited 2 file(s) that were not conflicted: `src/owned.ts`, `tests/e2e/owned.spec.ts`' && has "$body" '1 of them is a test or spec (`tests/e2e/owned.spec.ts`)' && ok "repair edits are listed and the test edits are called out" || bad "repair-edit caveat"
+
+# The broad repair scope: edits to upstream files no customization owns and new files get their own wording
+jq '.repair_edits = ["src/owned.ts", "src/main/runtime/rpc/methods/lazy-rpc-method-groups.ts"] | .repair_upstream_edits = ["src/main/runtime/rpc/methods/lazy-rpc-method-groups.ts"] | .repair_new_files = ["src/main/folder-search/folder-search-rpc-group.ts"]' \
+  "$tmp/facts.json" > "$tmp/facts-broad.json"
+FACTS_FILE="$tmp/facts-broad.json" render broad "$tmp/dispatch-only.yml"
+has "$body" '1 of them is a file of upstream'"'"'s release that no customization of ours owns (`src/main/runtime/rpc/methods/lazy-rpc-method-groups.ts`)' \
+  && ok "an edit to an upstream file no customization owns is called out in the repair-edit caveat" || bad "upstream-edit wording: $(grep -F 'Repair round(s) edited' "$body" | cut -c1-400)"
+has "$body" 'Repair round(s) added 1 new file(s) under src/: `src/main/folder-search/folder-search-rpc-group.ts`' && has "$body" 'read each one in full' \
+  && ok "a new file a repair round added gets its own caveat" || bad "new-file caveat: $(grep -F 'added 1 new' "$body" | cut -c1-300)"
+FACTS_FILE="$tmp/facts.json" render notbroad "$tmp/dispatch-only.yml"
+! has "$body" 'no customization of ours owns' && ! has "$body" 'new file(s) under src/' \
+  && ok "without such edits the caveats do not mention them" || bad "broad wording leaked into a plain repair"
 
 # a round that hit the wall clock, one that crashed, one that wrote nothing readable
 jq '[.[0], (.[1] | .stop = "" | .exit_code = 124), {"round":3,"mode":"repair","model":"m","tier":"pro","max_turns":80,"exit_code":2,"wall_s":5,"key_leaks":0,"turns":1,"stop":"error_during_execution","is_error":true,"output_parsed":true,"input_tokens":1,"output_tokens":1,"estimated_cost_usd":0.1,"report":""}]' "$tmp/rounds.json" > "$tmp/rounds2.json"

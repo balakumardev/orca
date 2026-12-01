@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process'
 import { basename, dirname } from 'node:path'
 import { keyLeakReport, roundPairs } from './pr-body-key-leaks.mjs'
 import { modelEditsReport } from './pr-body-model-edits.mjs'
+import { repairEditsCaveats } from './pr-body-repair-edits.mjs'
 
 const args = process.argv.slice(2)
 const opt = (name) => {
@@ -306,22 +307,8 @@ for (const r of agentRounds) {
     caveats.push(`Agent round ${r.round} ${exitReason(r)}; see the model block.`)
   }
 }
-// A repair round may edit files that were not conflicted (the ones our customizations own). The resolution diff below covers
-// only the conflicted files, and a model can make a gate pass by weakening a test, so the reviewer is pointed at these edits.
-const repairEdits = Array.isArray(facts.repair_edits) ? facts.repair_edits : []
-if (repairEdits.length > 0) {
-  const isTest = (p) =>
-    /\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(p) || p.startsWith('tests/')
-  const tests = repairEdits.filter(isTest)
-  const list = (a) =>
-    `${a
-      .slice(0, 12)
-      .map((p) => `\`${p}\``)
-      .join(', ')}${a.length > 12 ? `, and ${a.length - 12} more` : ''}`
-  caveats.push(
-    `Repair round(s) edited ${repairEdits.length} file(s) that were not conflicted: ${list(repairEdits)}. The resolution diff below does not show them; the full diff is in the \`${process.env.FULL_DIFF_ARTIFACT || 'sync-review'}\` artifact.${tests.length > 0 ? ` ${tests.length} of them ${tests.length === 1 ? 'is a test or spec' : 'are tests or specs'} (${list(tests)}): a model can turn a gate green by weakening a test, so read those edits first.` : ''}`
-  )
-}
+// A repair round may edit files that were not conflicted, and add new ones (pr-body-repair-edits.mjs): the resolution diff below does not show them.
+caveats.push(...repairEditsCaveats({ facts, fullDiffArtifact: FULL_DIFF }))
 // Key leaks: the caveats here and the banner at the top of the body (pr-body-key-leaks.mjs). The job results are data, not model text.
 const roundResults = roundPairs(process.env.AGENT_RESULTS)
 const keyLeaks = keyLeakReport({

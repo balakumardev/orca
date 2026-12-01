@@ -9,7 +9,10 @@
 # Env (all subcommands): SYNC_OUT, TOOLS_DIR, ROUND (1..3), MODE (first | repair | retry), TIER (flash; the only tier).
 #   first   resolve the conflicted files of a fresh merge.
 #   repair  start from a candidate an earlier round committed, show the model that candidate's REAL gate output, and let it
-#           edit the conflicted files plus the files our customization commits own. Rounds 2 and 3 use it (round 3 starts from
+#           edit the conflicted files plus the files our customization commits own, plus any other regular file of the new release
+#           that is not on the deny list (REPAIR_EDIT_DENY_PATTERNS in lib.sh), and add new files under src/ (allowed_edit_tsv, and
+#           sync-merge.sh finish enforces the same list). The prompt lists only the first groups; the rest is a rule in prompt.txt
+#           (section scope_repair). Rounds 2 and 3 use it (round 3 starts from
 #           the best earlier candidate, chosen by pick-repair-base.sh). The candidate can be round 0, the merge job's own, when
 #           the merge needed no model and its gates failed: nothing is conflicted then, so the scope is the files our
 #           customizations own (PREV_DIR holds round-0/, PREV_GATES the gates-0-* results). When the candidate is only PARTLY
@@ -106,7 +109,8 @@ cmd_prepare() {
     # Only the files that still hold conflict markers: the resolved ones are done and are not offered for editing again.
     files="$(jq -r '(.unresolved_files // []) as $u | .conflicts[] | select(.path as $p | $u | index($p)) | if (.kind == "content" or .kind == "both-added") then "- \(.path) (\(.kind), still holds conflict markers)" else "- \(.path) (\(.kind), no markers, still undecided: keep it, fixed to fit upstream, or delete it)" end' "$SYNC_OUT/sync-facts.json")"
   elif [ "$MODE" = repair ]; then
-    # A repair may also touch the files our customization commits own (never fork infrastructure or upstream CI).
+    # A repair may also touch the files our customization commits own (never fork infrastructure or upstream CI). The rest of its scope (any other
+    # editable file of the release, new files under src/) is a rule of the prompt, not a list: it has about 30000 files.
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       if our_wins_path "$p" || foreign_ci_path "$p"; then continue; fi
@@ -126,7 +130,8 @@ cmd_prepare() {
   nfiles="$(printf '%s\n' "$files" | grep -c . || true)"
 
   # The files this round may edit, for the stop check the agent runs inside (agent-stop-check.sh, installed by agent-sandbox.sh setup): the
-  # list sync-merge.sh finish enforces, so the check judges exactly what can reach the candidate.
+  # list sync-merge.sh finish enforces, so the check judges exactly what can reach the candidate. A repair round's list is long (the whole
+  # release tree minus the deny list, kind `release`); the stop check reads it in bulk.
   allowed_edit_tsv "$SYNC_OUT/sync-facts.json" "$([ "$MODE" = repair ] && echo 1 || true)" "$(facts_get .upstream_sha)" > "$SYNC_OUT/stop-check-files.tsv"
   : > "$SYNC_OUT/stop-check-lost-files.txt"
 
@@ -177,7 +182,10 @@ $advisory"
   # The shell the agent gets decides which tool rules it reads: a sandbox (agent-sandbox.sh) with every command, or read-only git, grep and ls.
   local tools_section=tools_readonly
   [ "${AGENT_SANDBOX:-0}" != 1 ] || tools_section=tools_sandbox
-  if [ "$resume" -eq 1 ]; then sections="all $tools_section resume"; elif [ "$MODE" = repair ]; then sections="all $tools_section repair"; else sections="all $tools_section merge"; fi
+  # scope_repair: the broad edit scope of a repair round and its new-file rule. A continued merge (resume) is a repair round too (finish --repair
+  # enforces that scope for it, and the stop check reads the same list), so it is told the same scope: a prompt that said "only the listed files"
+  # would have the stop check block it on a type error in an upstream file it was forbidden to touch.
+  if [ "$resume" -eq 1 ]; then sections="all $tools_section resume scope_repair"; elif [ "$MODE" = repair ]; then sections="all $tools_section repair scope_repair"; else sections="all $tools_section merge scope_strict"; fi
   # Pass values through the environment so they are never re-parsed as code or as awk/sed patterns.
   # shellcheck disable=SC2086
   section_text "$TOOLS_DIR/../agent/prompt.txt" $sections | P_TAG="$(facts_get .tag)" P_OLD_TAG="$old_tag" P_BASE_BRANCH="$(facts_get .base_branch)" \
