@@ -27,6 +27,7 @@ import { DEFAULT_USAGE_PERCENTAGE_DISPLAY } from '../agent-usage/display/usage-p
 import { DEFAULT_STATUS_BAR_USAGE_MODE } from '../status-bar/status-bar-usage-mode'
 import { DEFAULT_STATUS_BAR_USAGE_FORMAT } from '../status-bar/status-bar-usage-format'
 import { buildDefaultSettings } from '../settings/default-global-settings'
+import { applyForkDefaultSettings, applyForkDefaultUIState } from './fork-default-overrides'
 import { DEFAULT_BROWSER_PAGE_ZOOM_LEVEL } from '../browser/site-settings/browser-page-zoom'
 import { getDefaultNotificationSettings } from '../notifications/notification-settings-defaults'
 import { getDefaultOnboardingState } from '../onboarding/onboarding-defaults'
@@ -47,6 +48,10 @@ export function getDefaultWorkspaceDir(homeDir: string): string {
 }
 
 export function getDefaultSettings(homedir: string): GlobalSettings {
+  return applyForkDefaultSettings(getUpstreamDefaultSettings(homedir))
+}
+
+function getUpstreamDefaultSettings(homedir: string): GlobalSettings {
   return buildDefaultSettings({
     workspaceDir: getDefaultWorkspaceDir(homedir),
     appFontFamily: DEFAULT_APP_FONT_FAMILY,
@@ -118,8 +123,12 @@ export function getDefaultPersistedState(homedir: string): PersistedState {
   }
 }
 
-/** Creates fresh UI defaults with completed migration markers so new profiles are not treated as legacy installations. */
 export function getDefaultUIState(): PersistedUIState {
+  return applyForkDefaultUIState(getUpstreamDefaultUIState())
+}
+
+/** Creates fresh UI defaults with completed migration markers so new profiles are not treated as legacy installations. */
+function getUpstreamDefaultUIState(): PersistedUIState {
   return {
     lastActiveRepoId: null,
     lastActiveWorktreeId: null,

@@ -29,23 +29,23 @@ describe('app rail default cohort', () => {
     workspaceSession: {}
   })
 
-  it('defaults on for a new profile, persists across restart, and keeps an opt-out', async () => {
+  it('defaults off for a new profile, persists across restart, and keeps an opt-in', async () => {
     const store = createStore()
-    expect(store.getSettings().experimentalAppRail).toBe(true)
+    expect(store.getSettings().experimentalAppRail).toBe(false)
     await store.flushAsync()
     await closeTestStores()
 
     const reopened = createStore()
-    expect(reopened.getSettings().experimentalAppRail).toBe(true)
-    reopened.updateSettings({ experimentalAppRail: false })
+    expect(reopened.getSettings().experimentalAppRail).toBe(false)
+    reopened.updateSettings({ experimentalAppRail: true })
     await reopened.flushAsync()
     await closeTestStores()
 
-    const afterOptOut = createStore()
-    expect(afterOptOut.getSettings().experimentalAppRail).toBe(false)
+    const afterOptIn = createStore()
+    expect(afterOptIn.getSettings().experimentalAppRail).toBe(true)
   })
 
-  it('stays off for an existing profile without a choice, keeps explicit opt-in, and enables telemetry-only secondary profiles', async () => {
+  it('stays off for an existing profile without a choice, keeps explicit opt-in, and gives telemetry-only secondary profiles the fork default', async () => {
     writeDataFile(legacyProfile({ theme: 'dark' }))
     const existing = createStore()
     expect(existing.getSettings().experimentalAppRail).toBe(false)
@@ -67,6 +67,6 @@ describe('app rail default cohort', () => {
         }
       }
     })
-    expect(createStore().getSettings().experimentalAppRail).toBe(true)
+    expect(createStore().getSettings().experimentalAppRail).toBe(false)
   })
 })
