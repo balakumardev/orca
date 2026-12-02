@@ -631,9 +631,6 @@ const labels = ['upstream-sync']
 if (modelEdits.agentResolved) {
   labels.push('agent-resolved')
 }
-if (state !== 'clean' || caveats.length > 0 || failedGates.length > 0) {
-  labels.push('needs-review')
-}
 writeFileSync(
   `${outDir}/pr-meta.json`,
   JSON.stringify({

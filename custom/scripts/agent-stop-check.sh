@@ -11,9 +11,9 @@
 # check stays fast and cannot block on a file the round did not touch. Group 3 uses the whole list as the scope of a typecheck error: an
 # error in an upstream file no customization owns is the round's to fix now, and blocks.
 #   4 lost-lines        a repair round that was shown vanished-lines entries (lost-files.txt) must end with a report that holds a
-#                       `LOST-LINES <file>: ...` line for each of them (any verdict: the decision is the model's, review-needed.sh judges it
-#                       later). The text is the `last_assistant_message` the CLI puts in the hook's JSON; a CLI that does not send it skips the check.
-#                       Without this a small model skips the lines and a green sync PR waits for a person (v1.4.278, v1.4.280).
+#                       `LOST-LINES <file>: ...` line for each of them (any verdict: the decision is the model's, nothing checks the claim
+#                       afterwards). The text is the `last_assistant_message` the CLI puts in the hook's JSON; a CLI that does not send it skips the check.
+#                       Without this a small model skips the lines instead of looking at what vanished (v1.4.278, v1.4.280).
 # It stops at the first red group and blocks with `{"decision":"block","reason":...}` on stdout (Claude Code feeds the reason back and the
 # turn goes on); a green run prints nothing and allows the stop. A green stop check is NOT the gates: they still decide.
 #
