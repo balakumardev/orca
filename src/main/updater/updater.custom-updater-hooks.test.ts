@@ -41,6 +41,9 @@ vi.mock('./releases/updater-changelog', () => moduleFactories.updaterChangelog()
 vi.mock('./nudges/nudge-campaign', () => moduleFactories.updaterNudge())
 vi.mock('./update-install-exit-watchdog', () => moduleFactories.updateInstallExitWatchdog())
 vi.mock('./releases/updater-prerelease-feed', () => moduleFactories.updaterPrereleaseFeed())
+vi.mock('./releases/updater-latest-stable-release', () =>
+  moduleFactories.updaterLatestStableRelease()
+)
 vi.mock('./releases/updater-release-readiness', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getReleaseDownloadUrl: (
@@ -438,7 +441,7 @@ async function createUpdaterMocks() {
   const armExitWatchdogMock = vi.fn()
   const disarmExitWatchdogMock = vi.fn()
   const fetchNewerReleaseTagsMock = vi.fn()
-  const fetchLatestStableReleaseTagMock = vi.fn<() => Promise<string | null>>()
+  const fetchLatestStableReleaseTagMock = vi.fn<() => Promise<{ tag: string | null }>>()
   const chooseLocalBuildMock = vi.fn()
   const startLocalBuildFeedMock = vi.fn()
   const closeLocalBuildFeedMock = vi.fn()
@@ -468,7 +471,6 @@ async function createUpdaterMocks() {
       disarmUpdateInstallExitWatchdog: disarmExitWatchdogMock
     }),
     updaterPrereleaseFeed: () => ({
-      fetchLatestStableReleaseTag: fetchLatestStableReleaseTagMock,
       fetchNewerReleaseTagsWithReadiness: async (...args: unknown[]) => {
         const result = await fetchNewerReleaseTagsMock(...args)
         return Array.isArray(result)
@@ -477,6 +479,9 @@ async function createUpdaterMocks() {
       },
       getReleaseDownloadUrl: (tag: string) =>
         `https://github.com/stablyai/orca/releases/download/${tag}`
+    }),
+    updaterLatestStableRelease: () => ({
+      fetchLatestStableReleaseTag: fetchLatestStableReleaseTagMock
     }),
     localBuildSwitch: () => ({ chooseLocalBuild: chooseLocalBuildMock }),
     localBuildFeedServer: () => ({ startLocalBuildFeed: startLocalBuildFeedMock })
@@ -508,7 +513,7 @@ async function createUpdaterMocks() {
     shouldApplyNudgeMock.mockReset().mockReturnValue(false)
     fetchChangelogMock.mockReset().mockResolvedValue(null)
     fetchNewerReleaseTagsMock.mockReset().mockResolvedValue([])
-    fetchLatestStableReleaseTagMock.mockReset().mockResolvedValue('v1.0.51')
+    fetchLatestStableReleaseTagMock.mockReset().mockResolvedValue({ tag: 'v1.0.51' })
     chooseLocalBuildMock.mockReset()
     closeLocalBuildFeedMock.mockReset()
     startLocalBuildFeedMock.mockReset().mockResolvedValue({

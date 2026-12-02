@@ -1,4 +1,4 @@
-import type { ComposerModalData } from './composer-modal-data'
+import { hasComposerModalUnsavedDraft, type ComposerModalData } from './composer-modal-data'
 import { toast } from 'sonner'
 import {
   formatWorkspaceCreateError,
@@ -11,6 +11,10 @@ import type {
 import { agentChoicePending } from '@/lib/agent-session/launch/inventory/host-chat-program'
 import type { AgentLaunchSurface } from '@/lib/agent-session/launch/routing/agent-session-launch-plan'
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useManageHostsSettingsAction,
+  useManageProjectsSettingsAction
+} from '@/components/new-workspace/type-ahead/manage-settings-navigation'
 import { useAppStore } from '@/store/index'
 import {
   AgentSettingsDialog,
@@ -29,14 +33,13 @@ import { restoreAgentSettingsInvoker } from '@/components/agent/restore-agent-se
 import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
 import { useComposerHostedAddProject } from '../project-selection/use-composer-hosted-add-project'
 import { useComposerState } from '@/hooks/useComposerState'
-import {
-  composerAutoSubmitDialogProps,
-  composerBodyKey,
-  composerRecoverySnapshot
-} from '../composer-auto-submit-open'
+import { composerAutoSubmitDialogProps, composerBodyKey } from '../composer-auto-submit-open'
 import { useComposerAutoSubmit } from '../use-composer-auto-submit'
 import { useComposerSubmissionCancellation } from '../use-composer-submission-cancellation'
-import { paletteProjectCreateGuard } from '@/components/cmd-j/palette-project-create-composer'
+import {
+  forkComposerRecoverySnapshot,
+  forkComposerTargetGuard
+} from './composer-modal-auto-submit-wiring'
 import {
   composerLaunchWorkspace,
   quickWorkspacePickerInputs
@@ -246,28 +249,17 @@ function QuickTabBody({
       setupOnly: quickAgent === null,
       launchChoice: launchSelection.choice,
       // Background creation and Retry keep the same authority as the palette selection.
-      targetGuard: modalData.autoSubmit
-        ? paletteProjectCreateGuard(modalData.autoSubmitHost)
-        : undefined,
+      targetGuard: forkComposerTargetGuard(modalData),
       onLegacyPreparationFailure: (error) => {
         if (isSubmissionCancelled()) {
           return
         }
-        const snapshot = composerRecoverySnapshot(modalData, {
-          prefilledName: cardProps.name,
-          initialRepoId: cardProps.repoId,
-          initialBaseBranch: cardProps.baseBranch,
-          initialWorkspaceTarget:
-            cardProps.selectedProjectId && cardProps.selectedRepoExecutionHostId
-              ? {
-                  projectId: cardProps.selectedProjectId,
-                  hostId: cardProps.selectedRepoExecutionHostId,
-                  projectHostSetupId: cardProps.selectedProjectHostSetupId ?? null
-                }
-              : modalData.initialWorkspaceTarget,
-          linkedWorkItem: cardProps.linkedWorkItem,
-          recovery: { ...quickAgentPick, agent: quickAgent, note: cardProps.note }
-        })
+        const snapshot = forkComposerRecoverySnapshot(
+          modalData,
+          cardProps,
+          quickAgentPick,
+          quickAgent
+        )
         toast.error(getWorkspaceCreateErrorToastMessage(formatWorkspaceCreateError(error)), {
           action: {
             label: translate('auto.lib.composerCreateHandoff.reopen', 'Reopen'),
@@ -349,6 +341,10 @@ function QuickTabBody({
     return () => removeAppKeyListener('keydown', onKeyDown)
   }, [active, composerRef, createDisabled, handleCreate, nestedDialogOpen])
 
+  const hasUnsavedDraft = hasComposerModalUnsavedDraft(cardProps, modalData, pickerDraft)
+  const handleManageProjects = useManageProjectsSettingsAction(hasUnsavedDraft)
+  const handleManageHosts = useManageHostsSettingsAction(hasUnsavedDraft)
+
   return (
     <>
       <DialogHeader className="gap-1">
@@ -406,6 +402,8 @@ function QuickTabBody({
         onAddProjectOverride={handleOpenAddProject}
         onAddProjectEntryRequest={handleOpenAddProjectEntryRequest}
         onNestedDialogOpenChange={handleNestedDialogOpenChange}
+        onManageProjects={handleManageProjects}
+        onManageHosts={handleManageHosts}
       />
       {agentSettingsMounted ? (
         <Suspense fallback={null}>

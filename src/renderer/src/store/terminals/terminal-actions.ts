@@ -20,6 +20,7 @@ import type { AgentStartedTelemetry } from '../../lib/workspace/creation/worktre
 import type { AiVaultSessionTitle } from '../../../../shared/ai-vault/contracts/ai-vault-session-title'
 import type {
   GeneratedTabTitleUpdate,
+  RuntimePaneTitleOptions,
   TerminalTabTitleUpdate
 } from './tabs/presentation/terminal-tab-title-batch'
 import type {
@@ -141,7 +142,7 @@ export type TerminalActions = {
     tabId: string,
     paneId: number,
     title: string,
-    options?: { alsoTabTitle?: boolean }
+    options?: RuntimePaneTitleOptions
   ) => void
   clearRuntimePaneTitle: (tabId: string, paneId: number) => void
   setTabCustomTitle: (

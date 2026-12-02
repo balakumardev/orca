@@ -18,9 +18,10 @@ import { buildAgentPaneThreads, createAgentPaneThreadReuseCache } from './activi
 import type { AgentPaneThread } from './activity-thread-types'
 import { publishActivityThreadChanges } from './activity-thread-change-feed'
 import { attachActivityPresence } from './activity-presence-inputs'
-import { activityWorktreeInputs } from './activity-worktree-inputs'
 import {
+  activityEventsArgsFromStoreData,
   releaseActivityTabProjection,
+  sameActivityProjectionStoreInputs,
   selectAllAgentPaneThreadStoreData,
   type AllAgentPaneThreadsStoreData
 } from './use-agent-pane-thread-store-data'
@@ -126,7 +127,11 @@ function releaseAll(): void {
 function attach(): () => void {
   chatNames = getStructuredChatTabNames()
   const stops = [
-    useAppStore.subscribe(notify),
+    useAppStore.subscribe((next, prev) => {
+      if (!sameActivityProjectionStoreInputs(prev, next)) {
+        notify()
+      }
+    }),
     subscribeStructuredChatTabNames(() => {
       chatNames = getStructuredChatTabNames()
       notify()
@@ -179,7 +184,14 @@ function readInputs(): ActivityThreadInputs {
   const names = chatNames ?? getStructuredChatTabNames()
   const scope = standaloneActivityWorktreeScope()
   const previous = currentInputs
-  if (previous && currentState === state && currentNames === names && currentScope === scope) {
+  if (
+    previous &&
+    currentState !== null &&
+    (currentState === state || sameActivityProjectionStoreInputs(currentState, state)) &&
+    currentNames === names &&
+    currentScope === scope
+  ) {
+    currentState = state
     return previous
   }
   currentState = state
@@ -209,29 +221,12 @@ function projectActivityEvents(inputs: ActivityThreadInputs): ActivityEventsBuil
   if (eventsProjection && sameBuildInputs(eventsProjection.inputs, inputs)) {
     return eventsProjection.build
   }
-  const { storeData } = inputs
-  const unifiedTabsByWorktree = storeData.activityTabs
-  // Global history caps affect live-thread unread and search state.
+  // Global history caps affect live-thread unread and search state; agentStatusEpoch rebuilds on freshness expiry.
   const build = buildActivityEvents(
     {
-      chatNames: inputs.chatNames,
-      agentStatusByPaneKey: storeData.agentStatusByPaneKey,
-      runtimeAgentOrchestrationByPaneKey: storeData.runtimeAgentOrchestrationByPaneKey,
-      migrationUnsupportedByPtyId: storeData.migrationUnsupportedByPtyId,
-      tabsByWorktree: storeData.tabsByWorktree,
-      ptyIdsByTabId: storeData.ptyIdsByTabId,
-      ...storeData.presence,
-      unifiedTabsByWorktree,
-      structuredTabs: storeData.structuredTabs,
-      worktreeMap: storeData.worktreeMap,
-      repoMap: storeData.repoMap,
-      repos: storeData.repos,
-      resolveWorktree: storeData.getKnownWorktreeById,
-      resolveWorktreeInputs: activityWorktreeInputs(storeData),
-      acknowledgedAgentsByPaneKey: storeData.acknowledgedAgentsByPaneKey,
-      activityClearedAtByPaneKey: storeData.activityClearedAtByPaneKey,
-      // Read at build time; agentStatusEpoch in the inputs rebuilds when a freshness boundary passes.
-      now: Date.now()
+      ...activityEventsArgsFromStoreData(inputs.storeData, inputs.chatNames, Date.now()),
+      // Presence outranks a restored status only through the builder's own presence pass.
+      ...inputs.storeData.presence
     },
     eventBuildCache
   )
