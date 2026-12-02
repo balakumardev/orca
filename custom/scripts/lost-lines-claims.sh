@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Sourced by review-needed.sh (which decides whether `land` may merge a sync PR) and by agent-stop-check.sh (the Stop hook of a model round,
-# which refuses to let the model finish before it has written a LOST-LINES line for every vanished-lines entry); never run it. One copy, so
-# the stop check and the review judge a claim the same way.
+# Sourced by agent-stop-check.sh (the Stop hook of a model round, which refuses to let the model finish before it has written a LOST-LINES
+# line for every vanished-lines entry); never run it.
 
 # unaccounted_files FLAGGED CLAIMS [any]: FLAGGED and CLAIMS are files. Prints the flagged files (one per line, in order) that no LOST-LINES
 # claim accounts for. The last claim about a file decides. A claim accounts for a file when its verdict is `restored in` or `already provided
-# by`; with the third argument `any` every verdict counts (the stop check only needs the model to have DECIDED: a `left, because` still stops
-# the merge later, in review-needed.sh). A claim names its file by exact path, or, when the model mistyped
+# by`; with the third argument `any` every verdict counts (the stop check only needs the model to have DECIDED). A claim names its file by exact path, or, when the model mistyped
 # it, by the one flagged file that is nearest by edit distance (at most 1 character in 15, at least 2; paths under 20 characters must match
 # exactly; a tie names nothing). The model is a small, cheap one and drops letters when it retypes a long path (`claude-acounts`,
 # `sesion`): v1.4.278 stopped on that, with a correct claim written under a wrong path. The claim itself is still not verified.

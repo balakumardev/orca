@@ -160,7 +160,7 @@ $(failing_gates_block 28000 "${gate_files[@]}" | trunc_bytes 28000)"
     if [ "$MODE" = repair ] && [ "${#gate_files[@]}" -gt 0 ]; then
       advisory="$(jq -r -s '[.[].gates[]? | select(.id == "hunk-survival") | .warnings[]?] | .[]' "${gate_files[@]}" 2>/dev/null | trunc_bytes 6000)" || advisory=""
       # The stop check (agent-stop-check.sh) keeps the model from finishing before its report has a LOST-LINES line for each of these files
-      # (the new path when upstream moved the file: the same name review-needed.sh uses). Staged next to files.tsv by agent-sandbox.sh setup.
+      # (the new path when upstream moved the file). Staged next to files.tsv by agent-sandbox.sh setup.
       jq -r -s '.[].gates[]? | select(.id == "hunk-survival") | (.warnings // [])[] | (capture("^`(?<a>[^`]+)`(?: -> `(?<b>[^`]+)`)?") // empty) | (.b // .a) | sub("^.* -> "; "")' "${gate_files[@]}" 2>/dev/null \
         | awk 'NF && !seen[$0]++' > "$SYNC_OUT/stop-check-lost-files.txt" || : > "$SYNC_OUT/stop-check-lost-files.txt"
     fi
@@ -470,7 +470,7 @@ cmd_finish() {
     # of the pipeline leaves the report empty. trunc_bytes lets every stage finish, so no stage dies of SIGPIPE.
     report="$(jq -r '(.result // "")' "$out" | LC_ALL=C tr -d '\000-\010\013\014\016-\037' | { grep -v -F '~~~~' || [ $? -eq 1 ]; } | trunc_bytes 6000)" || report=""
     # The report is cut at 6000 bytes and the model ends it with one LOST-LINES line per vanished-lines entry, so those lines are read from the
-    # full output. Printable, one line each, at most 300 characters and 40 lines; review-needed.sh reads them.
+    # full output. Printable, one line each, at most 300 characters and 40 lines; kept in the round record only, no script judges them.
     lost_lines="$(jq -r '(.result // "")' "$out" | LC_ALL=C tr -d '\000-\010\013\014\016-\037' | { grep -a -E '^[[:space:]]*LOST-LINES [^ ]+: ' || [ $? -eq 1 ]; } | sed -E 's/^[[:space:]]+//' | cut -c1-300 | sed -n '1,40p')" || lost_lines=""
   fi
   # A round that leaked the key has no report: nothing the model wrote is shown, in any encoding.

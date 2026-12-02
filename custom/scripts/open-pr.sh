@@ -30,7 +30,7 @@
 #   - No PR at all, and exit 1, when nothing was resolved because the model API refused every round (401-403), or because the agent
 #     jobs crashed and no round left a candidate: a draft would stop every later sync of the tag, so the next scheduled sync retries it.
 #
-# Outputs: pr_url, pr_number, merge_sha, draft, needs_review, review_reasons (custom-sync's land job reads them).
+# Outputs: pr_url, pr_number, merge_sha, draft (custom-sync's land job reads them).
 # Env: GH_TOKEN, REPO (owner/name), FACTS (sync-facts.json of the chosen round), PR_OUT (output of make-pr-body.sh),
 #      SUPERSEDE (JSON array of PR numbers), ORPHAN_BRANCH (true/false), ORPHAN_SHA (the commit the leftover branch held when detect
 #      looked), REPLACE_PR and REPLACE_HEAD (stale PR to replace), REPLACE_DRAFT and REPLACE_RETRY (it is an old failed draft; which
@@ -238,8 +238,6 @@ gh_out pr_url "$pr_url"
 gh_out pr_number "$pr_number"
 gh_out merge_sha "$merge_sha" # for the land job: the head the gates ran on
 gh_out draft "$draft"
-gh_out needs_review "$(jq -r '.needs_review // false' "$PR_OUT/pr-meta.json")"
-gh_out review_reasons "$(jq -r '(.review_reasons // []) | join("; ")' "$PR_OUT/pr-meta.json" | tr -d '\000-\037' | cut -c1-400)"
 
 # PRs opened with the workflow token do not trigger pull_request workflows, so required checks would sit at
 # "expected" forever. A commit status under the check's name carries the result of the gates we ran ourselves.
