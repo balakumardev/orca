@@ -16,6 +16,7 @@ import { forgetWorktreeSleepIntent } from '@/lib/workspace/sleep/worktree-sleep-
 import { removeWorktreeLayout } from '../../tabs/worktree-layout-lifecycle'
 import {
   cancelStructuredLaunchesForWorktrees,
+  releasePurgedChatSendEchoes,
   retirePurgedTabLaunches
 } from './purged-structured-launch-retirement'
 import { buildWorktreePurgeSurfacePatch } from './worktree-purge-surface-patch'
@@ -28,6 +29,12 @@ import type { AppState } from '../../../types'
 import type { WorktreePurgeTarget, WorktreePurgeTargets } from './worktree-purge-target'
 import { completeProjectTodosForRemovedWorktrees } from '@/components/sidebar/project-todos/project-todos-store'
 import { removeWorkspaceUnreadState } from '../../workspace-attention/workspace-unread-removal'
+import {
+  retireDroppedFolderStamps,
+  retireWorkspaceActivityStamps
+} from '../session/workspace-activity-stamps'
+import { selectFolderWorkspaces } from '../../../workspaces/catalog/workspace-record-fields'
+import type { FolderWorkspace } from '../../../../../../shared/folder-workspaces/folder-workspace-types'
 
 /**
  * Builds a bulk cleanup patch and clears auxiliary warning records without requiring individual
@@ -82,6 +89,7 @@ export function buildWorktreePurgeState(
   return {
     ...patch,
     ...removeWorkspaceUnreadState(next, hostKeys),
+    ...retireWorkspaceActivityStamps(next, hostKeys),
     lastVisitedAtByWorktreeId: removeWorktreeVisitEntriesForTargets(
       next.lastVisitedAtByWorktreeId,
       hostKeys
@@ -164,9 +172,13 @@ export function buildFullWorktreePurgeState(
     ...omitSleepingAgentSessionsForWorktrees(tabPrefixedSleeping, worktreeIdSet)
   }
 
-  return {
+  const patch: Partial<AppState> = {
     editorBufferKeepRequest,
     ...removeWorkspaceUnreadState(
+      s,
+      [...worktreeIdSet].map((id) => ({ id }))
+    ),
+    ...retireWorkspaceActivityStamps(
       s,
       [...worktreeIdSet].map((id) => ({ id }))
     ),
@@ -238,5 +250,22 @@ export function buildFullWorktreePurgeState(
         ? null
         : s.activeWorkspaceKey
     })()
+  }
+  releasePurgedChatSendEchoes(s.unifiedTabsByWorktree, patch.unifiedTabsByWorktree, worktreeIdSet)
+  return patch
+}
+
+/** A removed host's stamps: a copy whose id survives on another host skips the full purge, and dropped folders have none. */
+export function retireRemovedHostStamps(
+  s: AppState,
+  removedTargets: readonly WorktreePurgeTarget[],
+  survivingFolders: readonly FolderWorkspace[]
+): Partial<AppState> {
+  return {
+    ...retireWorkspaceActivityStamps(
+      s,
+      removedTargets.filter((target) => target.hostId)
+    ),
+    ...retireDroppedFolderStamps(s, selectFolderWorkspaces(s), survivingFolders)
   }
 }

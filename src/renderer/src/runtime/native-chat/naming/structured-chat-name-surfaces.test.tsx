@@ -68,16 +68,29 @@ vi.mock('../../hosts/connections/runtime-host-contact-regained', () => ({
   }
 }))
 vi.mock('../status/structured-agent-session-status-feed', () => {
-  const feed = (local: boolean) => ({
-    getSnapshot: () => (local ? mock.snapshot : mock.paired),
-    getNamingSnapshot: () => (local ? mock.snapshot : mock.paired),
-    getSessionObservation: () => 'live' as const,
-    activate: () => () => {},
-    subscribe: (listener: () => void) => {
-      mock.listeners.add(listener)
-      return () => mock.listeners.delete(listener)
+  const feed = (local: boolean) => {
+    // Upstream compares naming revisions; swapping the snapshot map counts as one change.
+    let revisionSnapshot: unknown
+    let namingRevision = 0
+    return {
+      getSnapshot: () => (local ? mock.snapshot : mock.paired),
+      getNamingSnapshot: () => (local ? mock.snapshot : mock.paired),
+      getNamingRevision: () => {
+        const snapshot = local ? mock.snapshot : mock.paired
+        if (snapshot !== revisionSnapshot) {
+          revisionSnapshot = snapshot
+          namingRevision += 1
+        }
+        return namingRevision
+      },
+      getSessionObservation: () => 'live' as const,
+      activate: () => () => {},
+      subscribe: (listener: () => void) => {
+        mock.listeners.add(listener)
+        return () => mock.listeners.delete(listener)
+      }
     }
-  })
+  }
   // Production shares one feed per host across naming and presence observers.
   const local = feed(true)
   const paired = feed(false)

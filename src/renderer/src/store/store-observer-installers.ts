@@ -3,6 +3,7 @@ import { installTerminalParkingInputs } from './terminals/parking/terminal-parki
 import { installPRAutoRefreshCadenceObserver } from './github/refresh/pr-auto-refresh-cadence-observer'
 import { installProjectTodosWorktreeObserver } from '@/components/sidebar/project-todos/project-todos-worktree-observer'
 import { installTabGroupScopedStateRetirement } from '@/lib/workspace/tabs/tab-group-scoped-state'
+import { installDiffCommentFailureOwnerRetirement } from './slices/diff-comments/diff-comment-failure-owners'
 
 export type StoreObserverHost = {
   getState: () => AppState
@@ -16,5 +17,6 @@ export const STORE_OBSERVER_INSTALLERS: readonly StoreObserverInstaller[] = [
   installTerminalParkingInputs,
   installPRAutoRefreshCadenceObserver,
   installProjectTodosWorktreeObserver,
-  installTabGroupScopedStateRetirement
+  installTabGroupScopedStateRetirement,
+  installDiffCommentFailureOwnerRetirement
 ]

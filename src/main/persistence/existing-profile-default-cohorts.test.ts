@@ -45,14 +45,23 @@ describe('existing-profile default cohorts', () => {
     workspaceSession: {}
   })
 
-  it('defaults off for a new profile and keeps a saved opt-in across restart and an offline defaults spread', async () => {
+  it('starts App rail and the sidebar Mobile item off for a new profile, across restart, and keeps a saved opt-in and an offline defaults spread', async () => {
     const store = createStore()
     expect(store.getSettings().experimentalAppRail).toBe(false)
-    store.updateSettings({ experimentalAppRail: true })
+    expect(store.getSettings().showMobileButton).toBe(false)
     await store.flushAsync()
     await closeTestStores()
 
-    expect(createStore().getSettings().experimentalAppRail).toBe(true)
+    const reopened = createStore()
+    expect(reopened.getSettings().experimentalAppRail).toBe(false)
+    expect(reopened.getSettings().showMobileButton).toBe(false)
+    reopened.updateSettings({ experimentalAppRail: true, showMobileButton: true })
+    await reopened.flushAsync()
+    await closeTestStores()
+
+    const afterOptIn = createStore()
+    expect(afterOptIn.getSettings().experimentalAppRail).toBe(true)
+    expect(afterOptIn.getSettings().showMobileButton).toBe(true)
     await closeTestStores()
 
     updateAgentHookSettingsInProfileState(
@@ -63,7 +72,9 @@ describe('existing-profile default cohorts', () => {
       },
       true
     )
-    expect(createStore().getSettings().experimentalAppRail).toBe(true)
+    const afterOffline = createStore()
+    expect(afterOffline.getSettings().experimentalAppRail).toBe(true)
+    expect(afterOffline.getSettings().showMobileButton).toBe(true)
   })
 
   it('defaults Activity Center off and keeps it coupled to App rail on settings updates', () => {
@@ -83,7 +94,7 @@ describe('existing-profile default cohorts', () => {
     expect(store.getSettings().experimentalActivityCenter).toBe(false)
   })
 
-  it('stays off for an existing profile without a choice, keeps explicit opt-in, and starts telemetry-only secondary profiles off', async () => {
+  it('keeps App rail off for an existing profile without a choice, keeps explicit opt-in, and starts telemetry-only secondary profiles off', async () => {
     writeDataFile(legacyProfile({ theme: 'dark' }))
     const existing = createStore()
     expect(existing.getSettings().experimentalAppRail).toBe(false)
@@ -106,6 +117,36 @@ describe('existing-profile default cohorts', () => {
       }
     })
     expect(createStore().getSettings().experimentalAppRail).toBe(false)
+  })
+
+  it('keeps the sidebar Mobile item shown for an existing profile without a choice and keeps a saved choice', async () => {
+    writeDataFile(legacyProfile({ theme: 'dark' }))
+    const existing = createStore()
+    expect(existing.getSettings().showMobileButton).toBe(true)
+    await existing.flushAsync()
+    await closeTestStores()
+    expect(readPersistedState().settings.showMobileButton).toBe(true)
+    expect(createStore().getSettings().showMobileButton).toBe(true)
+    await closeTestStores()
+
+    writeDataFile(legacyProfile({ showMobileButton: false }))
+    expect(createStore().getSettings().showMobileButton).toBe(false)
+    await closeTestStores()
+
+    writeDataFile(legacyProfile({ showMobileButton: true }))
+    expect(createStore().getSettings().showMobileButton).toBe(true)
+    await closeTestStores()
+
+    writeDataFile({
+      settings: {
+        telemetry: {
+          optedIn: true,
+          existedBeforeTelemetryRelease: true,
+          installId: 'install-1'
+        }
+      }
+    })
+    expect(createStore().getSettings().showMobileButton).toBe(false)
   })
 
   it('deletes Orca chats with their workspace only for new profiles or an earlier opt-in', async () => {
@@ -209,5 +250,37 @@ describe('existing-profile default cohorts', () => {
       true
     )
     expect(nativeChatMarksNewMessages(createStore().getSettings())).toBe(false)
+  })
+
+  it('keeps the sidebar Mobile item shown for an existing profile after an offline write that spreads defaults', () => {
+    writePersistedStateJson(dataFile(), JSON.stringify(legacyProfile({ theme: 'dark' })))
+    updateAgentHookSettingsInProfileState(
+      {
+        dataFile: dataFile(),
+        databaseFile: profileStateDatabaseFile(testState.dir),
+        profileId: 'persistence-test'
+      },
+      true
+    )
+    expect(Object.hasOwn(readPersistedState().settings, 'showMobileButton')).toBe(false)
+    expect(createStore().getSettings().showMobileButton).toBe(true)
+  })
+
+  it('keeps the sidebar Mobile item hidden for a telemetry-only profile written offline before its first load', () => {
+    writeDataFile({
+      settings: {
+        telemetry: { optedIn: true, existedBeforeTelemetryRelease: true, installId: 'install-1' }
+      }
+    })
+    updateAgentHookSettingsFromProfileState(
+      {
+        dataFile: dataFile(),
+        databaseFile: profileStateDatabaseFile(testState.dir),
+        profileId: 'persistence-test'
+      },
+      true
+    )
+    expect(readPersistedState().settings.showMobileButton).toBe(false)
+    expect(createStore().getSettings().showMobileButton).toBe(false)
   })
 })
