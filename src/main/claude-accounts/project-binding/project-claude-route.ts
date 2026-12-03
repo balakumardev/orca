@@ -40,7 +40,8 @@ export function projectClaudePreparation(
     wslDistro: null,
     wslLinuxConfigDir: null,
     envPatch: { [CLAUDE_PROFILE_POINTER_ENV]: route.pointerPath },
-    provenance: 'system'
+    provenance: 'system',
+    readingAccount: { accountId: null, runtime: 'host', wslDistro: null }
   }
 }
 

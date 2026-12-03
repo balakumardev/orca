@@ -137,6 +137,7 @@ export function ensureWorktreeHasInitialTerminal(
       // Runtime tabs mirror asynchronously; retain commands until the first tab arrives.
       queueHookCommandsForFirstWorktreeTab({
         worktreeId,
+        ...(opts?.executionHostId ? { executionHostId: opts.executionHostId } : {}),
         deliver: (state, firstTerminalTabId) =>
           queueSetupAndIssueCommands(
             state,

@@ -118,7 +118,8 @@ describe.each<Preflight>(['renderer', 'runtime'])(
           wslDistro: null,
           wslLinuxConfigDir: null,
           envPatch: { [POINTER]: f.pointer('system') },
-          provenance: 'system'
+          provenance: 'system',
+          readingAccount: { accountId: null, runtime: 'host', wslDistro: null }
         })
         expect(readFileSync(f.pointer('system'), 'utf8')).toBe('')
         expect(f.prepareClaudeAuth).not.toHaveBeenCalled()
