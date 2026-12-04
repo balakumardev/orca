@@ -31,6 +31,7 @@ import {
 import { renderWorktreeItemRow, type WorktreeItemRowContext } from './item-row'
 import { LineageGuides } from './lineage-guides'
 import { renderWorktreeSectionHeaderRow } from './SectionHeader'
+import { getCollapsibleSectionHeaderKeys } from './header-event-guards'
 import type { SectionHeaderRowContext } from './section-header-row-context'
 import { ProjectTodosInlineSection } from '../../project-todos/ProjectTodosInlineSection'
 import type { WorktreeRowDragState } from '../drag/row-state'
@@ -40,6 +41,7 @@ export type WorktreeVirtualRowContext = {
   dragUnitsByRow: ReadonlyMap<number, { identity: string }>
   hiddenDragRanges: readonly { start: number; end: number }[]
   projection: LineageRowProjection
+  newCardStyleV2: boolean
   activeFamilyRoots: ReadonlySet<number>
   renderRows: RenderRow[]
   firstHeaderIndex: number
@@ -143,6 +145,7 @@ export function renderWorktreeVirtualRow(
           index: vItem.index,
           firstHeaderIndex: ctx.firstHeaderIndex
         }),
+        collapsibleHeaderKeys: getCollapsibleSectionHeaderKeys(ctx.renderRows),
         measureVirtualRowElement: ctx.measureVirtualRowElement
       },
       t
@@ -345,6 +348,7 @@ export function renderActiveFamilyBackdrops(
         key={`family-backdrop:${getRenderRowKey(rootRow)}`}
         aria-hidden="true"
         data-worktree-family-segment={familyVariant}
+        data-worktree-card-v2={ctx.newCardStyleV2 ? '' : undefined}
         data-worktree-family-closed={isClosed ? '' : undefined}
         className={cn(
           'pointer-events-none absolute top-0 border-x',

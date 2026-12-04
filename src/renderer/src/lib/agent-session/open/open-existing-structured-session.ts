@@ -1,14 +1,12 @@
 import {
   openStructuredAgentSession,
-  structuredSessionOpenFailure
-} from '../../../../../shared/agent-session/view/open-structured-agent-session'
-import type {
-  StructuredSessionOpenSource,
-  StructuredSessionOpenResult,
-  StructuredSessionOpenDeps,
-  StructuredSessionOpenInventoryRecheck,
-  StructuredSessionOpenTarget,
-  StructuredSessionOpenTab
+  structuredSessionOpenFailure,
+  type StructuredSessionOpenSource,
+  type StructuredSessionOpenResult,
+  type StructuredSessionOpenDeps,
+  type StructuredSessionOpenInventoryRecheck,
+  type StructuredSessionOpenTarget,
+  type StructuredSessionOpenTab
 } from '../../../../../shared/agent-session/view/open-structured-agent-session'
 import {
   findStructuredAgentSessionTab,
@@ -16,14 +14,13 @@ import {
 } from '../structured-agent-session-tab-activation'
 import { useAppStore } from '@/store/index'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../../workspace/ownership/worktree-runtime-owner'
-import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-client-target'
 import { executionHostIdForStructuredTarget } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { throwIfSignalAborted } from '../../../../../shared/concurrency/abort-signal-reason'
-import type { OrchestrationPartyLocationResult } from '../../../../../shared/orchestration/orchestration-caller-status'
 import {
-  revealStructuredSession as revealStructuredSessionWithSignal,
+  callStructuredSessionParty,
+  revealStructuredSession as revealSessionWithSignal,
   STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
   withStructuredSessionRestoreTimeout
 } from './structured-session-restore'
@@ -32,29 +29,24 @@ import {
   revealStructuredSession,
   type StructuredSessionRevealOutcome
 } from './structured-session-host-requests'
-import { pairedBotThreadRecovery } from './paired-bot-thread-recovery'
+import { pairedBotThreadRecovery, revealedChat } from './paired-bot-thread-recovery'
+import { nextReceivedSessionTabsFrame } from '@/runtime/web-session-tabs-sync/state'
 
-export { revealStructuredSession, type StructuredSessionRevealOutcome }
+type RevealArgs = Parameters<typeof revealStructuredSession>[0]
+type TabTarget = { sessionId: string; worktreeId: string }
+type AdapterRevealOutcome = StructuredSessionRevealOutcome | StructuredSessionOpenInventoryRecheck
+type Authority = { current?: () => boolean; expectedEnvironmentRuntimeId?: string }
 
 export type StructuredSessionOpenAdapterDeps = {
   activate: typeof activateStructuredAgentSessionById
   locate?: StructuredSessionOpenDeps['locate']
-  tabs: (
-    target: { sessionId: string; worktreeId: string },
-    owner: RuntimeClientTarget
-  ) => readonly StructuredSessionOpenTab[]
+  tabs: (target: TabTarget, owner: RuntimeClientTarget) => readonly StructuredSessionOpenTab[]
   refresh: (
     target: StructuredSessionOpenTarget,
     owner: RuntimeClientTarget,
-    authority?: { current?: () => boolean; expectedEnvironmentRuntimeId?: string }
+    authority?: Authority
   ) => Promise<void>
-  reveal: (target: {
-    worktreeId: string
-    sessionId: string
-    target?: RuntimeClientTarget
-    current?: () => boolean
-    expectedEnvironmentRuntimeId?: string
-  }) => Promise<StructuredSessionRevealOutcome | StructuredSessionOpenInventoryRecheck>
+  reveal: (target: RevealArgs) => Promise<AdapterRevealOutcome>
   current?: () => boolean
   signal?: AbortSignal
 }
@@ -69,13 +61,8 @@ const defaultDeps: StructuredSessionOpenAdapterDeps = {
     })
     return tab ? [{ id: tab.id, sessionId: tab.entityId, agent: tab.agentSessionAgent }] : []
   },
-  refresh: (target, owner, authority) =>
-    refreshStructuredSessionTabs(
-      target.worktreeId,
-      owner,
-      authority?.current,
-      authority?.expectedEnvironmentRuntimeId
-    ),
+  refresh: ({ worktreeId }, owner, { current, expectedEnvironmentRuntimeId } = {}) =>
+    refreshStructuredSessionTabs(worktreeId, owner, current, expectedEnvironmentRuntimeId),
   reveal: revealStructuredSession
 }
 
@@ -97,8 +84,7 @@ export function pairedBotThreadOpenDeps(
     signal,
     activate,
     locate: recovery?.locate,
-    reveal:
-      recovery?.reveal ?? ((target) => revealStructuredSessionWithSignal({ ...target, signal })),
+    reveal: recovery?.reveal ?? ((target) => revealSessionWithSignal({ ...target, signal })),
     refresh: async ({ worktreeId, sessionId }, owner) => {
       if (await recovery?.resumePending()) {
         return
@@ -106,27 +92,62 @@ export function pairedBotThreadOpenDeps(
       if (!current()) {
         return
       }
-      if (owner.kind === 'environment' && worktreeId === linkedWorkspaceId) {
-        const timeout = new AbortController()
-        const requestSignal = AbortSignal.any([signal, timeout.signal])
-        await withStructuredSessionRestoreTimeout(
-          import('@/runtime/web-session-tabs-sync/inventory/paired-chat-tab-reply').then(
-            ({ readPairedChatTab }) =>
-              readPairedChatTab({
-                environmentId: owner.environmentId,
-                worktreeId,
-                sessionId,
-                timeoutMs: STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
-                minimumReceivedFrame: recovery?.minimumInventoryFrame(),
-                signal: requestSignal,
-                current
-              })
-          ),
-          { onTimeout: () => timeout.abort() }
-        )
-      } else {
-        await defaultDeps.refresh({ worktreeId, sessionId }, owner)
+      await (owner.kind === 'environment' && worktreeId === linkedWorkspaceId
+        ? readPairedChatTabFromList(owner.environmentId, worktreeId, sessionId, {
+            minimumReceivedFrame: recovery?.minimumInventoryFrame(),
+            signal,
+            current
+          })
+        : defaultDeps.refresh({ worktreeId, sessionId }, owner))
+    }
+  }
+}
+
+/** Adds the chat's tab from the paired server's own list, within the restore deadline. */
+async function readPairedChatTabFromList(
+  environmentId: string,
+  worktreeId: string,
+  sessionId: string,
+  options: { minimumReceivedFrame?: number; signal?: AbortSignal; current?: () => boolean }
+): Promise<void> {
+  const timeout = new AbortController()
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout.signal]) : timeout.signal
+  await withStructuredSessionRestoreTimeout(
+    import('@/runtime/web-session-tabs-sync/inventory/paired-chat-tab-reply').then(
+      ({ readPairedChatTab }) =>
+        readPairedChatTab({
+          environmentId,
+          worktreeId,
+          sessionId,
+          timeoutMs: STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
+          minimumReceivedFrame: options.minimumReceivedFrame,
+          signal,
+          current: options.current ?? (() => true)
+        })
+    ),
+    { onTimeout: () => timeout.abort() }
+  )
+}
+
+/** A server bot's row open: its Home's tab stream may trail the reveal, so the tab is read from the server's list. */
+export function pairedBotChatOpenDeps(homeWorkspaceId: string): StructuredSessionOpenAdapterDeps {
+  let minimumReceivedFrame: number | undefined
+  return {
+    ...defaultDeps,
+    reveal: async (target) => {
+      const outcome = await revealStructuredSession(target)
+      if (revealedChat(outcome)) {
+        // A list read still in flight from before the reveal cannot hold the revealed tab.
+        minimumReceivedFrame = nextReceivedSessionTabsFrame()
       }
+      return outcome
+    },
+    refresh: async (target, owner) => {
+      await (owner.kind === 'environment' && target.worktreeId === homeWorkspaceId
+        ? readPairedChatTabFromList(owner.environmentId, target.worktreeId, target.sessionId, {
+            minimumReceivedFrame
+          })
+        : defaultDeps.refresh(target, owner))
     }
   }
 }
@@ -143,13 +164,11 @@ export function structuredSessionOpenOutcome(
   return reason === 'gone' ? 'gone' : reason === 'unsupported' ? 'host-cannot-open' : 'unavailable'
 }
 
-type DesktopInteractionOptions = {
+type DesktopInteractionOptions = Authority & {
   target?: RuntimeClientTarget
   deps?: StructuredSessionOpenAdapterDeps
   locate?: StructuredSessionOpenDeps['locate']
   initialize?: () => boolean
-  current?: () => boolean
-  expectedEnvironmentRuntimeId?: string
   present: (result: StructuredSessionOpenResult, owner: RuntimeClientTarget) => void
   onError?: () => void
 }
@@ -165,8 +184,11 @@ export async function openDesktopStructuredSessionInteraction(
 ): Promise<StructuredSessionOpenResult> {
   const deps = options.deps ?? defaultDeps
   // The caller's captured authority and a paired deps' own pairing must both still hold.
-  const isCurrent = (): boolean => options.current?.() !== false && (deps.current?.() ?? true)
-  if (!isCurrent()) {
+  const authority = {
+    current: (): boolean => options.current?.() !== false && (deps.current?.() ?? true),
+    expectedEnvironmentRuntimeId: options.expectedEnvironmentRuntimeId
+  }
+  if (!authority.current()) {
     return { kind: 'superseded' }
   }
   const seedWorkspace =
@@ -196,19 +218,12 @@ export async function openDesktopStructuredSessionInteraction(
   }
   let initialized = true
   const execute = async (): Promise<StructuredSessionOpenResult> => {
-    if (!isCurrent()) {
+    if (!authority.current()) {
       return { kind: 'superseded' }
     }
     initialized = options.initialize?.() !== false
     return initialized
-      ? executeDesktopStructuredSession(
-          source,
-          owner,
-          deps,
-          isCurrent,
-          options.locate,
-          options.expectedEnvironmentRuntimeId
-        )
+      ? executeDesktopStructuredSession(source, owner, deps, authority, options.locate)
       : {
           kind: 'failed' as const,
           failure: { reason: 'unreachable' as const, beforeEffects: true }
@@ -217,13 +232,10 @@ export async function openDesktopStructuredSessionInteraction(
   const activation = (key === undefined ? execute() : Promise.resolve().then(execute))
     .then(
       (result) => {
-        if (!isCurrent()) {
-          return { kind: 'superseded' as const }
-        }
-        if (initialized) {
+        if (initialized && authority.current()) {
           options.present(result, owner)
         }
-        return result
+        return authority.current() ? result : { kind: 'superseded' as const }
       },
       (error: unknown) => {
         options.onError?.()
@@ -237,7 +249,7 @@ export async function openDesktopStructuredSessionInteraction(
     })
   if (key !== undefined) {
     // A replacement pairing never joins an earlier open still waiting on the retired host.
-    activationsInFlight.set(key, { promise: activation, current: isCurrent })
+    activationsInFlight.set(key, { promise: activation, current: authority.current })
   }
   return activation
 }
@@ -259,32 +271,27 @@ async function executeDesktopStructuredSession(
   source: StructuredSessionOpenSource,
   owner: RuntimeClientTarget,
   deps: StructuredSessionOpenAdapterDeps,
-  isCurrent: () => boolean,
-  locate?: StructuredSessionOpenDeps['locate'],
-  expectedEnvironmentRuntimeId?: string
+  authority: Authority & { current: () => boolean },
+  locate?: StructuredSessionOpenDeps['locate']
 ): Promise<StructuredSessionOpenResult> {
-  const authority = { current: isCurrent, expectedEnvironmentRuntimeId }
+  const { expectedEnvironmentRuntimeId } = authority
+  const isCurrent = authority.current
   const party =
     (method: 'orchestration.partyLocation' | 'orchestration.partyOpen') =>
     async (address: string, messageIds: readonly string[]) => {
       try {
         return await withStructuredSessionRestoreTimeout(
-          callRuntimeRpc<OrchestrationPartyLocationResult>(
-            owner,
-            method,
-            { address, ...(messageIds.length ? { messageIds } : {}) },
-            {
-              timeoutMs: STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
-              beforeSend: () => {
-                throwIfSignalAborted(deps.signal)
-                // A replaced pairing must never reach the retired host's record.
-                if (!isCurrent()) {
-                  throw new Error('structured_session_host_changed')
-                }
-              },
-              ...(expectedEnvironmentRuntimeId ? { expectedEnvironmentRuntimeId } : {})
-            }
-          ),
+          callStructuredSessionParty(owner, method, address, messageIds, {
+            beforeSend: () => {
+              throwIfSignalAborted(deps.signal)
+              // A replaced pairing must never reach the retired host's record.
+              if (!isCurrent()) {
+                throw new Error('structured_session_host_changed')
+              }
+            },
+            // The helper forwards these options, so the pin reaches callRuntimeRpc unchanged.
+            ...(expectedEnvironmentRuntimeId ? { expectedEnvironmentRuntimeId } : {})
+          }),
           { signal: deps.signal }
         )
       } catch (error) {
