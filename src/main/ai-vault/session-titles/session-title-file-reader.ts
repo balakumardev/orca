@@ -6,6 +6,7 @@ import {
   type AiVaultSessionTitlesResult
 } from '../../../shared/ai-vault/contracts/ai-vault-session-title'
 import { parseAgentSessionFileCached } from '../parse-cache/session-scanner-parse-cache'
+import { claudeForkOriginTitle } from './claude-fork-origin-title'
 import { generatedSessionTitle } from '../parsing/session-scanner-accumulator'
 
 import {
@@ -46,8 +47,9 @@ async function readOneTitle(
     const { transcriptPath: cachedPath, ...title } = cached
     // Why: History caches titles from parse rows saved before titles carried a kind; reading that
     // transcript here classifies it once (the result replaces the cached entry, so this cannot repeat).
-    // A failed reread (a stalled WSL distro) still returns the cached title, unclassified.
-    return !title.kind && cachedPath
+    // A fork's entry keeps its transcript too: its shown title is its origin's, which only that file says.
+    // A failed reread (a stalled WSL distro) still returns the cached title.
+    return cachedPath
       ? ((await readOneTitle({ ...request, transcriptPath: cachedPath }, signal, cache)) ?? title)
       : title
   }
@@ -146,8 +148,12 @@ async function readOneTitle(
       ...(session.titleKind ? { kind: session.titleKind } : {})
     }
     // An unclassified title keeps its transcript so a later session-id-only request can still classify it.
-    cache?.set(title.kind ? title : { ...title, transcriptPath })
-    return title
+    cache?.set(
+      title.kind && !session.forkAncestorIds?.length ? title : { ...title, transcriptPath }
+    )
+    // A fork shows its origin's name; the entry above keeps the fork's own title.
+    const origin = await claudeForkOriginTitle(session, transcriptPath, signal)
+    return origin ? { agent: title.agent, sessionId: title.sessionId, ...origin } : title
   } catch {
     return null
   }

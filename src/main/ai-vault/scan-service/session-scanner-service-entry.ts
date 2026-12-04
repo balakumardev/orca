@@ -161,9 +161,10 @@ async function executeRequest(request: AiVaultServiceRequest): Promise<AiVaultSe
           agent: session.agent,
           sessionId: session.sessionId,
           title: session.title.trim(),
-          ...(session.titleKind
-            ? { kind: session.titleKind }
-            : { transcriptPath: session.filePath })
+          ...(session.titleKind ? { kind: session.titleKind } : {}),
+          ...(!session.titleKind || session.forkAncestorIds?.length
+            ? { transcriptPath: session.filePath }
+            : {})
         })
       }
     }

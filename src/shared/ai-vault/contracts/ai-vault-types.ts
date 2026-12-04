@@ -125,6 +125,8 @@ export type AiVaultSession = {
   title: string
   /** Claude and Codex only: whether `title` is the session's own name or a stand-in; absent means unclassified. */
   titleKind?: AiVaultSessionTitleKind
+  /** Claude only: sessions this conversation was forked or branched from, in no particular order. */
+  forkAncestorIds?: string[]
   cwd: string | null
   /** Host-proven spellings of `cwd` for matching scopes and resume targets; launch paths remain separate. */
   cwdAliases?: string[]

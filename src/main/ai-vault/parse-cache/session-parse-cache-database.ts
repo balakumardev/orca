@@ -71,6 +71,11 @@ const ROWS_REPAIR_SQL =
     'claude_harness_title_rows_version',
     `instr(rows.session, '"agent":"claude"') > 0 AND instr(rows.session, '"title":"<') > 0`
   ) +
+  // Claude rows cached before fork ancestry was read from `derived-from` records.
+  rowsRepairSql(
+    'claude_fork_ancestry_rows_version',
+    `instr(rows.session, '"agent":"claude"') > 0`
+  ) +
   // Copilot rows whose totals added currentTokens and cache/reasoning subsets to model usage.
   rowsRepairSql('copilot_usage_rows_version', `instr(rows.session, '"agent":"copilot"') > 0`) +
   // Legacy OpenCode JSON metadata omits bodies, which live in separate part files.

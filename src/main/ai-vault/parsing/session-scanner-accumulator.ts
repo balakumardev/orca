@@ -111,6 +111,7 @@ export function finalizeSession(
     executionHostId?: ExecutionHostId
     executionHostPlatform?: NodeJS.Platform | null
     titleKind?: AiVaultSessionTitleKind
+    forkAncestorIds?: string[]
   } = {}
 ): AiVaultSession | null {
   const sessionId = accumulator.sessionId.trim()
@@ -134,6 +135,7 @@ export function finalizeSession(
     sessionId,
     title,
     ...(options.titleKind ? { titleKind: options.titleKind } : {}),
+    ...(options.forkAncestorIds?.length ? { forkAncestorIds: options.forkAncestorIds } : {}),
     cwd: accumulator.cwd,
     branch: accumulator.branch,
     model: accumulator.model,
