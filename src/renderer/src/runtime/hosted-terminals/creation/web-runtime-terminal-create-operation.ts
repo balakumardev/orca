@@ -23,11 +23,11 @@ import {
   webTerminalPlacementParentTabId
 } from '../placement/web-session-terminal-placement'
 import {
-  captureRuntimeEnvironmentCall,
   captureWebSessionIntentOwner,
   isWebRuntimeSessionActive,
   matchesWebSessionIntentOwner
 } from '../../web-session-tabs-sync/identity/web-runtime-session-environment'
+import { webRuntimeCreateCall } from './web-runtime-create-call'
 import { refreshWebRuntimeSessionTabsSnapshot } from '../../web-session-tabs-sync/inventory/web-runtime-session-snapshot'
 import type {
   CreatedAgentTerminalIdentity,
@@ -44,7 +44,10 @@ import {
   createdTerminalLeafId,
   readCreatedAgentTerminalIdentity
 } from './web-runtime-terminal-identity'
-import { settleWebRuntimeTerminalPlacement } from '../placement/web-runtime-terminal-placement-settlement'
+import {
+  activateFrameDrawnCreatedTerminal,
+  settleWebRuntimeTerminalPlacement
+} from '../placement/web-runtime-terminal-placement-settlement'
 import { buildPlainCreateTerminalParams } from './web-runtime-plain-terminal-create-params'
 import {
   createAgentSessionTrustWorktreeOptions,
@@ -70,12 +73,7 @@ export async function createWebRuntimeSessionTerminalResult(
   }
   const intentOwner = captureWebSessionIntentOwner(environmentId)
   // The captured call fences preparation and main-process queuing to this search owner.
-  const callEnvironment = captureRuntimeEnvironmentCall(
-    environmentId,
-    args.expectedEnvironmentPairingRevision ?? intentOwner.pairingRevision,
-    args.isCurrent,
-    args.expectedEnvironmentRuntimeId
-  )
+  const callEnvironment = webRuntimeCreateCall(environmentId, args, intentOwner.pairingRevision)
 
   let workspaceSelectionRollback: WebRuntimeSessionWorkspaceSelectionRollback | null = null
   if (args.selectWorktree !== false) {
@@ -264,6 +262,9 @@ export async function createWebRuntimeSessionTerminalResult(
       // Require a post-create list; deduped in-flight lists may predate placement.
       ...(placementTabId ? { afterCurrentInFlight: true } : {})
     })
+    if (!placementTabId && createdTabId && args.activate !== false && isCurrent()) {
+      await activateFrameDrawnCreatedTerminal(environmentId, args.worktreeId, createdTabId)
+    }
     if (placementTabId && isCurrent()) {
       await settleWebRuntimeTerminalPlacement(
         environmentId,

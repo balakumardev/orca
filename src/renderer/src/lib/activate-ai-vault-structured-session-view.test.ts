@@ -10,7 +10,9 @@ const mocks = vi.hoisted(() => ({
   activateAndRevealWorktree: vi.fn()
 }))
 
-vi.mock('@/store', () => ({ useAppStore: { getState: () => mocks.state } }))
+vi.mock('@/store', () => ({
+  useAppStore: { getState: () => mocks.state, subscribe: () => () => {} }
+}))
 vi.mock('./workspace/activation/worktree-activation', () => ({
   activateAndRevealWorkspace: mocks.activateAndRevealWorkspace,
   activateAndRevealWorktree: mocks.activateAndRevealWorktree
@@ -46,7 +48,7 @@ describe('activateAiVaultStructuredSession view', () => {
 
     await activateAiVaultStructuredSession(structuredSession, deps(), { kind: 'local' })
 
-    expect(mocks.activateAndRevealWorkspace).toHaveBeenCalledWith('workspace-1', {
+    expect(mocks.activateAndRevealWorktree).toHaveBeenCalledWith('workspace-1', {
       executionHostId: 'local',
       providesInitialSurface: true
     })
@@ -58,6 +60,7 @@ describe('activateAiVaultStructuredSession view', () => {
     await activateAiVaultStructuredSession(structuredSession, deps(), { kind: 'local' })
 
     expect(mocks.activateAndRevealWorkspace).not.toHaveBeenCalled()
+    expect(mocks.activateAndRevealWorktree).not.toHaveBeenCalled()
   })
 
   it('reveals the owning computer when another computer shows a workspace with the same ID', async () => {
@@ -69,9 +72,28 @@ describe('activateAiVaultStructuredSession view', () => {
 
     await activateAiVaultStructuredSession(structuredSession, deps(), { kind: 'local' })
 
-    expect(mocks.activateAndRevealWorkspace).toHaveBeenCalledWith('workspace-1', {
+    expect(mocks.activateAndRevealWorktree).toHaveBeenCalledWith('workspace-1', {
       executionHostId: 'local',
       providesInitialSurface: true
     })
+  })
+
+  it('resolves a folder workspace through the workspace form that worktree-only reveals refuse', async () => {
+    mocks.state = { ...mocks.state, activeView: 'settings' }
+    const folderSession = {
+      structuredSession: { sessionId: 'session-1', workspaceId: 'folder:research-home' }
+    }
+    const folderDeps = {
+      ...deps(),
+      reveal: vi.fn(async () => ({ sessionId: 'session-1', worktreeId: 'folder:research-home' }))
+    }
+
+    await activateAiVaultStructuredSession(folderSession, folderDeps, { kind: 'local' })
+
+    expect(mocks.activateAndRevealWorkspace).toHaveBeenCalledWith('folder:research-home', {
+      executionHostId: 'local',
+      providesInitialSurface: true
+    })
+    expect(mocks.activateAndRevealWorktree).not.toHaveBeenCalled()
   })
 })

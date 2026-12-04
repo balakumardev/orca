@@ -34,6 +34,8 @@ export type AiVaultChatReplacement = {
   afterTabId: string
   /** Told the new tab's id once it opens. */
   focusIntent: NativeChatComposerFocusIntent
+  /** Returns false once the user navigated away so delayed preparation never steals focus. */
+  current?: () => boolean
   /** Called once; null means no launch began. Return true to suppress the already-handled failure toast. */
   onSettled: (settlement: StructuredAgentLaunchSettlement | null) => boolean
 }
@@ -106,7 +108,7 @@ export async function resumeAiVaultSessionInNewChat(
       ),
       adoptingAgentOnHost(rowAgent, worktreeId, executionHostId, isCurrent)
     ])
-    if (!isCurrent()) {
+    if (!isCurrent() || replacing?.current?.() === false) {
       replacing?.onSettled(null)
       return
     }
@@ -129,10 +131,14 @@ export async function resumeAiVaultSessionInNewChat(
         targetGuard: owner?.targetGuard
       },
       ...(replacing
-        ? { afterTabId: replacing.afterTabId, focusIntent: replacing.focusIntent }
+        ? {
+            afterTabId: replacing.afterTabId,
+            focusIntent: replacing.focusIntent,
+            ...(replacing.current ? { canOpenAdmitted: replacing.current } : {})
+          }
         : {}),
       beforeOpen: () => {
-        if (!isCurrent()) {
+        if (!isCurrent() || replacing?.current?.() === false) {
           return false
         }
         if (waitForCreate) {
