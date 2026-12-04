@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDefaultSettings } from '../../../../../../shared/orca-profiles/constants'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAppStore } from '@/store/index'
 import { TerminalAppearanceSection } from '../appearance/TerminalAppearanceSection'
 import type { UseTerminalConfigImportReturn } from '../configuration/useTerminalConfigImport'
@@ -297,7 +298,9 @@ describe('TerminalAppearanceSection remote host scoping', () => {
         terminalConfigImport={NOOP_CONFIG_IMPORT}
         warpThemes={NOOP_WARP_THEMES}
         hostScope={{ target: { kind: 'local' }, available: true }}
-      />
+      />,
+      // The app root provides this; the fork's default custom theme row shows a tooltip.
+      { wrapper: TooltipProvider }
     )
 
     const picker = screen.getByRole('combobox', { name: 'Dark theme' })
