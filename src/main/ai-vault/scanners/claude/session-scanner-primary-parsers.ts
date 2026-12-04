@@ -29,6 +29,7 @@ import { addSessionContent } from '../../parsing/session-scanner-messages'
 import { countSubagentTranscripts } from './session-scanner-subagent-transcripts'
 import { claudeMessageWithoutToolResults } from './claude-message-without-tool-results'
 import { claudeHarnessTurnTitle } from './claude-harness-turn-title'
+import { addClaudeForkAncestors } from './claude-fork-ancestors'
 import { asRecord } from '../../parsing/session-record-fields'
 import { claudeUsageTotal } from '../../parsing/session-scanner-token-values'
 import {
@@ -50,6 +51,7 @@ export type ClaudeSessionParseState = {
   generatedTitle: string | null
   firstUserTitle: string | null
   afterLocalCommandCaveat: boolean
+  forkAncestorIds: string[]
 }
 
 export function createClaudeSessionParseState(
@@ -66,7 +68,8 @@ export function createClaudeSessionParseState(
     metaTitle: null,
     generatedTitle: null,
     firstUserTitle: null,
-    afterLocalCommandCaveat: false
+    afterLocalCommandCaveat: false,
+    forkAncestorIds: []
   }
 }
 
@@ -81,7 +84,8 @@ export function cloneClaudeSessionParseState(
     metaTitle: state.metaTitle,
     generatedTitle: state.generatedTitle,
     firstUserTitle: state.firstUserTitle,
-    afterLocalCommandCaveat: state.afterLocalCommandCaveat
+    afterLocalCommandCaveat: state.afterLocalCommandCaveat,
+    forkAncestorIds: [...state.forkAncestorIds]
   }
 }
 
@@ -99,7 +103,8 @@ const CLAUDE_RECORD_FIELDS: ReadonlySet<string> = new Set([
   'content',
   'lastPrompt',
   'isMeta',
-  'message'
+  'message',
+  'sessions'
 ])
 
 // Tool results and attachments can parse to ~20x their size; listing never reads them (#42921).
@@ -111,7 +116,7 @@ export function consumeClaudeSessionLine(state: ClaudeSessionParseState, line: s
   const record: Record<string, unknown> = {}
   try {
     for (const [key, raw] of members) {
-      if (key !== 'message') {
+      if (key !== 'message' && key !== 'sessions') {
         record[key] = JSON.parse(raw)
       }
     }
@@ -119,6 +124,11 @@ export function consumeClaudeSessionLine(state: ClaudeSessionParseState, line: s
     // Other record types, such as api-request-blob, carry whole API requests here.
     if (message !== undefined && (record.type === 'user' || record.type === 'assistant')) {
       record.message = JSON.parse(message)
+    }
+    // Only `derived-from` carries the lineage; the key is not worth parsing elsewhere.
+    const sessions = members.get('sessions')
+    if (sessions !== undefined && record.type === 'derived-from') {
+      record.sessions = JSON.parse(sessions)
     }
   } catch {
     return
@@ -140,6 +150,11 @@ export function consumeClaudeSessionRecord(
 
   if (record.type === 'custom-title') {
     accumulator.title = normalizeTitleText(extractString(record.customTitle) ?? '')
+    return
+  }
+
+  if (record.type === 'derived-from') {
+    addClaudeForkAncestors(state.forkAncestorIds, record.sessions)
     return
   }
 
@@ -234,7 +249,11 @@ export async function finalizeClaudeSessionParseState(
   }
   // A rename (custom-title) or Claude's generated name is the session's own; prompts and metadata are stand-ins.
   const titleKind = snapshot.accumulator.title || snapshot.generatedTitle ? 'named' : 'fallback'
-  return finalizeSession(snapshot.accumulator, platform, { ...options, titleKind })
+  return finalizeSession(snapshot.accumulator, platform, {
+    ...options,
+    titleKind,
+    forkAncestorIds: snapshot.forkAncestorIds
+  })
 }
 
 export function createClaudeSessionResumeState(
