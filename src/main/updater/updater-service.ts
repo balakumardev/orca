@@ -5,6 +5,7 @@ import type {
   UpdateStatus
 } from '../../shared/updater/update-status-types'
 import type {
+  RemoteServerUpdateInstallOptions,
   RemoteServerUpdateInstallResult,
   RemoteServerUpdaterSnapshot,
   RemoteServerUpdateSupport
@@ -24,11 +25,7 @@ registerUpdaterService({
   isQuittingForUpdate: () => updater.isQuittingForUpdate(),
   isNativeUpdateInstallUnderWay: () => updater.isNativeUpdateInstallUnderWay(),
   applyTeamPolicyBeforeQuit: () => updater.applyTeamPolicyBeforeQuit(),
-  applyAutomaticUpdatesSetting: (enabled) => {
-    if (enabled === true) {
-      updater.applyAutomaticUpdatesSetting()
-    }
-  }
+  applyAutomaticUpdatesSetting: () => updater.applyAutomaticUpdatesSetting()
 })
 
 export function resolveUpdateInstallMode(isServeMode: boolean): UpdateInstallMode {
@@ -58,8 +55,11 @@ export function downloadRemoteServerUpdate(runtimeId: string): RemoteServerUpdat
   return updater.downloadRemoteServerUpdate(runtimeId)
 }
 
-export function installRemoteServerUpdate(runtimeId: string): RemoteServerUpdateInstallResult {
-  return updater.installRemoteServerUpdate(runtimeId)
+export function installRemoteServerUpdate(
+  runtimeId: string,
+  options?: RemoteServerUpdateInstallOptions
+): RemoteServerUpdateInstallResult {
+  return updater.installRemoteServerUpdate(runtimeId, options)
 }
 
 export function checkForUpdates(): void {
@@ -70,10 +70,8 @@ export function checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
   updater.checkForUpdatesFromMenu(options)
 }
 
-export function applyAutomaticUpdatesSetting(enabled: boolean | undefined): void {
-  if (enabled === true) {
-    updater.applyAutomaticUpdatesSetting()
-  }
+export function applyAutomaticUpdatesSetting(): void {
+  updater.applyAutomaticUpdatesSetting()
 }
 
 export function downloadUpdate(): void {

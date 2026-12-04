@@ -26,6 +26,7 @@ import { useWorktreeDocumentDrop } from '../drag/use-document-drop'
 import { useWorktreeLineageDropCommit } from '../drag/use-lineage-drop-commit'
 import { withKeyboardPreview } from '../navigation/use-keyboard'
 import { useWorktreeViewportKeyboardNavigation } from './use-keyboard-navigation'
+import { useScrollbarPointerIntent } from './use-scrollbar-pointer-intent'
 import { useWorktreeRowGeometry } from './use-row-geometry'
 import { useWorktreeListVirtualizer } from './use-virtualizer'
 import { useWorktreeNativeDrag } from '../drag/use-native-drag'
@@ -38,7 +39,7 @@ import { buildWorktreeVirtualRowContext } from './virtual-row-context'
 import type { RepoHeaderProjectActions } from '../rows/repo-header-project-actions'
 import { getRepoOwnerWorktreeVisibilityDefaults } from '../../../../store/slices/worktrees/listing/worktree-visibility-defaults-by-host'
 import { renderWorktreeVirtualRows } from '../rows/virtual-row-dispatch'
-import { selectDrawsNewWorktreeCards } from '@/store/appearance/worktree-card-style'
+import { selectDrawnWorktreeCardStyle } from '@/store/appearance/worktree-card-style'
 
 const EMPTY_HOST_OPTIONS: NonNullable<VirtualizedWorktreeViewportProps['hostOptions']> = []
 
@@ -82,39 +83,32 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
     repoMap,
     projectGrouping: props.projectGrouping
   })
-  const newCardStyle = useAppStore(selectDrawsNewWorktreeCards)
-  const {
-    handleOpenRepoSettings,
-    handleOpenWorktreeVisibility,
-    handleCreateGroupFromRepo,
-    handleMoveProjectToGroup,
-    handleRemoveProjectFromGroup,
-    handleRemoveProject,
-    handleCreateForRepo
-  } = props
+  const cardStyle = useAppStore(selectDrawnWorktreeCardStyle)
+  const newCardStyle = cardStyle !== 'classic'
+  const newCardStyleV2 = cardStyle === 'v2'
   // Why stable: a new object re-renders every project header's menu tree on each workspace switch.
   const projectActions = useMemo<RepoHeaderProjectActions>(
     () => ({
       getWorktreeVisibilityDefaults: (repo) =>
         getRepoOwnerWorktreeVisibilityDefaults(repo, settings, worktreeVisibilityDefaultsByHost),
-      onOpenRepoSettings: handleOpenRepoSettings,
-      onOpenWorktreeVisibility: handleOpenWorktreeVisibility,
-      onCreateGroupFromRepo: handleCreateGroupFromRepo,
-      onMoveProjectToGroup: handleMoveProjectToGroup,
-      onRemoveProjectFromGroup: handleRemoveProjectFromGroup,
-      onRemoveProject: handleRemoveProject,
-      onCreateForRepo: handleCreateForRepo
+      onOpenRepoSettings: props.handleOpenRepoSettings,
+      onOpenWorktreeVisibility: props.handleOpenWorktreeVisibility,
+      onCreateGroupFromRepo: props.handleCreateGroupFromRepo,
+      onMoveProjectToGroup: props.handleMoveProjectToGroup,
+      onRemoveProjectFromGroup: props.handleRemoveProjectFromGroup,
+      onRemoveProject: props.handleRemoveProject,
+      onCreateForRepo: props.handleCreateForRepo
     }),
     [
       settings,
       worktreeVisibilityDefaultsByHost,
-      handleOpenRepoSettings,
-      handleOpenWorktreeVisibility,
-      handleCreateGroupFromRepo,
-      handleMoveProjectToGroup,
-      handleRemoveProjectFromGroup,
-      handleRemoveProject,
-      handleCreateForRepo
+      props.handleOpenRepoSettings,
+      props.handleOpenWorktreeVisibility,
+      props.handleCreateGroupFromRepo,
+      props.handleMoveProjectToGroup,
+      props.handleRemoveProjectFromGroup,
+      props.handleRemoveProject,
+      props.handleCreateForRepo
     ]
   )
 
@@ -123,12 +117,15 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
   const { markDirectScrollInput } = scrollSuppression
   const programmaticScrollMarks = useMemo(() => createProgrammaticScrollMarks(), [])
 
-  const { handleContainerKeyDown, handleContainerKeyUp, handleContainerBlur, keyboardPreview } =
-    useWorktreeViewportKeyboardNavigation({ props, scrollRef, markDirectScrollInput })
+  const keyboardNav = useWorktreeViewportKeyboardNavigation({
+    props,
+    scrollRef,
+    markDirectScrollInput
+  })
 
   const rowProps = useMemo(
-    () => withKeyboardPreview(props, keyboardPreview),
-    [keyboardPreview, props]
+    () => withKeyboardPreview(props, keyboardNav.keyboardPreview),
+    [keyboardNav.keyboardPreview, props]
   )
 
   const renderRows = useRenderableRows(rows, groupBy)
@@ -136,7 +133,8 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
   const { projection, activeFamilyRoots, firstHeaderIndex } = useLineageRowProjection({
     ...rowProps,
     rows: renderRows,
-    newCardStyle
+    newCardStyle,
+    newCardStyleV2
   })
 
   const headerDrag = useWorktreeSidebarHeaderDrag({
@@ -299,6 +297,7 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
     worktreeMap,
     groupBy,
     newCardStyle,
+    newCardStyleV2,
     renderRows,
     virtualItems,
     scrollRef
@@ -327,19 +326,7 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
       clearWorktreeDrag
     ]
   )
-  const handleScrollPointerDown = useCallback(
-    (event: React.PointerEvent<HTMLDivElement>) => {
-      const scrollbarWidth = event.currentTarget.offsetWidth - event.currentTarget.clientWidth
-      if (scrollbarWidth <= 0) {
-        return
-      }
-      const rect = event.currentTarget.getBoundingClientRect()
-      if (event.clientX >= rect.right - scrollbarWidth) {
-        markDirectScrollInput()
-      }
-    },
-    [markDirectScrollInput]
-  )
+  const handleScrollPointerDown = useScrollbarPointerIntent(markDirectScrollInput)
 
   const draggingIdentity = runtime.worktreeDragState.draggingWorktreeId
   const hiddenDragRanges = useDraggedSubtreeRanges(projection, draggingIdentity)
@@ -359,6 +346,7 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
     settings,
     projectActions,
     newCardStyle,
+    newCardStyleV2,
     projectGroups,
     session,
     runtime,
@@ -399,15 +387,13 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
           renderRows,
           virtualItems
         })}
-        onKeyDown={handleContainerKeyDown}
-        onKeyUp={handleContainerKeyUp}
-        onBlur={handleContainerBlur}
+        {...keyboardNav.containerProps}
         onPointerDown={handleScrollPointerDown}
         onTouchMove={markDirectScrollInput}
         onWheel={markDirectScrollInput}
         onDragOver={nativeDrag.handleWorktreeDragOver}
         onDrop={nativeDrag.handleWorktreeDrop}
-        className="worktree-sidebar-scrollbar h-full overflow-y-auto overflow-x-hidden pl-1 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset pt-px"
+        className="worktree-sidebar-scrollbar h-full overflow-y-auto overflow-x-hidden pl-1 outline-none not-data-[pointer-focus]:focus-visible:ring-1 not-data-[pointer-focus]:focus-visible:ring-ring not-data-[pointer-focus]:focus-visible:ring-inset pt-px"
         style={WORKTREE_SIDEBAR_SCROLL_STYLE}
       >
         <div

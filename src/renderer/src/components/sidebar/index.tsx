@@ -48,7 +48,6 @@ import {
 import { useRailPageListFocusRelease } from '@/components/app-rail/rail-page-list-focus-loss'
 import { setWorkspaceListRegionPresent } from '@/components/app-rail/workspace-list-region-presence'
 import { SidebarModalHost } from './SidebarModalHost'
-import { WorktreeCardsUpdateNotice } from './workspace-card/template/WorktreeCardsUpdateNotice'
 
 // Load the shared Activity badge/list pipeline after the sidebar shell.
 const SidebarAgentsList = lazyWithRetry(() => import('../activity/sidebar/SidebarAgentsList'))
@@ -245,7 +244,6 @@ function Sidebar({
         <>
           <LocalGitToolchainScanBanner />
           <StartupWorktreeRefreshStatus />
-          <WorktreeCardsUpdateNotice />
           <WorktreeCardsIntroNotice />
         </>
       )}

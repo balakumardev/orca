@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { getDefaultPersistedState } from '../../../../shared/orca-profiles/constants'
 import type { PersistedState } from '../../../../shared/orca-profiles/persisted-state-types'
 import { FORK_COHORT_MANAGED_DEFAULTS } from '../../../../shared/orca-profiles/fork-default-overrides'
+import { DEFAULT_EXPERIMENTAL_SETTINGS } from '../../../../shared/settings/default-experimental-settings'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 
 /** What the first load would seed for a new profile; writers that run before it must seed the same. */
@@ -10,11 +11,13 @@ export const NEW_PROFILE_COHORT_SEEDS = {
   searchKeybindingSeed: 'done',
   nonMacSearchKeybindingSeed: 'done',
   nativeChatMarkNewMessages: false,
-  nativeChatComposerDetails: false,
+  nativeChatComposerDetails: true,
   floatingWorkspaceInSettings: false,
   claudeCodeThemeSync: false,
   claudeCodeThemeSyncOffer: 'pending',
   experimentalNewWorktreeCardStyle: FORK_COHORT_MANAGED_DEFAULTS.experimentalNewWorktreeCardStyle,
+  experimentalWorktreeCardV2: DEFAULT_EXPERIMENTAL_SETTINGS.experimentalWorktreeCardV2,
+  worktreeCardStyleInSettings: false,
   experimentalAppRail: FORK_COHORT_MANAGED_DEFAULTS.experimentalAppRail,
   showMobileButton: false,
   deleteOrcaChatsWithWorkspace: true,
@@ -23,7 +26,9 @@ export const NEW_PROFILE_COHORT_SEEDS = {
 
 export const NEW_PROFILE_WORKTREE_CARD_NOTICES = {
   worktreeCardsIntroNoticeSeen: true,
-  worktreeCardsUpdateNoticeSeen: true
+  worktreeCardsUpdateNoticeSeen: true,
+  worktreeCardsV2IntroNoticeSeen: true,
+  worktreeCardsMinimalDisplayIntroSeen: false
 } as const satisfies Partial<PersistedState['ui']>
 
 export const TELEMETRY_ONLY_PROFILE_COHORT_SEEDS = {
