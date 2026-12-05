@@ -2,9 +2,16 @@ import { shallow } from 'zustand/shallow'
 import type { PaneForegroundAgentEntry } from '@/store/slices/agent-status/pane-authority/pane-foreground-agent'
 import type { AppState } from '@/store/types'
 import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
+import type { RuntimeEnvironmentStatus } from '../../../../../shared/remote-runtime/host-status/runtime-host-status'
+import { runtimeHostContactForEntry } from '../../../../../shared/remote-runtime/host-status/runtime-host-contact'
+import {
+  isRemoteRuntimePtyId,
+  parseRemoteRuntimePtyId
+} from '../../../../../shared/remote-runtime/remote-runtime-pty-id'
 import { parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
+import type { TerminalLayoutSnapshot } from '../../../../../shared/workspace-layout/terminal-tab-types'
 
-/** What terminal presence reads, kept to panes whose foreground process names an agent or whose host mirrors a settled finished turn, so unrelated title and layout writes leave it untouched. */
+/** What terminal presence reads, kept to panes whose foreground process names an agent or that run on a paired remote server with a settled finished turn, so unrelated title and layout writes leave it untouched. */
 export type ActivityTerminalPresenceInputs = {
   paneForegroundAgentByPaneKey: Readonly<AppState['paneForegroundAgentByPaneKey']>
   terminalLayoutsByTabId: Readonly<AppState['terminalLayoutsByTabId']>
@@ -17,6 +24,7 @@ export type ActivityTerminalPresenceSource = Pick<
   | 'terminalLayoutsByTabId'
   | 'runtimePaneTitlesByTabId'
   | 'agentStatusByPaneKey'
+  | 'runtimeStatusByEnvironmentId'
 >
 
 function emptyTerminalPresence(): ActivityTerminalPresenceInputs {
@@ -35,9 +43,34 @@ export function isAgentProcessForeground(
   return entry?.agentEvidence === 'process-read' && Boolean(entry.agent) && !entry.shellForeground
 }
 
-/** A finished turn a paired host published and this client stamped on receipt; only that host can say whether its agent still runs. */
-export function isHostMirroredDoneRow(entry: AgentStatusEntry): boolean {
-  return entry.mirroredEvidenceReceivedAt !== undefined && entry.state === 'done'
+/** A finished turn whose agent may still wait there; whether it quit is read from the pane's title. */
+export function isSettledAgentRow(entry: AgentStatusEntry): boolean {
+  return (
+    entry.state === 'done' &&
+    entry.agentType !== undefined &&
+    !entry.paneSleep &&
+    // A host that restarted keeps the row's identity but cannot say its agent still runs.
+    entry.restoredUnconfirmed !== true
+  )
+}
+
+/** The PTY a layout binds `leafId` to, when a paired remote server owns it: this client's process read never sees it. */
+export function remoteRuntimePtyOfLeaf(
+  layout: TerminalLayoutSnapshot | undefined,
+  leafId: string
+): string | null {
+  const ptyId = layout?.ptyIdsByLeafId?.[leafId]
+  return ptyId && isRemoteRuntimePtyId(ptyId) ? ptyId : null
+}
+
+/** A host that refused or retired this client, or whose transport is down, cannot vouch for an agent it published; a probe in flight or a reconnect still can. */
+function isHostContactLost(entry: RuntimeEnvironmentStatus | undefined): boolean {
+  const contact = runtimeHostContactForEntry(entry)
+  return (
+    contact.verdict === 'refused' ||
+    contact.verdict === 'retired' ||
+    (contact.verdict === 'unverifiable' && contact.reason === 'transport-down')
+  )
 }
 
 type ConfirmedPane = { paneKey: string; entry: PaneForegroundAgentEntry; tabId: string | null }
@@ -47,8 +80,10 @@ let confirmed: {
   source: ActivityTerminalPresenceSource['paneForegroundAgentByPaneKey']
   panes: ConfirmedPane[]
 } | null = null
-let mirrored: {
-  source: ActivityTerminalPresenceSource['agentStatusByPaneKey']
+let remoteSettled: {
+  statuses: ActivityTerminalPresenceSource['agentStatusByPaneKey']
+  layouts: ActivityTerminalPresenceSource['terminalLayoutsByTabId']
+  hosts: ActivityTerminalPresenceSource['runtimeStatusByEnvironmentId']
   tabIds: string[]
 } | null = null
 let last: (ActivityTerminalPresenceSource & { result: ActivityTerminalPresenceInputs }) | null =
@@ -72,28 +107,38 @@ function confirmedPanes(
   return confirmed.panes
 }
 
-// Status writes outnumber foreground changes too, so the mirrored tabs are found once per status map.
-function mirroredDoneTabIds(
-  source: ActivityTerminalPresenceSource['agentStatusByPaneKey']
-): string[] {
-  if (mirrored?.source !== source) {
-    const tabIds = new Set<string>()
-    for (const [paneKey, entry] of source) {
-      const tabId = isHostMirroredDoneRow(entry) ? parsePaneKey(paneKey)?.tabId : undefined
-      if (tabId !== undefined) {
-        tabIds.add(tabId)
-      }
-    }
-    mirrored = { source, tabIds: [...tabIds] }
+// Status writes outnumber foreground changes too, so the tabs are found once per status, layout and host status map.
+function remoteSettledTabIds(source: ActivityTerminalPresenceSource): string[] {
+  const { agentStatusByPaneKey: statuses, terminalLayoutsByTabId: layouts } = source
+  const hosts = source.runtimeStatusByEnvironmentId
+  if (
+    remoteSettled?.statuses === statuses &&
+    remoteSettled.layouts === layouts &&
+    remoteSettled.hosts === hosts
+  ) {
+    return remoteSettled.tabIds
   }
-  return mirrored.tabIds
+  const tabIds = new Set<string>()
+  for (const [paneKey, entry] of statuses) {
+    const pane = isSettledAgentRow(entry) ? parsePaneKey(paneKey) : null
+    if (!pane || !Object.hasOwn(layouts, pane.tabId)) {
+      continue
+    }
+    const ptyId = remoteRuntimePtyOfLeaf(layouts[pane.tabId], pane.leafId)
+    const hostId = ptyId ? parseRemoteRuntimePtyId(ptyId)?.environmentId : null
+    if (ptyId && !(hostId && isHostContactLost(hosts.get(hostId)))) {
+      tabIds.add(pane.tabId)
+    }
+  }
+  remoteSettled = { statuses, layouts, hosts, tabIds: [...tabIds] }
+  return remoteSettled.tabIds
 }
 
 function keepIfSame<T extends object>(previous: T, next: T): T {
   return shallow(previous, next) ? previous : next
 }
 
-/** Presence inputs for `state`; the identity holds until a process-confirmed or host-mirrored pane or its own tab's layout or titles change. */
+/** Presence inputs for `state`; the identity holds until a process-confirmed or remote-settled pane or its own tab's layout or titles change. */
 export function selectActivityTerminalPresenceInputs(
   state: ActivityTerminalPresenceSource
 ): ActivityTerminalPresenceInputs {
@@ -101,7 +146,8 @@ export function selectActivityTerminalPresenceInputs(
     last?.paneForegroundAgentByPaneKey === state.paneForegroundAgentByPaneKey &&
     last.terminalLayoutsByTabId === state.terminalLayoutsByTabId &&
     last.runtimePaneTitlesByTabId === state.runtimePaneTitlesByTabId &&
-    last.agentStatusByPaneKey === state.agentStatusByPaneKey
+    last.agentStatusByPaneKey === state.agentStatusByPaneKey &&
+    last.runtimeStatusByEnvironmentId === state.runtimeStatusByEnvironmentId
   ) {
     return last.result
   }
@@ -117,10 +163,11 @@ export function selectActivityTerminalPresenceInputs(
       titles[tabId] = state.runtimePaneTitlesByTabId[tabId]
     }
   }
-  // A mirrored pane's live PTY binding is read from its tab's layout; its title comes from the status row.
-  for (const tabId of mirroredDoneTabIds(state.agentStatusByPaneKey)) {
-    if (Object.hasOwn(state.terminalLayoutsByTabId, tabId)) {
-      layouts[tabId] = state.terminalLayoutsByTabId[tabId]
+  // A remote pane's PTY binding is read from its tab's layout and its shell-or-agent title from the tab's titles.
+  for (const tabId of remoteSettledTabIds(state)) {
+    layouts[tabId] = state.terminalLayoutsByTabId[tabId]
+    if (Object.hasOwn(state.runtimePaneTitlesByTabId, tabId)) {
+      titles[tabId] = state.runtimePaneTitlesByTabId[tabId]
     }
   }
   const previous = last?.result ?? NO_TERMINAL_PRESENCE
@@ -135,6 +182,7 @@ export function selectActivityTerminalPresenceInputs(
     terminalLayoutsByTabId: state.terminalLayoutsByTabId,
     runtimePaneTitlesByTabId: state.runtimePaneTitlesByTabId,
     agentStatusByPaneKey: state.agentStatusByPaneKey,
+    runtimeStatusByEnvironmentId: state.runtimeStatusByEnvironmentId,
     result: shallow(previous, next) ? previous : next
   }
   return last.result

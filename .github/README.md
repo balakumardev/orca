@@ -75,7 +75,7 @@ The highlighted row in Activity follows the agent in the pane you are working in
 
 Activity keeps confirmed-live agents visible while they are idle, including a newly opened chat before its first turn. **Clear** removes completed history while leaving those live agents in the list. Idle presence adds no unread completion or working count; genuine unread turns and requests for input keep their usual behavior. The existing search, host and read filters still apply.
 
-An agent on a paired Orca server or remote runtime now reads Idle once you have read its finished turn. Before, it stayed Done, because only panes on this computer were checked for a running agent. For an agent you typed yourself on the remote machine, Orca goes by the terminal title, so an agent that quit but left an agent-looking title can still read Idle.
+An agent on a paired Orca server or remote runtime now reads Idle once you have read its finished turn, for as long as its terminal is alive there. Before, it stayed Done, because only panes on this computer were checked for a running agent, and Idle also lapsed after 30 minutes. Orca now goes by the pane, not by who wrote its status: the terminal belongs to the paired server and is alive, the last turn is finished, and the terminal title is not a plain shell. It makes no difference whether you opened the tab, or whether the agent was started by Orca or typed by hand. If the server refuses you, is removed or loses its connection, the row reads Done again and returns to Idle when contact does. An agent that quit but left a title that is not a shell name still reads Idle while its terminal lives.
 
 <p>
   <img src="readme/activity-idle-light.png" alt="Idle Activity cards in the light theme" width="320">
