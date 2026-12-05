@@ -22,6 +22,7 @@ import {
   readAgentAttentionTurnRecords,
   surfaceForAutoAckTarget
 } from './agent-auto-ack-surfaces'
+import { shouldAckAgentTurnsOnScan } from './watched-finish-seen-policy'
 import {
   computeAgentAcknowledgementTargets,
   computeLapsedManualUnreadProtections
@@ -95,6 +96,7 @@ export function startOnScreenAttentionScan(
 
   // `force` re-scans after a presence signal the store never sees.
   let pendingPresenceReads: readonly AgentSubjectRead[] | undefined
+  let parkedAckTurns: boolean | undefined
   const presence = createAutoAckPresenceCheck(
     async () => env.readDesktopAway?.(),
     () => {
@@ -165,6 +167,12 @@ export function startOnScreenAttentionScan(
       ...targets.map((target) => `${target.worktreeId}:${target.tabId}`)
     ].join('\n')
     const arrived = screenKey !== lastReadScreenKey
+    const ackTurns = shouldAckAgentTurnsOnScan({
+      arrived,
+      force: Boolean(options?.force),
+      resumesParkedScan: Boolean(options?.presenceConfirmed),
+      parkedAckTurns
+    })
     const reads =
       options?.reads ??
       captureAgentSubjectReads(
@@ -200,6 +208,7 @@ export function startOnScreenAttentionScan(
         })
       if (hasAttention) {
         pendingPresenceReads = reads
+        parkedAckTurns = ackTurns
         presence.request()
         return
       }
@@ -208,6 +217,7 @@ export function startOnScreenAttentionScan(
     // Why before the writes below: they re-enter this scan synchronously, which must not see an arrival again.
     lastReadScreenKey = screenKey
     pendingPresenceReads = undefined
+    parkedAckTurns = undefined
     // Only movement to another agent lapses explicit unread protection; empty views or closing the panel alone do not count.
     if (targets.length > 0 && !floatingPanelClosed) {
       const activeSubjectKeys = new Set<string>()
@@ -235,7 +245,8 @@ export function startOnScreenAttentionScan(
       // Reread after each acknowledgement: synchronous store re-entry may already have handled later targets.
       acknowledgeViewedAutoAckTarget(store.getState(), target, {
         reads,
-        readViewed: options?.force
+        readViewed: options?.force,
+        ackTurns
       })
     }
     store
