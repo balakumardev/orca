@@ -28,7 +28,8 @@ function verifyHelper(helper, expected) {
     { stdio: ['ignore', 'pipe', 'pipe'] }
   )
   deepStrictEqual(
-    readPlist(signedEntitlements),
+    // codesign prints nothing for a signature with no entitlements; an unsigned helper fails above.
+    signedEntitlements.length === 0 ? {} : readPlist(signedEntitlements),
     expected,
     `Native helper entitlements do not match expected profile: ${helper}`
   )
