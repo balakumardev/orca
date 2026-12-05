@@ -1,9 +1,10 @@
 import { shallow } from 'zustand/shallow'
 import type { PaneForegroundAgentEntry } from '@/store/slices/agent-status/pane-authority/pane-foreground-agent'
 import type { AppState } from '@/store/types'
+import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import { parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
 
-/** What terminal presence reads, kept to panes whose foreground process names an agent so unrelated title and layout writes leave it untouched. */
+/** What terminal presence reads, kept to panes whose foreground process names an agent or whose host mirrors a settled finished turn, so unrelated title and layout writes leave it untouched. */
 export type ActivityTerminalPresenceInputs = {
   paneForegroundAgentByPaneKey: Readonly<AppState['paneForegroundAgentByPaneKey']>
   terminalLayoutsByTabId: Readonly<AppState['terminalLayoutsByTabId']>
@@ -12,7 +13,10 @@ export type ActivityTerminalPresenceInputs = {
 
 export type ActivityTerminalPresenceSource = Pick<
   AppState,
-  'paneForegroundAgentByPaneKey' | 'terminalLayoutsByTabId' | 'runtimePaneTitlesByTabId'
+  | 'paneForegroundAgentByPaneKey'
+  | 'terminalLayoutsByTabId'
+  | 'runtimePaneTitlesByTabId'
+  | 'agentStatusByPaneKey'
 >
 
 function emptyTerminalPresence(): ActivityTerminalPresenceInputs {
@@ -31,12 +35,21 @@ export function isAgentProcessForeground(
   return entry?.agentEvidence === 'process-read' && Boolean(entry.agent) && !entry.shellForeground
 }
 
+/** A finished turn a paired host published and this client stamped on receipt; only that host can say whether its agent still runs. */
+export function isHostMirroredDoneRow(entry: AgentStatusEntry): boolean {
+  return entry.mirroredEvidenceReceivedAt !== undefined && entry.state === 'done'
+}
+
 type ConfirmedPane = { paneKey: string; entry: PaneForegroundAgentEntry; tabId: string | null }
 
 // Title and layout writes are far likelier than foreground changes, so the confirmed panes are found once per foreground map.
 let confirmed: {
   source: ActivityTerminalPresenceSource['paneForegroundAgentByPaneKey']
   panes: ConfirmedPane[]
+} | null = null
+let mirrored: {
+  source: ActivityTerminalPresenceSource['agentStatusByPaneKey']
+  tabIds: string[]
 } | null = null
 let last: (ActivityTerminalPresenceSource & { result: ActivityTerminalPresenceInputs }) | null =
   null
@@ -59,18 +72,36 @@ function confirmedPanes(
   return confirmed.panes
 }
 
+// Status writes outnumber foreground changes too, so the mirrored tabs are found once per status map.
+function mirroredDoneTabIds(
+  source: ActivityTerminalPresenceSource['agentStatusByPaneKey']
+): string[] {
+  if (mirrored?.source !== source) {
+    const tabIds = new Set<string>()
+    for (const [paneKey, entry] of source) {
+      const tabId = isHostMirroredDoneRow(entry) ? parsePaneKey(paneKey)?.tabId : undefined
+      if (tabId !== undefined) {
+        tabIds.add(tabId)
+      }
+    }
+    mirrored = { source, tabIds: [...tabIds] }
+  }
+  return mirrored.tabIds
+}
+
 function keepIfSame<T extends object>(previous: T, next: T): T {
   return shallow(previous, next) ? previous : next
 }
 
-/** Presence inputs for `state`; the identity holds until a process-confirmed pane or its own tab's layout or titles change. */
+/** Presence inputs for `state`; the identity holds until a process-confirmed or host-mirrored pane or its own tab's layout or titles change. */
 export function selectActivityTerminalPresenceInputs(
   state: ActivityTerminalPresenceSource
 ): ActivityTerminalPresenceInputs {
   if (
     last?.paneForegroundAgentByPaneKey === state.paneForegroundAgentByPaneKey &&
     last.terminalLayoutsByTabId === state.terminalLayoutsByTabId &&
-    last.runtimePaneTitlesByTabId === state.runtimePaneTitlesByTabId
+    last.runtimePaneTitlesByTabId === state.runtimePaneTitlesByTabId &&
+    last.agentStatusByPaneKey === state.agentStatusByPaneKey
   ) {
     return last.result
   }
@@ -86,6 +117,12 @@ export function selectActivityTerminalPresenceInputs(
       titles[tabId] = state.runtimePaneTitlesByTabId[tabId]
     }
   }
+  // A mirrored pane's live PTY binding is read from its tab's layout; its title comes from the status row.
+  for (const tabId of mirroredDoneTabIds(state.agentStatusByPaneKey)) {
+    if (Object.hasOwn(state.terminalLayoutsByTabId, tabId)) {
+      layouts[tabId] = state.terminalLayoutsByTabId[tabId]
+    }
+  }
   const previous = last?.result ?? NO_TERMINAL_PRESENCE
   const terminalLayoutsByTabId = keepIfSame(previous.terminalLayoutsByTabId, layouts)
   const next = {
@@ -97,6 +134,7 @@ export function selectActivityTerminalPresenceInputs(
     paneForegroundAgentByPaneKey: state.paneForegroundAgentByPaneKey,
     terminalLayoutsByTabId: state.terminalLayoutsByTabId,
     runtimePaneTitlesByTabId: state.runtimePaneTitlesByTabId,
+    agentStatusByPaneKey: state.agentStatusByPaneKey,
     result: shallow(previous, next) ? previous : next
   }
   return last.result
