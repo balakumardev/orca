@@ -84,6 +84,19 @@ describe('existing-profile default cohorts', () => {
     expect(afterOffline.getSettings().showMobileButton).toBe(true)
   })
 
+  it('keeps first-session Recent sort, Option as Alt and card choices of a new profile across restart', async () => {
+    const store = createStore()
+    store.updateUI({ sortBy: 'recent', worktreeCardProperties: ['status', 'unread'] })
+    store.updateSettings({ terminalMacOptionAsAlt: 'true' })
+    await store.flushAsync()
+    await closeTestStores()
+
+    const reopened = createStore()
+    expect(reopened.getUI().sortBy).toBe('recent')
+    expect(reopened.getUI().worktreeCardProperties).toEqual(['status', 'unread'])
+    expect(reopened.getSettings().terminalMacOptionAsAlt).toBe('true')
+  })
+
   it('defaults Activity Center off and keeps it coupled to App rail on settings updates', () => {
     const store = createStore()
     expect(store.getSettings().experimentalActivityCenter).toBe(false)
@@ -407,6 +420,26 @@ describe('existing-profile default cohorts', () => {
     // The default UI's markers survive, so the setup guide skips legacy progress handling.
     expect(createStore().getUI().setupGuideBrowserMilestoneMigrated).toBe(true)
   })
+
+  it.each([
+    ['missing', () => {}],
+    [
+      'revision-zero',
+      () => {
+        const { databaseFile, profileId } = offlineLocation()
+        openProfileStateDatabase(databaseFile, profileId).db.close()
+      }
+    ]
+  ])(
+    // The fork's new-profile default is the Smart sort; the marker keeps the loader from
+    // migrating a Recent choice, but a profile first written offline must keep this default.
+    'keeps the default Smart sort of a %s profile first written by an offline hooks change',
+    (_name, prepareProfile) => {
+      prepareProfile()
+      updateAgentHookSettingsFromProfileState(offlineLocation(), false)
+      expect(createStore().getUI().sortBy).toBe('smart')
+    }
+  )
 
   it.each([
     ['Classic', false, true, false],

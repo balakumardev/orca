@@ -30,12 +30,14 @@ export const FOLDER_SEARCH_METHODS = [
   defineMethod({
     name: 'folderSearch.list',
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: (_params, { runtime }) => serviceFor(runtime.requireStore()).list()
   }),
   defineMethod({
     name: 'folderSearch.resolve',
     permission: 'workspace',
+    share: 'not-shared',
     params: FolderSearchResolveParams,
     handler: (params, { runtime }) => serviceFor(runtime.requireStore()).resolve(params.path)
   })

@@ -1,4 +1,7 @@
-import { readRuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
+import {
+  readRuntimeHostStatusEntry,
+  readRuntimeStatuses
+} from '@/store/slices/runtime-status/views/runtime-status-owner'
 import { runtimeHostContactForEntry } from '../../../../../../shared/remote-runtime/host-status/runtime-host-contact'
 import {
   hostCapabilitiesFrom,
@@ -112,7 +115,7 @@ function waitForResumeCatalog(
   const host = parseExecutionHostId(owner)
   if (
     host?.kind === 'runtime' &&
-    runtimeHostContactForEntry(readRuntimeStatuses().get(host.environmentId)).verdict !== 'live'
+    runtimeHostContactForEntry(readRuntimeHostStatusEntry(host.environmentId)).verdict !== 'live'
   ) {
     return null
   }
