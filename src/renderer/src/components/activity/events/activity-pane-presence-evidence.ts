@@ -1,10 +1,6 @@
 import type { PaneForegroundAgentEntry } from '@/store/slices/agent-status/pane-authority/pane-foreground-agent'
 import { resolveAgentRowPaneLiveTitle } from '../../dashboard/rows/agent-row-pane-live-title'
-import {
-  resolveTitleDerivedAgentType,
-  resolveTitleDerivedPaneAgent
-} from '../../sidebar/workspace-card/activity/title-derived-pane-agent-identity'
-import { isAgentStatusFresh } from '../../../../../shared/agent-status/contracts/agent-status-freshness'
+import { resolveTitleDerivedPaneAgent } from '../../sidebar/workspace-card/activity/title-derived-pane-agent-identity'
 import type {
   AgentStatusEntry,
   AgentType
@@ -18,7 +14,8 @@ import type {
 } from '../../../../../shared/workspace-layout/terminal-tab-types'
 import {
   isAgentProcessForeground,
-  isHostMirroredDoneRow
+  isSettledAgentRow,
+  remoteRuntimePtyOfLeaf
 } from './activity-terminal-presence-inputs'
 
 export type PanePresenceInputs = {
@@ -29,7 +26,6 @@ export type PanePresenceInputs = {
   layout: TerminalLayoutSnapshot | undefined
   titles: Record<number, string> | undefined
   livePtyIds: readonly string[]
-  now: number
 }
 
 type LivePane = PanePresenceInputs & { leafId: string }
@@ -61,31 +57,32 @@ function processReadForeground(pane: LivePane): AgentType | null {
   })
 }
 
-/** The host's settled finished turn, when its live PTY still shows an agent; a host without its own foreground read to mirror has only this. */
-function hostMirroredSettledAgent(pane: LivePane): AgentType | null {
-  const { entry } = pane
-  // Freshness is the status rule: a row not restored-unconfirmed and within AGENT_STATUS_STALE_AFTER_MS of local receipt.
-  if (
-    !entry ||
-    !isHostMirroredDoneRow(entry) ||
-    entry.paneSleep ||
-    !isAgentStatusFresh(entry, pane.now)
-  ) {
+const showsPlainShell = (title: string | null | undefined): boolean =>
+  !!title && titleShowsNoAgent(title)
+
+/**
+ * A settled finished turn on a pane bound to a paired remote server's live PTY. This client's process read
+ * never sees that PTY, and the host (stock, not ours to change) publishes no "agent still runs" bit, so the
+ * pane's structure stands in: whoever last wrote the row, an agent that quit leaves its shell title.
+ */
+function remoteRuntimeSettledAgent(pane: LivePane): AgentType | null {
+  const { entry, layout, leafId } = pane
+  // The gate in resolvePanePresenceAgent already proved this binding live on this client.
+  if (!entry || !isSettledAgentRow(entry) || !remoteRuntimePtyOfLeaf(layout, leafId)) {
     return null
   }
-  const title = entry.terminalTitle?.trim() ?? ''
-  // The host reports a quit agent as its shell title, even while an older launch record lingers.
-  if (title && titleShowsNoAgent(title)) {
-    return null
-  }
-  const titleAgent = title ? resolveTitleDerivedAgentType(title, title, entry.agentType) : null
-  return entry.launchAttested === true || titleAgent ? (entry.agentType ?? titleAgent) : null
+  const paneTitle = resolveAgentRowPaneLiveTitle(layout, pane.titles, leafId, undefined)
+  // The pane's own live title, as the tab's title for an unsplit pane; an unattributable split title says nothing.
+  const liveTitle = paneTitle === undefined ? pane.tab.title : paneTitle
+  return showsPlainShell(entry.terminalTitle) || showsPlainShell(liveTitle)
+    ? null
+    : (entry.agentType ?? null)
 }
 
 // Ordered strongest first; the first source that names an agent wins.
 const PRESENCE_EVIDENCE: readonly PresenceEvidence[] = [
   processReadForeground,
-  hostMirroredSettledAgent
+  remoteRuntimeSettledAgent
 ]
 
 function paneHasLivePty(pane: PanePresenceInputs, leafId: string): boolean {

@@ -10,7 +10,7 @@ import { resolvePaneBuild, type ActivityEventBuildCache } from './activity-event
 import type { BuildActivityEventsArgs } from './activity-event-builder'
 import type { ActivityEventOwner, ActivityTabContext } from './activity-event-builder-context'
 import { resolvePanePresenceAgent } from './activity-pane-presence-evidence'
-import { isHostMirroredDoneRow } from './activity-terminal-presence-inputs'
+import { isSettledAgentRow } from './activity-terminal-presence-inputs'
 
 /** Presence contributes an Idle snapshot only; it never creates a turn or an unread completion. */
 export function appendActivityAgentPresence(context: {
@@ -26,13 +26,13 @@ export function appendActivityAgentPresence(context: {
   const structuredTabs = args.structuredTabs
     ? structuredTabsByPaneKey(args.structuredTabs)
     : getStructuredAgentSessionTabsByPaneKey(args.unifiedTabsByWorktree)
-  // A terminal agent needs process or host evidence and a chat needs a tab; only a host's settled rows are read from the status map.
+  // A terminal agent needs process or remote-runtime evidence and a chat needs a tab; settled rows are read from the status map whoever wrote them.
   const paneKeys = new Set([
     ...Object.keys(args.paneForegroundAgentByPaneKey ?? {}),
     ...structuredTabs.keys()
   ])
   for (const [paneKey, row] of statuses) {
-    if (isHostMirroredDoneRow(row)) {
+    if (isSettledAgentRow(row)) {
       paneKeys.add(paneKey)
     }
   }
@@ -62,8 +62,7 @@ export function appendActivityAgentPresence(context: {
           foreground,
           layout: args.terminalLayoutsByTabId?.[tabEntry.tab.id],
           titles: args.runtimePaneTitlesByTabId?.[tabEntry.tab.id],
-          livePtyIds: args.ptyIdsByTabId?.[tabEntry.tab.id] ?? [],
-          now: args.now
+          livePtyIds: args.ptyIdsByTabId?.[tabEntry.tab.id] ?? []
         })
     if (!agentType) {
       continue
