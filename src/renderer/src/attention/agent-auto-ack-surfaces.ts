@@ -39,7 +39,7 @@ export function readAgentAttentionTurnRecords(state: StoreSnapshot): AgentAttent
 export function acknowledgeViewedAutoAckTarget(
   state: StoreSnapshot,
   target: AutoAckTabTarget,
-  options?: { reads?: readonly AgentSubjectRead[]; readViewed?: boolean }
+  options?: { reads?: readonly AgentSubjectRead[]; readViewed?: boolean; ackTurns?: boolean }
 ): void {
   const records = readAgentAttentionTurnRecords(state)
   const groupId = target.tabId
@@ -50,7 +50,10 @@ export function acknowledgeViewedAutoAckTarget(
     (turn !== null || subjectKey.startsWith(CHAT_PANE_ADDRESS_PREFIX)) &&
     readWebChatMark(state, 'manuallyUnreadTurnsByPaneKey', subjectKey, turn ?? undefined) !==
       undefined
-  const toAck = protectedTurn ? [] : computeAgentAcknowledgementTargets(records, subjectKey)
+  const toAck =
+    protectedTurn || options?.ackTurns === false
+      ? []
+      : computeAgentAcknowledgementTargets(records, subjectKey)
   const viewedUnreadSubjectKey = resolveViewedUnreadSubjectKey(
     state.unreadAgentCompletionPanes,
     subjectKey
