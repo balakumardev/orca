@@ -128,7 +128,8 @@ export async function activateAiVaultStructuredSession(
     if (result.kind === 'superseded') {
       onSuperseded?.()
     }
-    return result.kind !== 'superseded'
+    // A failed or superseded open placed nothing, so its chat is not opened.
+    return result.kind === 'opened'
   } finally {
     intent.stop()
   }

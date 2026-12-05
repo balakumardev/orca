@@ -6,6 +6,7 @@ export const SOURCE_UPDATE_HANDOFF_METHODS = [
   defineMethod({
     name: 'updater.quitForSourceUpdate',
     permission: 'host-admin',
+    share: 'not-shared',
     params: null,
     handler: (_params, { caller, plugin }) => requestSourceUpdateQuit(plugin ? undefined : caller)
   })

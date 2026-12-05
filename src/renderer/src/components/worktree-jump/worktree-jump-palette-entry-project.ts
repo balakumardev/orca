@@ -10,16 +10,24 @@ import type { Repo } from '../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { PaletteListEntry } from './worktree-jump-palette-model'
 
-/** The exact git checkout a palette row belongs to; host mismatches never use a sole local copy. */
+/** The exact git checkout a palette row belongs to; a host mismatch only falls back to the id's sole row. */
 export function getPaletteEntryProjectRepo(
   entry: PaletteListEntry | undefined,
   { workspaces, repos }: { workspaces: readonly Worktree[]; repos: readonly Repo[] }
 ): Repo | null {
   if (entry?.type === 'worktree') {
-    return getUsableGitProjectRepo(
+    const scoped = getUsableGitProjectRepo(
       entry.worktree.repoId,
       repos,
       getPaletteWorktreeExecutionHostId(entry.worktree) ?? LOCAL_EXECUTION_HOST_ID
+    )
+    // A project whose connection moved leaves its worktrees stamped on the old host; one row for that
+    // id is still the same project (a host collision is never resolved this way).
+    return (
+      scoped ??
+      (repos.filter((repo) => repo.id === entry.worktree.repoId).length === 1
+        ? getUsableGitProjectRepo(entry.worktree.repoId, repos)
+        : null)
     )
   }
   if (entry?.type === 'project-target') {
