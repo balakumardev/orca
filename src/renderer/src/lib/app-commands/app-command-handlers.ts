@@ -18,12 +18,14 @@ import {
 import { requestTerminalTabRename } from '../../components/tab-bar/terminal-tabs/terminal-tab-rename-request'
 import { useAppStore } from '../../store/index'
 import { showWorkspaceListThen } from '../../components/app-rail/app-rail-navigation'
+import { isWorkspaceBoardAvailable } from '../../../../shared/settings/workspace-board-availability'
 import { readRuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
 import type { usePluginCommands } from '@/store/plugins/catalog/plugin-contribution-catalog'
 import { isGitRepoKind } from '../../../../shared/repository/repo-kind'
 import { openPluginsFromShortcut } from '@/components/app-rail/open-plugins-shortcut'
 import { resolveActiveTabRenameTarget } from './active-tab-rename-target'
 import { createPluginsSettingsShortcutHandler } from './plugin-settings-shortcut-handler'
+import { createSidebarActivityCommandEntries } from './sidebar-activity-command-entries'
 import type {
   KeybindingActionId,
   KeybindingContext,
@@ -130,6 +132,7 @@ export function createAppCommandHandlers(
       : false
 
   return new Map<KeybindingActionId, () => boolean>([
+    ...createSidebarActivityCommandEntries({ claim, revealRightSidebarTab }),
     [
       'worktree.history.back',
       () => {
@@ -158,10 +161,6 @@ export function createAppCommandHandlers(
             actions.toggleSidebar()
           }
         })
-    ],
-    [
-      'sidebar.activity.toggle',
-      () => claim('sidebar.activity.toggle', () => useAppStore.getState().toggleActivityPane())
     ],
     [
       'sidebar.sleepingWorkspaces.toggle',
@@ -250,7 +249,11 @@ export function createAppCommandHandlers(
     [
       'workspace.openBoard',
       () => {
-        if (activeView === 'settings') {
+        // A new profile has no board, so its (user-bound) chord falls through like any unbound key.
+        if (
+          activeView === 'settings' ||
+          !isWorkspaceBoardAvailable(useAppStore.getState().settings)
+        ) {
           return false
         }
         return claim('workspace.openBoard', () => {
@@ -310,7 +313,6 @@ export function createAppCommandHandlers(
           ? false
           : revealRightSidebarTab('sidebar.sourceControl.toggle', 'source-control')
     ],
-    ['sidebar.checks.toggle', () => revealRightSidebarTab('sidebar.checks.toggle', 'checks')],
     ['sidebar.ports.toggle', () => revealRightSidebarTab('sidebar.ports.toggle', 'ports')]
   ])
 }

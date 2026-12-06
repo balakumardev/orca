@@ -38,6 +38,12 @@ import {
 } from '../../parsing/session-scanner-text-normalization'
 import { extractString } from '../../../../shared/text/trimmed-string'
 import { readJsonObjectMembers } from '../../parsing/session-json-object'
+import {
+  CLAUDE_SYNTHETIC_METADATA_FIELDS,
+  CLAUDE_SYNTHETIC_MODEL,
+  CLAUDE_SYNTHETIC_PRESENCE_FIELDS,
+  claudeMessageWithoutSyntheticText
+} from '../../../../shared/agent-hook-listener/providers/claude/transcripts/claude-synthetic-message'
 
 type ParserSessionOptions = {
   signal?: AbortSignal
@@ -77,14 +83,11 @@ export function cloneClaudeSessionParseState(
   state: ClaudeSessionParseState
 ): ClaudeSessionParseState {
   return {
+    ...state,
     accumulator: {
       ...state.accumulator,
       previewMessages: [...state.accumulator.previewMessages]
     },
-    metaTitle: state.metaTitle,
-    generatedTitle: state.generatedTitle,
-    firstUserTitle: state.firstUserTitle,
-    afterLocalCommandCaveat: state.afterLocalCommandCaveat,
     forkAncestorIds: [...state.forkAncestorIds]
   }
 }
@@ -104,7 +107,8 @@ const CLAUDE_RECORD_FIELDS: ReadonlySet<string> = new Set([
   'lastPrompt',
   'isMeta',
   'message',
-  'sessions'
+  'sessions',
+  ...CLAUDE_SYNTHETIC_METADATA_FIELDS
 ])
 
 // Tool results and attachments can parse to ~20x their size; listing never reads them (#42921).
@@ -116,7 +120,7 @@ export function consumeClaudeSessionLine(state: ClaudeSessionParseState, line: s
   const record: Record<string, unknown> = {}
   try {
     for (const [key, raw] of members) {
-      if (key !== 'message' && key !== 'sessions') {
+      if (key !== 'message' && key !== 'sessions' && !CLAUDE_SYNTHETIC_METADATA_FIELDS.has(key)) {
         record[key] = JSON.parse(raw)
       }
     }
@@ -129,6 +133,19 @@ export function consumeClaudeSessionLine(state: ClaudeSessionParseState, line: s
     const sessions = members.get('sessions')
     if (sessions !== undefined && record.type === 'derived-from') {
       record.sessions = JSON.parse(sessions)
+    }
+    // Only `<synthetic>` assistant rows need error/command flags; avoid parsing large payloads on ordinary rows.
+    if (record.type === 'assistant' && asRecord(record.message)?.model === CLAUDE_SYNTHETIC_MODEL) {
+      for (const key of CLAUDE_SYNTHETIC_METADATA_FIELDS) {
+        const raw = members.get(key)
+        if (raw !== undefined) {
+          record[key] = CLAUDE_SYNTHETIC_PRESENCE_FIELDS.has(key)
+            ? raw !== 'null' || null
+            : raw.length > 256
+              ? true
+              : JSON.parse(raw)
+        }
+      }
     }
   } catch {
     return
@@ -159,10 +176,8 @@ export function consumeClaudeSessionRecord(
   }
 
   if (record.type === 'ai-title') {
-    const title = normalizeTitleText(extractString(record.aiTitle) ?? '')
-    if (title) {
-      state.generatedTitle = title
-    }
+    state.generatedTitle =
+      normalizeTitleText(extractString(record.aiTitle) ?? '') || state.generatedTitle
     return
   }
 
@@ -182,10 +197,8 @@ export function consumeClaudeSessionRecord(
   }
 
   if (record.type === 'last-prompt') {
-    const prompt = normalizePromptField(record.lastPrompt)
-    if (prompt) {
-      accumulator.lastUserPrompt = prompt
-    }
+    accumulator.lastUserPrompt =
+      normalizePromptField(record.lastPrompt) || accumulator.lastUserPrompt
     return
   }
 
@@ -217,11 +230,15 @@ export function consumeClaudeSessionRecord(
   }
 
   if (record.type === 'assistant') {
+    const stripped = claudeMessageWithoutSyntheticText(record)
+    if (!stripped) {
+      return
+    }
     accumulator.messageCount++
-    const message = asRecord(record.message)
+    const message = asRecord(stripped.message)
     addSessionContent(accumulator, 'assistant', message?.content, record.timestamp)
     const model = extractString(message?.model)
-    if (model) {
+    if (model && model !== CLAUDE_SYNTHETIC_MODEL) {
       accumulator.model = model
     }
     accumulator.totalTokens += claudeUsageTotal(message?.usage)
@@ -248,10 +265,9 @@ export async function finalizeClaudeSessionParseState(
     )
   }
   // A rename (custom-title) or Claude's generated name is the session's own; prompts and metadata are stand-ins.
-  const titleKind = snapshot.accumulator.title || snapshot.generatedTitle ? 'named' : 'fallback'
   return finalizeSession(snapshot.accumulator, platform, {
     ...options,
-    titleKind,
+    titleKind: snapshot.accumulator.title || snapshot.generatedTitle ? 'named' : 'fallback',
     forkAncestorIds: snapshot.forkAncestorIds
   })
 }

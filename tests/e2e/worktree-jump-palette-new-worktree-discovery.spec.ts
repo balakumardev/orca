@@ -165,6 +165,9 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     await input.fill('acme-web')
     await expect(worktreeRows(palette)).toHaveCount(3)
     const rows = worktreeRows(palette)
+    // Open tabs can carry the project's default title and match the query too; when they lead, step down to
+    // the worktree section so the measurement starts on its first row.
+    await arrowToRow(input, rows.nth(0))
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await expect(chips(palette)).toHaveCount(1)
     await expect(rows.nth(0).locator('[data-slot="palette-new-worktree-chip"]')).toContainText(
@@ -172,7 +175,9 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     )
     const first = await rowGeometry(palette)
 
-    await input.press('ArrowDown')
+    // Open tabs can carry the project's default title and match the query too, so they may sit between the
+    // worktree rows: move the highlight until it reaches the next worktree row.
+    await arrowToRow(input, rows.nth(1))
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
     await expect(chips(palette)).toHaveCount(1)
     await expect(rows.nth(1).locator('[data-slot="palette-new-worktree-chip"]')).toBeVisible()

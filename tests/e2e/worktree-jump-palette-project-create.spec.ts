@@ -456,6 +456,9 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
   await test.step('a Backspace held through the exit from the name step leaves the search text whole', async () => {
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('acme-web')
+    // Open tabs now carry the project's default title and can match the query too, so the search may arm a
+    // tab: move the highlight to the acme-web worktree row, which is what the chord must read here.
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'acme-web')
