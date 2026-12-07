@@ -17,7 +17,6 @@ const FORK_SETTINGS_OVERRIDES = {
   agentSkillSharingEnabled: true,
   appIcon: 'watercolor',
   defaultTuiAgent: 'claude',
-  experimentalTerminalAttention: true,
   keepComputerAwakeWhileAgentsRun: true,
   mobileAutoRestoreFitMs: 60_000,
   refreshLocalBaseRefOnWorktreeCreate: true,

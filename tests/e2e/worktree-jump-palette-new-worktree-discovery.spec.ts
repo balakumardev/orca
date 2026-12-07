@@ -165,6 +165,9 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     await input.fill('acme-web')
     await expect(worktreeRows(palette)).toHaveCount(3)
     const rows = worktreeRows(palette)
+    // An open tab whose visible title is "acme-web" can lead the worktrees that match by project name,
+    // so move the highlight to the first worktree before checking the hint on it.
+    await arrowToRow(input, rows.nth(0))
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await expect(chips(palette)).toHaveCount(1)
     await expect(rows.nth(0).locator('[data-slot="palette-new-worktree-chip"]')).toContainText(

@@ -456,6 +456,10 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
   await test.step('a Backspace held through the exit from the name step leaves the search text whole', async () => {
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('acme-web')
+    // The acme-web workspace opened earlier has an open tab titled "acme-web", which can lead the
+    // worktrees that match by project name; arm one of those worktrees before testing the chord.
+    await expect(worktreeRows(palette)).toHaveCount(3)
+    await arrowToRow(input, worktreeRows(palette).nth(0))
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'acme-web')
