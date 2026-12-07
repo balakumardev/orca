@@ -18,6 +18,8 @@ import {
 import { requestTerminalTabRename } from '../../components/tab-bar/terminal-tabs/terminal-tab-rename-request'
 import { useAppStore } from '../../store/index'
 import { showWorkspaceListThen } from '../../components/app-rail/app-rail-navigation'
+import { isWorkspaceBoardShortcutActive } from './workspace-board-shortcut-availability'
+import { createSidebarActivityToggleHandler } from './sidebar-activity-toggle-handler'
 import { readRuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
 import type { usePluginCommands } from '@/store/plugins/catalog/plugin-contribution-catalog'
 import { isGitRepoKind } from '../../../../shared/repository/repo-kind'
@@ -159,10 +161,7 @@ export function createAppCommandHandlers(
           }
         })
     ],
-    [
-      'sidebar.activity.toggle',
-      () => claim('sidebar.activity.toggle', () => useAppStore.getState().toggleActivityPane())
-    ],
+    ['sidebar.activity.toggle', createSidebarActivityToggleHandler(claim)],
     [
       'sidebar.sleepingWorkspaces.toggle',
       () =>
@@ -250,7 +249,8 @@ export function createAppCommandHandlers(
     [
       'workspace.openBoard',
       () => {
-        if (activeView === 'settings') {
+        // A new profile has no board, so its (user-bound) chord falls through like any unbound key.
+        if (!isWorkspaceBoardShortcutActive(activeView)) {
           return false
         }
         return claim('workspace.openBoard', () => {

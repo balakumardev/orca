@@ -4,7 +4,8 @@ const mocks = vi.hoisted(() => ({
   state: {
     activeWorktreeId: 'workspace-1',
     activeView: 'terminal',
-    activeWorkspaceExecutionHostId: 'local'
+    activeWorkspaceExecutionHostId: 'local',
+    unifiedTabsByWorktree: {} as Record<string, { contentType: string; entityId?: string }[]>
   },
   activateAndRevealWorkspace: vi.fn(),
   activateAndRevealWorktree: vi.fn()
