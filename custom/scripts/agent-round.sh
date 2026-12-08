@@ -91,6 +91,17 @@ red_e2e_specs() {
     done | sed -n '1,8p'
 }
 
+# e2e_gate_failed: succeeds when the previous e2e gate failed, whatever the reason. With an empty red_e2e_specs it means the failure was masked
+# (the build or the setup broke before any spec ran), so no spec is known to be red or green yet.
+e2e_gate_failed() {
+  [ -n "${PREV_GATES:-}" ] || return 1
+  local f
+  while IFS= read -r f; do
+    if jq -e '[.gates[]? | select(.id == "e2e" and .status == "fail")] | length > 0' "$f" >/dev/null 2>&1; then return 0; fi
+  done < <(find "$PREV_GATES" -name gates.json 2>/dev/null | sort)
+  return 1
+}
+
 cmd_prepare() {
   local p prev_facts="${PREV_DIR:+$PREV_DIR/sync-facts.json}"
   if [ "$MODE" = repair ]; then
@@ -205,6 +216,12 @@ Playwright spec files that failed in the previous e2e check (it runs on macOS):
 $(printf '%s\n' "$e2e_specs" | sed 's/^/- /')"
     if [ "${AGENT_SANDBOX:-0}" = 1 ]; then check="$check
 Run them with agent-e2e (see the tools section) once your edits are in, and make the fix cover every step of the spec, not only the first red one."; fi
+  elif [ "$MODE" != first ] && e2e_gate_failed; then
+    check="$check
+
+The previous Playwright check failed before any spec ran (its build or setup broke), so no spec is known to be red or green yet: the failure above only unmasks the NEXT one."
+    if [ "${AGENT_SANDBOX:-0}" = 1 ]; then check="$check
+Once the build error is fixed, run agent-e2e (see the tools section) on the specs of ours (the files under tests/e2e that the list of files you may edit marks as owned by a customization), at most 6 per call, and fix what is red before you finish."; fi
   fi
 
   local customizations

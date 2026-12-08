@@ -351,6 +351,24 @@ if [ -s "$tmp/r1b.out/merge.bundle" ]; then
   if round r1c first resolve 1 flash "" ""; then
     check "a first round has no list of red specs" test ! -s "$tmp/r1c.out/stop-check-e2e-specs.txt"
   fi
+  # An e2e gate that failed in its build never ran a spec: no failure header exists, so the list of red specs is empty, and a round that fixes the
+  # build error used to finish without ever running a spec (v1.4.298 rehearsal, round 2). It is told the failure was masked, and to run agent-e2e itself.
+  mkdir -p "$tmp/gates-masked/gates-1-e2e/logs" "$tmp/gates-masked/gates-1-static"
+  printf 'Error: Command failed: pnpm run build:cli\nerror TS2353\n' > "$tmp/gates-masked/gates-1-e2e/logs/e2e.log"
+  jq -n '{schema: 1, mode: "sync", gates: [{id: "e2e", name: "e2e", status: "fail", exit_code: 1, seconds: 1, note: "", warnings: [], output_tail: "build:cli failed", details: ""}]}' > "$tmp/gates-masked/gates-1-e2e/gates.json"
+  if PREPARE_SANDBOX=1 round r2m repair noop 2 flash r1b "$tmp/gates-masked"; then
+    pm="$tmp/r2m.out/agent-prompt.txt"
+    check "a masked e2e failure: no red spec is named" test ! -s "$tmp/r2m.out/stop-check-e2e-specs.txt"
+    check "a sandboxed repair round is told no spec ran and to run agent-e2e on the specs of ours" bash -c "grep -q -F 'failed before any spec ran' '$pm' && grep -q -F 'run agent-e2e' '$pm'"
+  fi
+  if round r2n repair noop 2 flash r1b "$tmp/gates-masked"; then
+    check "without the sandbox the masked failure is stated but agent-e2e is not mentioned" bash -c "grep -q -F 'failed before any spec ran' '$tmp/r2n.out/agent-prompt.txt' && ! grep -q -F 'agent-e2e' '$tmp/r2n.out/agent-prompt.txt'"
+  fi
+  mkdir -p "$tmp/gates-greene/gates-1-e2e/logs"
+  jq -n '{schema: 1, mode: "sync", gates: [{id: "e2e", name: "e2e", status: "pass", exit_code: 0, seconds: 1, note: "", warnings: [], output_tail: "31 passed", details: ""}]}' > "$tmp/gates-greene/gates-1-e2e/gates.json"
+  if PREPARE_SANDBOX=1 round r2g repair noop 2 flash r1b "$tmp/gates-greene"; then
+    check "a green e2e gate adds no masked-failure text" bash -c "! grep -q -F 'failed before any spec ran' '$tmp/r2g.out/agent-prompt.txt'"
+  fi
 fi
 
 exit "$([ "$fails" -eq 0 ] && echo 0 || echo 1)"
