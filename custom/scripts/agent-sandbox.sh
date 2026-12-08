@@ -120,7 +120,7 @@ install_e2e_core() { # prints the e2e object, or the reason on a failure
   if [ "${AGENT_SANDBOX_WARM_E2E:-1}" = 1 ]; then
     if as_agent bash -c 'cd "$1" && timeout 600 pnpm run ensure:electron-runtime' _ "$sb" >&2; then warm=ok; else warm=failed; log "the Electron runtime did not warm up in the sandbox; the first agent-e2e run does it"; fi
   fi
-  jq -n -c --arg wrapper "$bin_dir/agent-e2e" --arg warm "$warm" '{installed: true, wrapper: $wrapper, warm: $warm}'
+  jq -n -c --arg wrapper "$bin_dir/agent-e2e" --arg warm "$warm" --arg state "$state_dir" '{installed: true, wrapper: $wrapper, warm: $warm, state_dir: $state}'
 }
 install_e2e() { # the e2e object of sandbox.json, always
   local out

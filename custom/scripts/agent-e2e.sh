@@ -93,18 +93,6 @@ for old in "$E2E_DIR"/run-*; do
 done
 
 # ---- the process tree: a stop (the Bash tool's timeout, our own) must not leave Electron or Xvfb running --------------------------------------------
-descendants() { # PID: every descendant, deepest first
-  local c
-  command -v pgrep >/dev/null 2>&1 || return 0
-  for c in $(pgrep -P "$1" 2>/dev/null || true); do descendants "$c"; printf '%s\n' "$c"; done
-}
-kill_tree() { # PID: TERM the whole tree, then KILL what is left of it
-  local pids p
-  pids="$(descendants "$1") $1"
-  for p in $pids; do kill -TERM "$p" 2>/dev/null || true; done
-  sleep 1
-  for p in $pids; do kill -KILL "$p" 2>/dev/null || true; done
-}
 HB_PID="" STAGE_PID=""
 cleanup() {
   trap - EXIT TERM INT HUP

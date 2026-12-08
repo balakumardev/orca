@@ -265,4 +265,42 @@ jq '[.[] | .stop_hook = {installed: true, blocks: 1, calls: 2, spent_s: 3, outco
 FACTS_FILE="$tmp/facts-repaired.json" ROUNDS_FILE="$tmp/rounds-stop-hostile.json" render stophostile "$tmp/dispatch-only.yml"
 has "$body" 'ended for a reason this report does not know' && ! has "$body" '::error::x' && ! has "$body" 'set-output' && ok "an unknown outcome and a malformed group name are not echoed into the PR body" || bad "hostile record: $(grep -F 'Stop check' "$body")"
 
+# ---- a round the clock cut off, one the watchdog stopped, one it restarted; the Playwright wrapper line ---------------------------------------
+# A round cut off before the CLI printed its final record has a partial record rebuilt from the transcript: the table marks the figures as a lower
+# bound and says where the output stopped, instead of "0 turns $0.000".
+jq '[.[0], (.[1] | .stop = "subtype-partial" | .exit_code = 124 | .partial = true | .turns = 2 | .quiet_s = 3500 | .last_event_s = 40 | .estimated_cost_usd = 0.012 | .input_tokens = 2200 | .output_tokens = 80)]' "$tmp/rounds.json" > "$tmp/rounds-cut.json"
+ROUNDS_FILE="$tmp/rounds-cut.json" render cut "$tmp/dispatch-only.yml"
+has "$body" '124: hit the wall-clock limit after the last output at 40s of the run, silent for the final 3500s; edits kept; gates decide' \
+  && ok "a cut-off round says when its output stopped and for how long it was silent" || bad "cut-off wording: $(grep -F 'wall-clock' "$body" | cut -c1-300)"
+has "$body" '| ≥2/60 | ≥2200 / ≥80 | ≥$0.012 |' && has "$body" 'A figure marked ≥ is a lower bound' && ok "...its figures are marked as a lower bound, with a footnote" || bad "lower bound marks: $(grep -F '| 2 |' "$body" | cut -c1-300)"
+jq '[.[0], (.[1] | .stop = "" | .exit_code = 124)]' "$tmp/rounds.json" > "$tmp/rounds-cut2.json"
+ROUNDS_FILE="$tmp/rounds-cut2.json" render cut2 "$tmp/dispatch-only.yml"
+has "$body" '124: hit the wall-clock limit; edits kept; gates decide' && ! has "$body" 'is a lower bound' && ok "a clock exit with no transcript keeps the old wording and no footnote" || bad "plain clock exit"
+jq '[.[0], (.[1] | .stop = "" | .exit_code = 125 | .stalled = true | .restarted = false | .quiet_s = 905 | .stall_quiet_s = 905 | .partial = true | .turns = 3)]' "$tmp/rounds.json" > "$tmp/rounds-stall.json"
+ROUNDS_FILE="$tmp/rounds-stall.json" render stall "$tmp/dispatch-only.yml"
+has "$body" '125: stalled: no output for 905s, stopped by the watchdog (too little wall clock was left to restart); edits kept; gates decide' && has "$body" 'Agent round 2 stalled: no output for 905s' \
+  && ok "a round the watchdog stopped is worded as a stall, in the table and the caveats" || bad "stall wording: $(grep -F 'stalled' "$body" | cut -c1-300)"
+jq '[.[0], (.[1] | .stop = "" | .exit_code = 125 | .stalled = true | .restarted = true | .quiet_s = 910 | .stall_quiet_s = 905)]' "$tmp/rounds.json" > "$tmp/rounds-stall2.json"
+ROUNDS_FILE="$tmp/rounds-stall2.json" render stall2 "$tmp/dispatch-only.yml"
+has "$body" 'stopped by the watchdog (a restarted attempt stalled again)' && ok "a stall after a restart says so" || bad "second stall wording"
+jq '[.[0], (.[1] | .stop = "success" | .exit_code = 0 | .is_error = false | .stalled = true | .restarted = true | .stall_quiet_s = 901)]' "$tmp/rounds.json" > "$tmp/rounds-restart.json"
+ROUNDS_FILE="$tmp/rounds-restart.json" render restart "$tmp/dispatch-only.yml"
+has "$body" 'Agent round 2 went silent for 901s once; the watchdog stopped it and a fresh attempt carried on from its edits in the same round.' && has "$body" '| 0 |' \
+  && ok "a round that stalled once and finished after a restart is a normal exit with a caveat" || bad "restart caveat: $(grep -F 'went silent' "$body" | cut -c1-300)"
+jq '[.[0], (.[1] | .stop = "" | .exit_code = 125 | .quiet_s = "<b>x</b>" | .stall_quiet_s = "::error::y" | .restarted = "yes")]' "$tmp/rounds.json" > "$tmp/rounds-hostile-stall.json"
+ROUNDS_FILE="$tmp/rounds-hostile-stall.json" render hstall "$tmp/dispatch-only.yml"
+has "$body" '125: stalled: no output for 0s, stopped by the watchdog (too little wall clock was left to restart)' && ! has "$body" '<b>' && ! has "$body" '::error::y' && ok "a hostile stall record is reduced to numbers" || bad "hostile stall: $(grep -F 'stalled' "$body" | cut -c1-300)"
+jq '[.[] | .e2e = {installed: true, warm: "ok", runs: 3, last: "RED"}]' "$tmp/rounds-repaired.json" > "$tmp/rounds-e2e.json"
+FACTS_FILE="$tmp/facts-repaired.json" ROUNDS_FILE="$tmp/rounds-e2e.json" render e2e "$tmp/dispatch-only.yml"
+has "$body" 'Playwright runs by the model (`agent-e2e`: Linux under Xvfb, a proxy for the macOS check that decides): round 2: 3 run(s), last RED.' && ok "the model's Playwright runs are one honest line" || bad "e2e line: $(grep -F 'Playwright runs' "$body" | cut -c1-300)"
+jq '[.[] | .e2e = {installed: true, warm: "ok", runs: "<i>", last: "::error::z"}]' "$tmp/rounds-repaired.json" > "$tmp/rounds-e2e-hostile.json"
+FACTS_FILE="$tmp/facts-repaired.json" ROUNDS_FILE="$tmp/rounds-e2e-hostile.json" render e2eh "$tmp/dispatch-only.yml"
+has "$body" 'round 2: 0 run(s).' && ! has "$body" '<i>' && ! has "$body" '::error::z' && ok "a hostile wrapper record is not echoed" || bad "hostile e2e: $(grep -F 'Playwright runs' "$body" | cut -c1-300)"
+jq '[.[] | .e2e = {installed: false, why: "xvfb-run is not installed"}]' "$tmp/rounds-repaired.json" > "$tmp/rounds-e2e-off.json"
+FACTS_FILE="$tmp/facts-repaired.json" ROUNDS_FILE="$tmp/rounds-e2e-off.json" render e2eoff "$tmp/dispatch-only.yml"
+! has "$body" 'Playwright runs by the model' && ok "no wrapper in the sandbox: no line" || bad "e2e line without wrapper"
+jq '[.[] | .stop_hook = {installed: true, blocks: 2, calls: 3, spent_s: 40, outcome: "green", groups: ["typecheck", "e2e"]}]' "$tmp/rounds-repaired.json" > "$tmp/rounds-stop-e2e.json"
+FACTS_FILE="$tmp/facts-repaired.json" ROUNDS_FILE="$tmp/rounds-stop-e2e.json" render stope2e "$tmp/dispatch-only.yml"
+has "$body" 'round 2: 2 block(s) (typecheck, e2e)' && ok "the stop check's Playwright group is named" || bad "e2e group: $(grep -F 'Stop check' "$body" | cut -c1-300)"
+
 exit "$([ "$fails" -eq 0 ] && echo 0 || echo 1)"

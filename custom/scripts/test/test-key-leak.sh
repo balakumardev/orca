@@ -166,7 +166,8 @@ for f in src/alpha.ts src/beta.ts src/gamma.ts src/new-leak.txt notes/deep/hex-a
   # shellcheck disable=SC2016 # $f is a jq variable
   check "leaked file named: $f" jq -e --arg f "$f" '.key_leak_files | index($f) != null' "$run_json"
 done
-check "the leaked stdout and stderr of the CLI are named too" jq -e '[.key_leak_files[] | select(startswith("CLI output: "))] | length == 2' "$run_json"
+# The CLI's stdout is the stream-json transcript of the attempt (agent-out.stream.1.jsonl); agent-out.json, made from it, and stderr are scanned too.
+check "the leaked stdout, transcript and stderr of the CLI are named too" jq -e '[.key_leak_files[] | select(startswith("CLI output: "))] | sort == ["CLI output: agent-out.err", "CLI output: agent-out.json", "CLI output: agent-out.stream.1.jsonl"]' "$run_json"
 check "the model never saw the runner's environment" test -z "$(grep -E '^(PROBE_SECRET|RUNNER_TEMP|GITHUB_)' "$tmp/leak.runner/claude-config-round-1/env-names.txt" || true)"
 check "the model got the key through ANTHROPIC_AUTH_TOKEN only" grep -qx ANTHROPIC_AUTH_TOKEN "$tmp/leak.runner/claude-config-round-1/env-names.txt"
 check "without a sandbox the CLI talks to the OCGO API (no path: the CLI adds /v1/messages)" grep -qx 'ANTHROPIC_BASE_URL=https://ocgo.coolsolve.com' "$tmp/leak.runner/claude-config-round-1/model-env.txt"
@@ -365,7 +366,8 @@ kill -9 "$(cat "$tmp/cancel.stub.pid")" 2>/dev/null || true
 sleep 0.3
 check "uploaded directory holds no form of the key" test -z "$(files_with_needle "$f.out")"
 check "uploaded directory holds no CLI output" test ! -e "$f.out/agent-out.json" -a ! -e "$f.out/agent-out.json.err"
-check "the unscanned output is only in the config directory (not uploaded)" test -s "$f.runner/claude-config-round-1/agent-out.json"
+check "the unscanned output (the transcript) is only in the config directory (not uploaded)" test -s "$f.runner/claude-config-round-1/agent-out.stream.1.jsonl"
+check "no transcript in the uploaded directory either" test ! -e "$f.out/agent-transcript.jsonl"
 
 # ======================================================== G. the PR warns even when the agent job left no round record
 echo "G. no round record at all: the job outputs alone must raise the warning"
