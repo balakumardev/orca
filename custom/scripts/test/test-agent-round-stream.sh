@@ -170,10 +170,11 @@ echo "the previous round's full output, as staged by the sandbox, is in the prom
 EVIDENCE_JSON="$(jq -n -c --arg dir "$ev_dir" '{staged: true, dir: $dir, files: 1, bytes: 4, cut: false}')" scenario evid ok
 check "the CLI's prompt is the prompt plus a block naming the directory" bash -c "head -n 1 '$bin/seen.prompt.1' | grep -qx 'the prompt' && grep -q 'FULL OUTPUT OF THE PREVIOUS CHECKS' '$bin/seen.prompt.1' && grep -q -F '$ev_dir' '$bin/seen.prompt.1' && grep -q 'INDEX.txt' '$bin/seen.prompt.1'"
 check "the round's prompt file is the original one" test "$(cat "$tmp/evid.out/agent-prompt.txt")" = "the prompt"
+check "the evidence directory is a working directory of the CLI (--restricted confines the file tools to those), once" bash -c "test \"\$(grep -o -F -e '--add-dir $ev_dir' '$bin/seen.args' | wc -l | tr -d ' ')\" = 1"
 EVIDENCE_JSON="$(jq -n -c --arg dir "$tmp/no-such-dir" '{staged: true, dir: $dir, files: 1, bytes: 4, cut: false}')" scenario evid2 ok
-check "staged evidence that is not there: the prompt is untouched" bash -c "test \"\$(cat '$bin/seen.prompt.1')\" = 'the prompt'"
+check "staged evidence that is not there: the prompt is untouched and no directory is added" bash -c "test \"\$(cat '$bin/seen.prompt.1')\" = 'the prompt' && ! grep -q -- '--add-dir' '$bin/seen.args'"
 scenario evid3 ok
-check "no evidence in sandbox.json: the prompt is untouched" bash -c "test \"\$(cat '$bin/seen.prompt.1')\" = 'the prompt'"
+check "no evidence in sandbox.json: the prompt is untouched and no directory is added" bash -c "test \"\$(cat '$bin/seen.prompt.1')\" = 'the prompt' && ! grep -q -- '--add-dir' '$bin/seen.args'"
 EVIDENCE_JSON='{"staged":false,"why":"x"}' scenario evid4 ok
 check "evidence not staged: the prompt is untouched" bash -c "test \"\$(cat '$bin/seen.prompt.1')\" = 'the prompt'"
 

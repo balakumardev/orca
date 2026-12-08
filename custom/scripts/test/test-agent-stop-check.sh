@@ -53,7 +53,7 @@ esac
 S
 chmod +x "$stubs/pnpm"
 # The stub wrapper (stands for agent-e2e): its verdict comes from $E2E_DIR/mode, every call is recorded with the budget it was given.
-e2e="$tmp/e2e"; mkdir -p "$e2e"; export E2E_DIR="$e2e"
+e2e="$tmp/e2e"; mkdir -p "$e2e"; export E2E_DIR="$e2e" STUB_STATE="$tmp/sb/stop-hook-state"
 cat > "$tmp/e2e-stub.sh" <<'S'
 #!/usr/bin/env bash
 d="$E2E_DIR"
@@ -62,8 +62,14 @@ echo "AGENT_E2E_TIMEOUT=${AGENT_E2E_TIMEOUT:-} $*" >> "$d/calls"
 sleep "$(cat "$d/sleep" 2>/dev/null || echo 0)"
 case "$(cat "$d/mode")" in
   green) printf 'AGENT-E2E: GREEN. 2 passed: %s\n# elapsed 1s; full log: /x/run-%s/full.log\n' "$*" "$n" ;;
-  red) printf 'AGENT-E2E: RED. 1 failed, 1 passed: %s\n\n1) tests/e2e/a.spec.ts:10:5 sidebar title\n  Error: expected true, received false\n  > 12 | await expect(row).toHaveAttribute("aria-selected", "true")\n\n# elapsed %ss; full log: /x/run-%s/full.log\n' "$*" "$((n * 7))" "$n"; exit 1 ;;
-  red2) printf 'AGENT-E2E: RED. 1 failed, 1 passed: %s\n\n1) tests/e2e/a.spec.ts:30:5 another title\n  Error: a different failure\n\n# elapsed %ss; full log: /x/run-%s/full.log\n' "$*" "$((n * 7))" "$n"; exit 1 ;;
+  red) mkdir -p "$STUB_STATE/e2e"
+    printf 'tests/e2e/a.spec.ts:%s:5\tsidebar title\tError: expected true, received false\tawait expect(row).toHaveAttribute("aria-selected", "true")\n' "$((10 + n))" > "$STUB_STATE/e2e/last-failures.tsv"
+    printf 'AGENT-E2E: RED. 1 failed, 1 passed: %s\n\nplaywright: 1 failed, 1 passed (%s.3s)\n\n1) tests/e2e/a.spec.ts:%s:5 sidebar title\n  Error: expected true, received false\n  > 12 | await expect(row).toHaveAttribute("aria-selected", "true")\n  - %s x locator resolved\n\n# elapsed %ss; full log: /x/run-%s/full.log\n' "$*" "$((n * 7))" "$((10 + n))" "$((n * 3))" "$((n * 7))" "$n"; exit 1 ;;
+  red2) mkdir -p "$STUB_STATE/e2e"
+    printf 'tests/e2e/a.spec.ts:%s:5\tsidebar title\tError: expected true, received false\tawait expect(other).toHaveText("x")\n' "$((10 + n))" > "$STUB_STATE/e2e/last-failures.tsv"
+    printf 'AGENT-E2E: RED. 1 failed, 1 passed: %s\n\nplaywright: 1 failed, 1 passed (%s.1s)\n\n1) tests/e2e/a.spec.ts:%s:5 sidebar title\n  Error: expected true, received false\n  > 40 | await expect(other).toHaveText("x")\n\n# elapsed %ss; full log: /x/run-%s/full.log\n' "$*" "$((n * 7))" "$((10 + n))" "$((n * 7))" "$n"; exit 1 ;;
+  red-nofile) rm -f "$STUB_STATE/e2e/last-failures.tsv"
+    printf 'AGENT-E2E: RED. 1 failed, 1 passed: %s\n\nplaywright: 1 failed, 1 passed (%s.3s)\n\n1) tests/e2e/a.spec.ts:10:5 sidebar title\n  Error: expected true, received false\n\n# elapsed %ss; full log: /x/run-%s/full.log\n' "$*" "$((n * 7))" "$((n * 7))" "$n"; exit 1 ;;
   notrun) printf 'AGENT-E2E: NOT RUN. No spec ran: the build stage exited with code 1\n\nerror TS2322: Type x\n# elapsed 5s; full log: /x/run-%s/full.log\n' "$n"; exit 3 ;;
   timedout) printf 'AGENT-E2E: TIMED OUT. The time budget of 900s was used up in the playwright stage.\n# elapsed 900s\n'; exit 3 ;;
   refuse) echo "agent-e2e: refused" >&2; exit 2 ;;
@@ -359,7 +365,7 @@ check "state: one e2e run is recorded, with its time" test "$(st '[(.e2e_runs), 
 set_e2e red; set_tc green
 run_hook
 check "red specs block the stop with the digest and the guidance" blocked
-check "the reason names the group, the failing test, and tells the model to search the whole spec" reason_has "e2e is red" "AGENT-E2E: RED. 1 failed" "tests/e2e/a.spec.ts:10:5 sidebar title" "search the WHOLE spec file" "Linux layout"
+check "the reason names the group, the failing test, and tells the model to search the whole spec" reason_has "e2e is red" "AGENT-E2E: RED. 1 failed" "tests/e2e/a.spec.ts:11:5 sidebar title" "search the WHOLE spec file" "Linux layout"
 check "and is bounded" test "$(reason_bytes)" -lt 5200
 check "state: the group is recorded, one block" test "$(st '[.outcome, .blocks, (.groups | join(","))] | join(" ")')" = "block 1 e2e"
 run_hook
@@ -367,7 +373,13 @@ if silent && [ "$(st .outcome)" = no-progress ] && [ "$(e2e_calls)" = 2 ]; then 
 check "the waiver is recorded" test "$(st '.waived | join(",")')" = e2e
 E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red
 run_hook; set_e2e red2; run_hook
-check "a different red after a block is a new failure: it blocks again (block 2), it is not waived" bash -c "test \"\$(jq -r '.decision' '$tmp/h.out')\" = block && test \"\$(jq -r '.blocks' '$state/state.json')\" = 2"
+check "the same test failing at ANOTHER assertion (another source line, the same title and first error line) is progress, not a repeat: it blocks again (block 2), it is not waived" bash -c "test \"\$(jq -r '.decision' '$tmp/h.out')\" = block && test \"\$(jq -r '.blocks' '$state/state.json')\" = 2"
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red
+run_hook; run_hook
+check "the digest differs on every run (a total with its duration, a retry count, the line of the test) and the failure is still the same: waived from the failures list" test "$(st .outcome)" = no-progress
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red-nofile
+run_hook; run_hook
+check "without a failures list the digest is signed with its durations removed: the same failure is still waived" test "$(st .outcome)" = no-progress
 echo "  (the cheap checks come first, and the budgets are kept apart)"
 printf 'export const a = 1\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> t\n' > "$repo/src/a.ts"
 E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red

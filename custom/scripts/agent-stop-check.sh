@@ -231,7 +231,7 @@ $(printf '%s\n' "$missing" | sed 's/^/- /' | trunc_bytes 3000)"
 # list, no wrapper, no Xvfb, a refusal of the wrapper (exit 2), or any exit code it does not know.
 check_e2e() {
   local -a specs=()
-  local p remaining limit out="" rc=0 t0 spent first
+  local p remaining limit out="" rc=0 t0 spent first tsv
   CHECK=pass; FAIL_TEXT=""; FAIL_SIG=""
   [ -s "$E2E_SPECS_FILE" ] && [ -n "$E2E_WRAPPER" ] && [ -x "$E2E_WRAPPER" ] || { CHECK=skip; return 0; }
   command -v xvfb-run >/dev/null 2>&1 || { CHECK=skip; return 0; }
@@ -255,8 +255,18 @@ check_e2e() {
       case "$first" in *"TIMED OUT"*) CHECK=timeout; FAIL_TEXT="e2e"; return 0 ;; esac
       CHECK=fail
       FAIL_TEXT="$(printf '%s\n' "$out" | trunc_bytes 3800)"
-      # The same red specs again are the same failure, however long the run took: the timing line and the log path are not part of the signature.
-      FAIL_SIG="$(sig_of "$(printf '%s\n' "$out" | sed '/^# elapsed/d')")"
+      # The signature of the failure, for the no-progress waiver. The digest cannot be signed as it is: Playwright prints a duration on its totals
+      # (`2 failed, 29 passed (17.0m)`) and the call log counts retries, so it differs on every run of the same failure. The wrapper's failures.tsv
+      # lists each failed test as its spec, title, first error line and failing source line, and nothing that changes between two runs; the line and
+      # column of the test are left out, because an edit above it moves them. A test that gets past its first red assertion and fails at the next one
+      # has another source line: that is progress, not a repeat. Without that file (a build that failed: NOT RUN) the digest is signed with its
+      # timings removed.
+      tsv="$STATE_DIR/e2e/last-failures.tsv"
+      if [ -f "$tsv" ] && [ ! -L "$tsv" ] && [ -s "$tsv" ]; then
+        FAIL_SIG="$(trunc_bytes 65536 < "$tsv" | sed -E 's/^([^:[:space:]]+):[0-9]+:[0-9]+/\1/' | LC_ALL=C sort | cksum | tr -d ' ')"
+      else
+        FAIL_SIG="$(sig_of "$(printf '%s\n' "$out" | sed -E -e '/^# elapsed/d' -e 's/\([0-9.]+(ms|s|m|h)\)//g')")"
+      fi
       ;;
     *) CHECK=skip ;;
   esac

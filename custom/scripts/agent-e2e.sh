@@ -167,21 +167,25 @@ fi
 ELAPSED=$(( $(date +%s) - START ))
 
 # ---- the digest ----------------------------------------------------------------------------------------------------------------------------------
-# failures.tsv: one line per failed test, `spec:line:col<TAB>title<TAB>first error line`, with nothing that changes between two runs of the same
-# failure (no duration, no id): the stop check signs it to tell a repeated failure from progress.
+# failures.tsv: one line per failed test, `spec:line:col<TAB>title<TAB>first error line<TAB>the failing source line` (its text, without its number), with
+# nothing that changes between two runs of the same failure (no duration, no id): the stop check signs it, without the line and column of the test, to
+# tell a repeated failure from progress. The source line is what tells "the same assertion is still red" from "the test got past it and fails at the next
+# one": both have the same title and the same first error line.
 PW_CLEAN="$RUN_DIR/playwright.clean.log"
 gate_details_clean < "$RUN_DIR/playwright.log" > "$PW_CLEAN" 2>/dev/null || : > "$PW_CLEAN"
 perl -e '
-  my ($h, $e);
+  my ($h, $e, $c);
+  my $out = sub { print "$h\t$e\t$c\n" if defined $h };
   while (my $l = <STDIN>) {
     chomp $l;
     if ($l =~ /^\s{0,4}\d+\) \[[^\]]+\] \xe2\x80\xba (\S+?:\d+:\d+) \xe2\x80\xba (.*?)\s*$/) {
-      print "$h\t$e\n" if defined $h; ($h, $e) = ("$1\t$2", ""); next
+      $out->(); ($h, $e, $c) = ("$1\t$2", "", ""); next
     }
     if (defined $h && $e eq "" && $l =~ /^\s+((?:Error|TimeoutError|Test timeout|expect\().*)$/) { $e = substr($1, 0, 200); next }
-    if (defined $h && $l =~ /^\s{0,4}\d+ (?:failed|passed|flaky|skipped|did not run)\b/) { print "$h\t$e\n"; undef $h }
+    if (defined $h && $c eq "" && $l =~ /^\s+> \d+ \|\s?(.*)$/) { ($c = substr($1, 0, 200)) =~ s/^\s+|\s+$//g; next }
+    if (defined $h && $l =~ /^\s{0,4}\d+ (?:failed|passed|flaky|skipped|did not run)\b/) { $out->(); undef $h }
   }
-  print "$h\t$e\n" if defined $h;' < "$PW_CLEAN" > "$RUN_DIR/failures.tsv" 2>/dev/null || : > "$RUN_DIR/failures.tsv"
+  $out->();' < "$PW_CLEAN" > "$RUN_DIR/failures.tsv" 2>/dev/null || : > "$RUN_DIR/failures.tsv"
 count() { sed -n -E "s/^[[:space:]]{0,4}([0-9]+) $1([[:space:]]|\$).*/\1/p" "$PW_CLEAN" | tail -n 1; }
 FAILED_N="$(count failed)"; PASSED_N="$(count passed)"; FLAKY_N="$(count flaky)"; SKIPPED_N="$(count skipped)"; NORUN_N="$(count 'did not run')"
 RAN=0
