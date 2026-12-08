@@ -128,6 +128,16 @@ jobs:
           pattern: gates-${{ inputs.prev_gates_round }}-*
           path: ${{ runner.temp }}/prev
           merge-multiple: true
+      # The screenshots and page snapshots of the Playwright specs that failed in the previous round (custom-gates.yml uploads them only when a spec
+      # failed, so the artifact may not exist). The full gate logs are already in prev/, from the step above. Both are staged for the model, read-only,
+      # by the sandbox step below. Fail open: no artifact, no screenshots.
+      - name: Download the previous round's Playwright failure evidence
+        if: inputs.prev_gates_round != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-results-${{ inputs.prev_gates_round }}
+          path: ${{ runner.temp }}/prev-e2e-results
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: repo/package.json
@@ -184,6 +194,9 @@ jobs:
         env:
           SYNC_OUT: ${{ runner.temp }}/out/round-${{ inputs.round }}
           TOOLS_DIR: ${{ github.workspace }}/tools/custom/scripts
+          # The previous round's check output, staged root-owned and read-only for the agent (agent-sandbox.sh stage_evidence).
+          PREV_GATES: ${{ inputs.prev_gates_round != '' && format('{0}/prev', runner.temp) || '' }}
+          PREV_E2E_RESULTS: ${{ inputs.prev_gates_round != '' && format('{0}/prev-e2e-results', runner.temp) || '' }}
         run: bash "$TOOLS_DIR/agent-sandbox.sh" setup
       - name: Run the agent
         id: run

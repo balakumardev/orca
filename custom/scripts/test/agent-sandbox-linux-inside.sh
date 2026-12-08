@@ -176,6 +176,8 @@ checks_f() {
   else
     info "F9 agent-e2e is not installed in this container, as expected without xvfb-run: $(jq -r '.e2e.why // "no reason recorded"' "$OUT/sandbox.json" 2>&1 | cut -c1-120)"
   fi
+  # The previous round's check output (stage_evidence): this setup runs with no PREV_GATES, so nothing is staged and the reason is recorded.
+  if jq -e '.evidence | type == "object" and has("staged")' "$OUT/sandbox.json" >/dev/null 2>&1; then ok "F10 sandbox.json carries the evidence object: $(jq -c .evidence "$OUT/sandbox.json" | cut -c1-120)"; else bad "F10 sandbox.json has no evidence object: $(jq -c .evidence "$OUT/sandbox.json" 2>&1 | cut -c1-120)"; fi
 }
 
 checks_g() {
