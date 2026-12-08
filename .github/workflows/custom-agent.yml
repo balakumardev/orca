@@ -92,7 +92,9 @@ jobs:
     name: agent
     runs-on: ubuntu-latest
     environment: agent
-    timeout-minutes: 90 # the model's hour (agent-round.sh wall) plus checkout, the CLI install, prepare, the sandbox install and finish
+    # The model's hour (agent-round.sh wall) plus checkout, the CLI install, prepare, Xvfb (at most 8 minutes), the sandbox install (the dependencies at most 20,
+    # the Electron runtime warm-up at most 10) and finish. It was 90 before the Playwright wrapper: the setup can now take up to 38 minutes.
+    timeout-minutes: 110
     outputs:
       unresolved: ${{ steps.finish.outputs.unresolved }}
       # Set by the `run` step, so it survives a crash in `finish`. No value when the model step never ran (no key was used).
@@ -126,6 +128,16 @@ jobs:
           pattern: gates-${{ inputs.prev_gates_round }}-*
           path: ${{ runner.temp }}/prev
           merge-multiple: true
+      # The screenshots and page snapshots of the Playwright specs that failed in the previous round (custom-gates.yml uploads them only when a spec
+      # failed, so the artifact may not exist). The full gate logs are already in prev/, from the step above. Both are staged for the model, read-only,
+      # by the sandbox step below. Fail open: no artifact, no screenshots.
+      - name: Download the previous round's Playwright failure evidence
+        if: inputs.prev_gates_round != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-results-${{ inputs.prev_gates_round }}
+          path: ${{ runner.temp }}/prev-e2e-results
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: repo/package.json
@@ -141,7 +153,7 @@ jobs:
           help="$(claude --help 2>&1)"
           for flag in --restricted --safe-mode --permission-prompts --setting-sources --disable-slash-commands \
                       --strict-mcp-config --no-session-persistence --disallowedTools --allowedTools --tools \
-                      --output-format --permission-mode; do
+                      --output-format --permission-mode --verbose --add-dir; do
             if grep -q -- "$flag" <<<"$help"; then echo "flag present: $flag"; else echo "::error::flag missing in this CLI version: $flag"; exit 1; fi
           done
       - name: Prepare the merge and the prompt
@@ -164,6 +176,17 @@ jobs:
           TAG_IS_RELEASE: ${{ inputs.tag_is_release }}
           AGENT_SANDBOX: '1' # the prompt for the shell the agent gets when the sandbox step below succeeds
         run: bash "$TOOLS_DIR/agent-round.sh" prepare
+      - name: Install Xvfb for the agent's Playwright runs (no key in this step)
+        # agent-e2e runs the specs under a virtual display, as the e2e check does on Linux. The hosted image usually has it already. Fail open:
+        # without xvfb-run the sandbox simply installs no wrapper (agent-sandbox.sh says why in sandbox.json) and the round runs as before.
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          if command -v xvfb-run >/dev/null 2>&1; then
+            echo "xvfb-run is already installed"
+          else
+            sudo apt-get update -q && sudo apt-get install -y -q xvfb
+          fi
       - name: Set up the sandbox for the agent's shell (no key in this step)
         id: sandbox
         continue-on-error: true
@@ -171,6 +194,9 @@ jobs:
         env:
           SYNC_OUT: ${{ runner.temp }}/out/round-${{ inputs.round }}
           TOOLS_DIR: ${{ github.workspace }}/tools/custom/scripts
+          # The previous round's check output, staged root-owned and read-only for the agent (agent-sandbox.sh stage_evidence).
+          PREV_GATES: ${{ inputs.prev_gates_round != '' && format('{0}/prev', runner.temp) || '' }}
+          PREV_E2E_RESULTS: ${{ inputs.prev_gates_round != '' && format('{0}/prev-e2e-results', runner.temp) || '' }}
         run: bash "$TOOLS_DIR/agent-sandbox.sh" setup
       - name: Run the agent
         id: run

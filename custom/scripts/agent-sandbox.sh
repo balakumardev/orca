@@ -9,6 +9,10 @@
 #   agent-sandbox.sh collect   in the work tree: copy back the files the agent changed, created or deleted
 #   agent-sandbox.sh install-stop-hook [0|1]   only the stop check part of setup (1 = dependencies are installed, the default); prints the
 #                              `stop_hook` object that setup puts in sandbox.json. The tests use it.
+#   agent-sandbox.sh stage-evidence   only the evidence part of setup (the previous round's full check logs and Playwright failure evidence from PREV_GATES and
+#                              PREV_E2E_RESULTS into $AGENT_TOOLS_DIR/evidence, root-owned); prints the `evidence` object of sandbox.json.
+#   agent-sandbox.sh install-e2e   only the Playwright wrapper part of setup (agent-e2e.sh, needs xvfb-run and the installed dependencies);
+#                              prints the `e2e` object that setup puts in sandbox.json. Probe it alone on a Linux runner: no key, no CLI.
 #
 # Env: SYNC_OUT (receives sandbox.json and sandbox-collect.json), AGENT_SANDBOX_DIR (default /opt/agent-sandbox), AGENT_TOOLS_DIR
 # (default /opt/agent-tools, root-owned: the agent cannot change what it holds), AGENT_USER (default agentrun), AGENT_SANDBOX_SUDO
@@ -64,13 +68,19 @@ install_stop_hook_core() { # DEPS(0|1): prints the stop_hook object, or the reas
   # RUN_AS: the managed settings apply to every claude on the machine, so the hook does nothing unless it runs as the sandbox user (empty when
   # the privilege changes are switched off, in tests). REPO: the sandbox copy it checks, whatever directory the session is in.
   printf 'STATE_DIR=%s\nDEPS=%s\nUPSTREAM=%s\nREPO=%s\nRUN_AS=%s\n' "$state_dir" "$deps" "$up" "$AGENT_SANDBOX_DIR/repo" "$([ "${#SUDO[@]}" -eq 0 ] || printf '%s' "$AGENT_USER")" > "$stage/hook.conf"
+  # The Playwright specs that were red in the previous macOS e2e check, for the stop check's e2e group (at most 8, plain tests/e2e names), and the
+  # wrapper that runs them, only when install_e2e put it there (setup runs it first).
+  if [ -s "$SYNC_OUT/stop-check-e2e-specs.txt" ]; then
+    { grep -E '^tests/e2e/[A-Za-z0-9._@+/-]+\.spec\.ts$' "$SYNC_OUT/stop-check-e2e-specs.txt" || true; } | { grep -v -F '..' || true; } | sed -n '1,8p' > "$stage/e2e-specs.txt"
+  else : > "$stage/e2e-specs.txt"; fi
+  if [ -s "$stage/e2e-specs.txt" ] && [ -x "$AGENT_TOOLS_DIR/bin/agent-e2e" ]; then printf 'E2E_WRAPPER=%s\n' "$AGENT_TOOLS_DIR/bin/agent-e2e" >> "$stage/hook.conf"; fi
   chmod 755 "$stage/agent-stop-check.sh"
   as_root rm -rf "$hook_dir" && as_root mkdir -p "$hook_dir" && as_root cp -R "$stage/." "$hook_dir/" || { echo "cannot install $hook_dir"; return 1; }
   [ "${#SUDO[@]}" -eq 0 ] || as_root chown -R root:root "$hook_dir"
   as_root chmod -R u=rwX,go=rX "$hook_dir"
   as_root mkdir -p "$state_dir" || { echo "cannot create $state_dir"; return 1; }
   [ "${#SUDO[@]}" -eq 0 ] || as_root chown "$AGENT_USER:$AGENT_USER" "$state_dir"
-  jq -n -c --arg cmd "$hook_dir/agent-stop-check.sh" '{hooks: {Stop: [{hooks: [{type: "command", command: $cmd, timeout: 1500}]}]}}' > "$stage/managed-settings.json"
+  jq -n -c --arg cmd "$hook_dir/agent-stop-check.sh" '{hooks: {Stop: [{hooks: [{type: "command", command: $cmd, timeout: 2400}]}]}}' > "$stage/managed-settings.json"
   as_root mkdir -p "$AGENT_CLAUDE_MANAGED_DIR" && as_root cp "$stage/managed-settings.json" "$settings" || { echo "cannot write $settings"; return 1; }
   [ "${#SUDO[@]}" -eq 0 ] || as_root chown root:root "$settings"
   as_root chmod 644 "$settings"
@@ -84,6 +94,136 @@ install_stop_hook() { # DEPS(0|1): the stop_hook object of sandbox.json, always
   else
     log "the stop check was not installed: ${out:-unknown reason}"
     jq -n -c --arg why "$(printf '%s' "${out:-unknown reason}" | tr -d '\000-\037' | trunc_bytes 300)" '{installed: false, why: $why}'
+  fi
+}
+
+# The Playwright wrapper (agent-e2e.sh): the agent runs `agent-e2e tests/e2e/<name>.spec.ts` and gets a digest, so a repair round can run a spec
+# instead of editing it blind. Installed ROOT-OWNED like the stop check (the agent cannot edit the script, lib.sh, gate-details.sh or the conf that
+# names the sandbox user and copy): $AGENT_TOOLS_DIR/e2e/ plus a one-line shim $AGENT_TOOLS_DIR/bin/agent-e2e (that directory is first on the agent's
+# PATH). It also warms what a run needs for THE SANDBOX USER (the native modules for Electron: `pnpm run ensure:electron-runtime`, at most 10 minutes).
+# It needs Xvfb (the workflow installs it in a key-less step before setup) and the installed dependencies; without either, or when any step fails, the
+# agent simply has no wrapper and the reason is in sandbox.json: the round runs exactly as before. Never fails the setup.
+install_e2e_core() { # prints the e2e object, or the reason on a failure
+  local e2e_dir="$AGENT_TOOLS_DIR/e2e" bin_dir="$AGENT_TOOLS_DIR/bin" state_dir="$AGENT_SANDBOX_DIR/stop-hook-state" sb="$AGENT_SANDBOX_DIR/repo" stage shim f run_as warm=skipped
+  case "$e2e_dir$bin_dir$state_dir$sb" in *[!A-Za-z0-9_./-]*) echo "an unsafe character in a path"; return 1 ;; esac
+  command -v xvfb-run >/dev/null 2>&1 || { echo "xvfb-run is not installed on this runner, so no Playwright spec can run"; return 1; }
+  [ -d "$sb/node_modules" ] || { echo "the dependencies are not installed in the sandbox copy"; return 1; }
+  stage="$(mktemp -d)"
+  for f in agent-e2e.sh lib.sh gate-details.sh; do cp "$SCRIPTS_HERE/$f" "$stage/$f" || { echo "cannot read $f"; return 1; }; done
+  run_as="$AGENT_USER"; [ "${#SUDO[@]}" -gt 0 ] || run_as="$(id -un)"
+  printf 'RUN_AS=%s\nREPO=%s\nSTATE_DIR=%s\n' "$run_as" "$sb" "$state_dir" > "$stage/agent-e2e.conf"
+  chmod 755 "$stage/agent-e2e.sh"
+  shim="$(mktemp)"
+  printf '#!/bin/sh\nexec %s/agent-e2e.sh "$@"\n' "$e2e_dir" > "$shim"
+  as_root rm -rf "$e2e_dir" && as_root mkdir -p "$e2e_dir" "$bin_dir" && as_root cp -R "$stage/." "$e2e_dir/" || { echo "cannot install $e2e_dir"; return 1; }
+  as_root cp "$shim" "$bin_dir/agent-e2e" || { echo "cannot install the agent-e2e shim"; return 1; }
+  rm -f "$shim"
+  [ "${#SUDO[@]}" -eq 0 ] || as_root chown -R root:root "$e2e_dir" "$bin_dir/agent-e2e"
+  as_root chmod -R u=rwX,go=rX "$e2e_dir"
+  as_root chmod 755 "$bin_dir/agent-e2e"
+  as_root mkdir -p "$state_dir" || { echo "cannot create $state_dir"; return 1; }
+  [ "${#SUDO[@]}" -eq 0 ] || as_root chown "$AGENT_USER:$AGENT_USER" "$state_dir"
+  rm -rf "$stage"
+  as_agent sh -c 'test -x "$1" && test -x "$2" && test -w "$3"' _ "$e2e_dir/agent-e2e.sh" "$bin_dir/agent-e2e" "$state_dir" || { echo "the agent user cannot run the wrapper or write its state"; return 1; }
+  if [ "${AGENT_SANDBOX_WARM_E2E:-1}" = 1 ]; then
+    if as_agent bash -c 'cd "$1" && timeout 600 pnpm run ensure:electron-runtime' _ "$sb" >&2; then warm=ok; else warm=failed; log "the Electron runtime did not warm up in the sandbox; the first agent-e2e run does it"; fi
+  fi
+  jq -n -c --arg wrapper "$bin_dir/agent-e2e" --arg warm "$warm" --arg state "$state_dir" '{installed: true, wrapper: $wrapper, warm: $warm, state_dir: $state}'
+}
+install_e2e() { # the e2e object of sandbox.json, always
+  local out
+  if out="$(install_e2e_core)" && jq -e '.installed == true' <<<"$out" >/dev/null 2>&1; then printf '%s\n' "$out"
+  else
+    log "the Playwright wrapper was not installed: ${out:-unknown reason}"
+    jq -n -c --arg why "$(printf '%s' "${out:-unknown reason}" | tr -d '\000-\037' | trunc_bytes 300)" '{installed: false, why: $why}'
+  fi
+}
+
+# ---- the previous round's FULL check output, for the agent to read ---------------------------------------------------------------------------
+# The prompt carries only excerpts of the failing checks (a block of 28000 bytes). The complete logs of the previous round's checks (the gates-N-static and
+# gates-N-e2e artifacts: gates.json, summary.md, logs/*.log) and the failure evidence of its Playwright specs (the e2e-results-N artifact: each test's
+# error-context.md; screenshots are deliberately NOT staged: the model behind the key proxy is not known to accept image blocks, and one refused Read could end a round) are staged here, under $AGENT_TOOLS_DIR/evidence: ROOT-OWNED and read-only for the agent, and OUTSIDE the sandbox copy,
+# so `collect` can never copy them back into the tree. Everything is data from a CI job: only regular files with plain names are taken (never a link),
+# only the kinds listed here, a long log keeps its LAST AGENT_EVIDENCE_LOG_BYTES (3 MB), the whole directory stays under AGENT_EVIDENCE_MAX_BYTES (24 MB) and
+# 400 files, and text is redacted (token shapes, bearer values, private keys) as it is copied. Fail open: no input, or any failure, means no evidence.
+redact_secret_shapes() {
+  perl -pe '
+    BEGIN { $skip = 0 }
+    if ($skip) { $skip = 0 if /-----END [A-Z ]*PRIVATE KEY-----/; $_ = ""; next }
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/) { $skip = 1 unless /-----END [A-Z ]*PRIVATE KEY-----/; $_ = "<redacted private key>\n"; next }
+    s/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/<redacted>/g;
+    s/(\bBearer\s+)[A-Za-z0-9._~+\/=-]{20,}/$1<redacted>/gi;
+    s/((?:token|secret|passw(?:or)?d|api[_-]?key)["\x27]?\s*[=:]\s*["\x27]?)[^\s"\x27,;]{16,}/$1<redacted>/gi;
+  '
+}
+# stage_one SRC DEST_REL KIND: copy one file into $STAGE_DIR/DEST_REL (KIND text: redacted, a log keeps its tail; bin: as is, size-limited). Counts it.
+stage_one() {
+  local src="$1" rel="$2" kind="$3" max="$4" sz dst="$STAGE_DIR/$2"
+  case "$rel" in '' | -* | */-* | *..* | *//* | /*) return 0 ;; esac
+  case "$rel" in *[!A-Za-z0-9._@+/-]*) return 0 ;; esac
+  [ "${#rel}" -le 200 ] || return 0
+  [ -f "$src" ] && [ ! -L "$src" ] || return 0
+  sz="$(wc -c < "$src" | tr -d ' ')"
+  [ "$STAGE_FILES" -lt "$EVIDENCE_MAX_FILES" ] || { STAGE_CUT=true; return 0; }
+  mkdir -p "$(dirname "$dst")"
+  case "$kind" in
+    log)
+      if [ "$sz" -gt "$max" ]; then { printf '[agent-sandbox: the first %s bytes of this log were cut; this is its end]\n' "$((sz - max))"; tail -c "$max" "$src" | sed '1d'; } | redact_secret_shapes > "$dst"
+      else redact_secret_shapes < "$src" > "$dst"; fi ;;
+    text)
+      if [ "$sz" -gt "$max" ]; then { head -c "$max" "$src"; printf '\n[agent-sandbox: cut here, %s bytes more]\n' "$((sz - max))"; } | redact_secret_shapes > "$dst"
+      else redact_secret_shapes < "$src" > "$dst"; fi ;;
+    bin)
+      [ "$sz" -le "$max" ] || { STAGE_CUT=true; return 0; }
+      cp "$src" "$dst" ;;
+  esac
+  sz="$(wc -c < "$dst" | tr -d ' ')"
+  if [ $((STAGE_BYTES + sz)) -gt "$EVIDENCE_MAX_BYTES" ]; then rm -f "$dst"; STAGE_CUT=true; return 0; fi
+  STAGE_BYTES=$((STAGE_BYTES + sz)); STAGE_FILES=$((STAGE_FILES + 1))
+  return 0
+}
+stage_evidence_core() {
+  local gates="${PREV_GATES:-}" e2e="${PREV_E2E_RESULTS:-}" ev="$AGENT_TOOLS_DIR/evidence" d f rel
+  [ -d "$gates" ] || [ -d "$e2e" ] || { echo "no previous check results were downloaded"; return 1; }
+  case "$ev" in *[!A-Za-z0-9_./-]*) echo "an unsafe character in the evidence path"; return 1 ;; esac
+  STAGE_DIR="$(mktemp -d)"; STAGE_BYTES=0; STAGE_FILES=0; STAGE_CUT=false
+  if [ -d "$gates" ]; then
+    for d in "$gates"/gates-[0-9]*-static "$gates"/gates-[0-9]*-e2e; do
+      [ -d "$d" ] && [ ! -L "$d" ] || continue
+      while IFS= read -r f; do
+        rel="gates/$(basename "$d")/${f#"$d"/}"
+        case "$f" in
+          */logs/*.log) stage_one "$f" "$rel" log "$EVIDENCE_LOG_BYTES" ;;
+          *) stage_one "$f" "$rel" text 1000000 ;;
+        esac
+      done < <(find "$d" -maxdepth 2 -type f \( -name gates.json -o -name summary.md -o -name hunk-survival.json -o -path "$d/logs/*.log" -o -path "$d/logs/*.details.txt" \) 2>/dev/null | sort)
+    done
+  fi
+  if [ -d "$e2e" ]; then
+    while IFS= read -r f; do
+      rel="e2e-results/${f#"$e2e"/}"
+      case "$f" in
+        */error-context.md) stage_one "$f" "$rel" text 300000 ;;
+      esac
+    done < <(find "$e2e" -maxdepth 4 -type f -name error-context.md 2>/dev/null | sort)
+  fi
+  if [ "$STAGE_FILES" -eq 0 ]; then rm -rf "$STAGE_DIR"; echo "the downloaded results held no log or evidence file this stage keeps"; return 1; fi
+  (cd "$STAGE_DIR" && find . -type f | sort | while IFS= read -r f; do printf '%s %s\n' "$(wc -c < "$f" | tr -d ' ')" "${f#./}"; done) > "$STAGE_DIR.index" && mv "$STAGE_DIR.index" "$STAGE_DIR/INDEX.txt"
+  as_root rm -rf "$ev" && as_root mkdir -p "$ev" && as_root cp -R "$STAGE_DIR/." "$ev/" || { rm -rf "$STAGE_DIR"; echo "cannot install $ev"; return 1; }
+  [ "${#SUDO[@]}" -eq 0 ] || as_root chown -R root:root "$ev"
+  as_root chmod -R u=rwX,go=rX "$ev"
+  rm -rf "$STAGE_DIR"
+  jq -n -c --arg dir "$ev" --argjson files "$STAGE_FILES" --argjson bytes "$STAGE_BYTES" --argjson cut "$STAGE_CUT" '{staged: true, dir: $dir, files: $files, bytes: $bytes, cut: $cut}'
+}
+stage_evidence() { # the evidence object of sandbox.json, always
+  local out
+  EVIDENCE_LOG_BYTES="${AGENT_EVIDENCE_LOG_BYTES:-3000000}"; EVIDENCE_MAX_BYTES="${AGENT_EVIDENCE_MAX_BYTES:-24000000}"; EVIDENCE_MAX_FILES=400
+  case "$EVIDENCE_LOG_BYTES" in '' | *[!0-9]*) EVIDENCE_LOG_BYTES=3000000 ;; esac
+  case "$EVIDENCE_MAX_BYTES" in '' | *[!0-9]*) EVIDENCE_MAX_BYTES=24000000 ;; esac
+  if out="$(stage_evidence_core)" && jq -e '.staged == true' <<<"$out" >/dev/null 2>&1; then printf '%s\n' "$out"
+  else
+    log "no previous check output staged for the agent: ${out:-unknown reason}"
+    jq -n -c --arg why "$(printf '%s' "${out:-unknown reason}" | tr -d '\000-\037' | trunc_bytes 300)" '{staged: false, why: $why}'
   fi
 }
 
@@ -113,10 +253,13 @@ cmd_setup() {
     deps=false
     log "dependencies did not install in the sandbox; the agent runs without the commands that need them"
   fi
-  local stop_hook
+  local stop_hook e2e evidence
+  e2e='{"installed":false,"why":"the dependencies are not installed in the sandbox copy"}'
+  [ "$deps" != true ] || e2e="$(install_e2e)"
   stop_hook="$(install_stop_hook "$([ "$deps" = true ] && echo 1 || echo 0)")"
-  jq -n -c --arg user "$AGENT_USER" --arg repo "$sb" --arg path "$(agent_path)" --argjson deps "$deps" --argjson stop "$stop_hook" \
-    '{user: $user, repo: $repo, path: $path, dependencies_installed: $deps, stop_hook: $stop}' > "$SYNC_OUT/sandbox.json"
+  evidence="$(stage_evidence)"
+  jq -n -c --arg user "$AGENT_USER" --arg repo "$sb" --arg path "$(agent_path)" --argjson deps "$deps" --argjson stop "$stop_hook" --argjson e2e "$e2e" --argjson evidence "$evidence" \
+    '{user: $user, repo: $repo, path: $path, dependencies_installed: $deps, stop_hook: $stop, e2e: $e2e, evidence: $evidence}' > "$SYNC_OUT/sandbox.json"
   gh_out ready true
 }
 
@@ -197,5 +340,7 @@ case "${1:-}" in
   setup) cmd_setup ;;
   collect) cmd_collect ;;
   install-stop-hook) install_stop_hook "${2:-1}" ;;
-  *) die "usage: agent-sandbox.sh setup|collect|install-stop-hook [0|1]" ;;
+  install-e2e) install_e2e ;;
+  stage-evidence) stage_evidence ;;
+  *) die "usage: agent-sandbox.sh setup|collect|install-stop-hook [0|1]|install-e2e|stage-evidence" ;;
 esac

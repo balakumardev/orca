@@ -178,6 +178,7 @@ const safeWord = (v) =>
   String(v ?? '')
     .replace(/[^A-Za-z0-9_.-]/g, '')
     .slice(0, 40)
+const secs = (v) => Math.max(0, Math.min(999999, Math.floor(Number(v) || 0)))
 const exitReason = (r) => {
   if (Number(r.key_leaks) > 0) {
     return 'the output contained the API key; edits discarded'
@@ -191,8 +192,15 @@ const exitReason = (r) => {
   if (r.stop === 'error_max_turns') {
     return 'ran out of turns; edits kept; gates decide'
   }
+  // 125: the stall watchdog stopped the CLI (no transcript growth and no heartbeat of a long tool call) and no attempt after it finished.
+  if (r.exit_code === 125) {
+    return `stalled: no output for ${secs(r.quiet_s || r.stall_quiet_s)}s, stopped by the watchdog ${r.restarted === true ? '(a restarted attempt stalled again)' : '(too little wall clock was left to restart)'}; edits kept; gates decide`
+  }
   if (r.exit_code === 124) {
-    return 'hit the wall-clock limit; edits kept; gates decide'
+    // The CLI printed no final record: the numbers come from its transcript, so say where the output stopped instead of "0 turns".
+    return r.partial === true
+      ? `hit the wall-clock limit after the last output at ${secs(r.last_event_s)}s of the run, silent for the final ${secs(r.quiet_s)}s; edits kept; gates decide`
+      : 'hit the wall-clock limit; edits kept; gates decide'
   }
   if (r.output_parsed === false) {
     return `no readable output; edits kept; gates decide (exit ${safeWord(r.exit_code)})`
@@ -305,6 +313,10 @@ for (const r of agentRounds) {
     )
   } else if (exitReason(r) !== 'ok' && Number(r.key_leaks) === 0) {
     caveats.push(`Agent round ${r.round} ${exitReason(r)}; see the model block.`)
+  } else if (r.stalled === true && r.restarted === true && Number(r.key_leaks) === 0) {
+    caveats.push(
+      `Agent round ${r.round} went silent for ${secs(r.stall_quiet_s)}s once; the watchdog stopped it and a fresh attempt carried on from its edits in the same round.`
+    )
   }
 }
 // A repair round may edit files that were not conflicted, and add new ones (pr-body-repair-edits.mjs): the resolution diff below does not show them.
@@ -351,7 +363,12 @@ if (agentRounds.length > 0) {
   modelBlock +=
     '| Round | Mode | Model | Turns | Tokens in / out | Est. cost | Wall | Exit |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n'
   for (const r of agentRounds) {
-    modelBlock += `| ${r.round} | ${r.mode} | \`${r.model}\` | ${r.turns}${r.max_turns ? `/${r.max_turns}` : ''} | ${r.input_tokens}${r.cached_tokens === undefined ? '' : ` (${r.cached_tokens} cached)`} / ${r.output_tokens} | $${Number(r.estimated_cost_usd).toFixed(3)} | ${r.wall_s}s | ${esc(exitCell(r))} |\n`
+    const lb = r.partial === true ? '≥' : '' // a partial round: rebuilt from the transcript, so a lower bound
+    modelBlock += `| ${r.round} | ${r.mode} | \`${r.model}\` | ${lb}${r.turns}${r.max_turns ? `/${r.max_turns}` : ''} | ${lb}${r.input_tokens}${r.cached_tokens === undefined ? '' : ` (${r.cached_tokens} cached)`} / ${lb}${r.output_tokens} | ${lb}$${Number(r.estimated_cost_usd).toFixed(3)} | ${r.wall_s}s | ${esc(exitCell(r))} |\n`
+  }
+  if (agentRounds.some((r) => r.partial === true)) {
+    modelBlock +=
+      '\nA figure marked ≥ is a lower bound: the CLI was stopped before it printed its final record, so turns and tokens are rebuilt from its transcript (`agent-transcript.jsonl` in the `round-N` artifact).\n'
   }
   // The stop check is a script (agent-stop-check.sh), not the model: it refuses the model's stop while conflict markers, a file over its line cap
   // or `pnpm tc` are red. Its green is NOT the gates, which still decide; the line says how often it refused and why it finally let go.
@@ -368,7 +385,7 @@ if (agentRounds.length > 0) {
     'never-ran': 'the CLI never ran it',
     unreadable: 'what it left behind could not be read'
   }
-  const stopGroups = ['conflict-markers', 'lint-caps', 'typecheck']
+  const stopGroups = ['conflict-markers', 'lint-caps', 'typecheck', 'e2e']
   const stopLines = agentRounds
     .filter((r) => r.stop_hook && r.stop_hook.installed === true)
     .map((r) => {
@@ -380,6 +397,17 @@ if (agentRounds.length > 0) {
     })
   if (stopLines.length > 0) {
     modelBlock += `\nStop check (a script, not the model; the gates still decide): ${stopLines.join('; ')}.\n`
+  }
+  // The Playwright wrapper the model could run (agent-e2e.sh): Linux under Xvfb, a proxy for the macOS check that decides.
+  const e2eVerdicts = ['GREEN', 'RED', 'NOT-RUN', 'TIMED-OUT']
+  const e2eLines = agentRounds
+    .filter((r) => r.e2e && r.e2e.installed === true)
+    .map(
+      (r) =>
+        `round ${r.round}: ${secs(r.e2e.runs)} run(s)${e2eVerdicts.includes(r.e2e.last) ? `, last ${r.e2e.last}` : ''}`
+    )
+  if (e2eLines.length > 0) {
+    modelBlock += `\nPlaywright runs by the model (\`agent-e2e\`: Linux under Xvfb, a proxy for the macOS check that decides): ${e2eLines.join('; ')}.\n`
   }
   for (const r of agentRounds) {
     if (

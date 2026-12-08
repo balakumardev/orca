@@ -125,7 +125,18 @@ expect "a hook that blocks once: two hook calls, two requests" 0 2 2
 if [ -f "$c/logs/req-2.json" ] && grep -q 'REASON-MARKER-42' "$c/logs/req-2.json" && ! grep -q 'REASON-MARKER-42' "$c/logs/req-1.json"; then ok "the second request carries the block reason; the first does not"; else bad "the block reason did not reach the model"; fi
 check_json="$(jq -r '[.messages[-1] | .role, (.content | if type == "string" then . else map(.text? // "") | join(" ") end)] | join(": ")' "$c/logs/req-2.json" 2>/dev/null | head -c 160 || true)"
 info "the last message of request 2: $check_json"
-if [ "$(jq -r '.result' "$c/out.json" 2>/dev/null)" = "done" ] && [ "$(jq -r '.is_error' "$c/out.json" 2>/dev/null)" = false ]; then ok "the run ends normally with the canned reply"; else bad "the run did not end normally: $(head -c 200 "$c/out.json")"; fi
+# The production flags print a stream (`--output-format stream-json --verbose`: one event per line); its last `result` event is what `--output-format json` printed.
+res='[inputs | select(.type == "result")] | last'
+if [ "$(jq -rn "$res | .result" "$c/out.json" 2>/dev/null)" = "done" ] && [ "$(jq -rn "$res | .is_error" "$c/out.json" 2>/dev/null)" = false ]; then ok "the run ends normally with the canned reply"; else bad "the run did not end normally: $(head -c 200 "$c/out.json")"; fi
+# Our own parsers (agent-round.sh run) read the real CLI's stream: the final result event, and the partial record rebuilt when there is none.
+# shellcheck source=../lib.sh
+( . "$scripts/lib.sh"
+  last="$(stream_last_result "$c/out.json")"
+  grep -v '"type":"result"' "$c/out.json" > "$c/no-result.jsonl" || true
+  part="$(stream_partial "$c/no-result.jsonl")"
+  [ "$(jq -r '.result' <<<"$last")" = "done" ] && [ "$(jq -r ".type" <<<"$last")" = "result" ] && [ -z "$(stream_last_result "$c/no-result.jsonl")" ] \
+    && [ "$(jq -r '[.subtype, .partial, (.num_turns >= 1), (.usage.output_tokens >= 0)] | map(tostring) | join(" ")' <<<"$part")" = "partial true true true" ] ) \
+  && ok "stream_last_result reads the real CLI's final event, and stream_partial rebuilds a record from its stream without one" || bad "our stream parsers disagree with the real CLI's stream"
 for failure in 'exit 1' 'exit 127' 'kill -9 $$'; do
   name="fail-open-$(printf '%s' "$failure" | tr -c 'a-z0-9' '-')"; case_dir $name; raw_hook $name "$failure"
   run_cli 0 "$c/settings.json"

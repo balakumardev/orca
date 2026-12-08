@@ -64,6 +64,21 @@ case "$mode" in
   hang) # resolves one file, then never finishes: the wall clock has to stop it (no JSON is written, like a killed CLI)
     resolve alpha
     exec sleep 60 ;;
+  stream-cut) # resolves one file after two model calls, then goes silent: the wall clock stops it with the transcript as the only record
+    resolve alpha
+    printf '%s\n' '{"type":"system","subtype":"init"}' \
+      '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","name":"Bash"}],"usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":4000}}}' \
+      '{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1200,"output_tokens":30,"cache_read_input_tokens":4200}}}'
+    exec sleep 60 ;;
+  stall-once) # goes silent after resolving one file; a second attempt resolves the other two and ends normally (the watchdog stopped the first)
+    c="$(dirname "$0")/stall.count"; n=$(( $(cat "$c" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$c"
+    if [ "$n" = 1 ]; then
+      resolve alpha
+      printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1000,"output_tokens":50}}}'
+      exec sleep 60
+    fi
+    for f in beta gamma; do resolve "$f"; done
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":4,"result":"resolved the rest","usage":{"input_tokens":2000,"output_tokens":80}}\n' ;;
   drop-gone) # asks for the one modify/delete file to be removed
     printf 'DELETE-THIS-FILE\n' > src/gone.ts
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"dropped","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
@@ -131,7 +146,7 @@ case "$mode" in
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":126,"result":"nothing to do","usage":{"input_tokens":108282,"cache_creation_input_tokens":0,"cache_read_input_tokens":4741632,"output_tokens":40358}}\n' ;;
   lostlines) # a long report (over 6000 bytes) that ends with one LOST-LINES line per entry, one indented, one with control characters
     big="$(awk 'BEGIN { for (i = 0; i < 400; i++) printf "filler line %d of a long report\\n", i }')"
-    jq -n --arg big "$big" '{type:"result",subtype:"success",is_error:false,num_turns:3,usage:{input_tokens:10,output_tokens:5},result:($big + "\nLOST-LINES src/a.ts: restored in src/a.ts (x)\n   LOST-LINES src/b.tsx: already provided by src/b.tsx\nLOST-LINES src/c.ts: left, because y\nnot a LOST-LINES line\nLOST-LINES nocolon\n")}' ;;
+    jq -nc --arg big "$big" '{type:"result",subtype:"success",is_error:false,num_turns:3,usage:{input_tokens:10,output_tokens:5},result:($big + "\nLOST-LINES src/a.ts: restored in src/a.ts (x)\n   LOST-LINES src/b.tsx: already provided by src/b.tsx\nLOST-LINES src/c.ts: left, because y\nnot a LOST-LINES line\nLOST-LINES nocolon\n")}' ;;
   lastturn) # the real round 1 of the 2026-11-22 run: `usage` is only the last turn (1 turn), modelUsage holds the whole session
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"merged","usage":{"input_tokens":333,"cache_creation_input_tokens":0,"cache_read_input_tokens":22656,"output_tokens":235},"modelUsage":{"deepseek-v4.1-flash":{"inputTokens":92260,"outputTokens":47993,"cacheReadInputTokens":5733504,"cacheCreationInputTokens":0,"costUSD":4.527877}}}\n' ;;
   refused) # the API turns the call away at once (no balance): the CLI reports it in its JSON and exits 1, nothing is edited
@@ -405,6 +420,36 @@ if command -v timeout >/dev/null 2>&1; then
   check "the round after the clock finished the merge" test "$(facts w2 .unresolved)" = false
 else
   echo "skip: no timeout command on this machine, the wall clock test needs it"
+fi
+
+echo "the transcript and the watchdog, through finish: a CLI the clock cut off, and one that went silent"
+if command -v timeout >/dev/null 2>&1; then
+  export AGENT_WALL_SECONDS=3
+  round sc1 first stream-cut 1 flash
+  unset AGENT_WALL_SECONDS
+  check "cut by the clock after two model calls: the round record is partial, with the turns, not 0 turns" test "$(facts sc1 '.agent.rounds[-1] | [.partial, .turns, .exit_code, .output_parsed] | map(tostring) | join(" ")')" = "true 2 124 true"
+  check "cut by the clock: the tokens are the lower bound from the transcript (1000+1200 in, 4000+4200 cached, 50+30 out)" test "$(facts sc1 '.agent.rounds[-1] | [.input_tokens, .cached_tokens, .output_tokens] | map(tostring) | join(" ")')" = "10400 8200 80"
+  check "cut by the clock: the job summary says how long it was silent, not just that the clock ran out" grep -q -E 'Result: hit the wall-clock limit after the last output at [0-9]+s of the run, silent for the final [0-9]+s; edits kept; gates decide\.' "$tmp/sc1.summary"
+  check "cut by the clock: the job summary says the numbers are a lower bound" grep -q 'a lower bound, rebuilt from the transcript' "$tmp/sc1.summary"
+  check "cut by the clock: the transcript is in the round's directory" grep -q '"id":"m2"' "$tmp/sc1.out/agent-transcript.jsonl"
+  check "cut by the clock: the edit it made was kept" grep -q 'alpha merged line 7' <(git -C "$tmp/sc1.repo" show "$(facts sc1 .merge_sha):src/alpha.ts")
+  rm -f "$tmp/bin/stall.count"
+  export AGENT_STALL_SECONDS=3
+  round sc2 first stall-once 1 flash
+  unset AGENT_STALL_SECONDS
+  check "stalled once: the second attempt finished the merge in the same round" test "$(facts sc2 .unresolved)" = false
+  check "stalled once: the record says stalled, restarted, two attempts, and the round ended normally" test "$(facts sc2 '.agent.rounds[-1] | [.stalled, .restarted, .attempts, .exit_code, .partial] | map(tostring) | join(" ")')" = "true true 2 0 false"
+  check "stalled once: the first attempt's resolution of alpha survived the restart" grep -q 'alpha merged line 7' <(git -C "$tmp/sc2.repo" show "$(facts sc2 .merge_sha):src/alpha.ts")
+  check "stalled once: the turns of both attempts are added (4 + 1)" test "$(facts sc2 '.agent.rounds[-1].turns')" = 5
+  check "stalled once: the job summary says the model went silent once and was restarted" grep -q 'The model went silent for [0-9]*s once and was restarted in the same round' "$tmp/sc2.summary"
+  rm -f "$tmp/bin/stall.count"
+  export AGENT_STALL_SECONDS=3 AGENT_STALL_RESTART_MIN_SECONDS=999999
+  round sc3 first stall-once 1 flash
+  unset AGENT_STALL_SECONDS AGENT_STALL_RESTART_MIN_SECONDS
+  check "stalled with no room to restart: exit 125, not restarted, the edit kept, the merge unresolved" test "$(facts sc3 '.agent.rounds[-1] | [.exit_code, .stalled, .restarted, .attempts] | map(tostring) | join(" ")')-$(facts sc3 .unresolved)" = "125 true false 1-true"
+  check "stalled with no room to restart: the job summary says so" grep -q -E 'Result: stalled: no output for [0-9]+s, stopped by the watchdog \(too little wall clock was left to restart\); edits kept; gates decide\.' "$tmp/sc3.summary"
+else
+  echo "skip: no timeout command on this machine, these tests need it"
 fi
 
 echo "the model API refuses the call (no balance): the round records the status and says why, in words of its own"

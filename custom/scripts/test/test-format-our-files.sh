@@ -75,5 +75,35 @@ printf '0.74.0; touch %s/pwned\n' "$tmp" > "$so/oxfmt-version.txt"
 out6="$(SYNC_OUT="$so" OXFMT_DIR="$tmp/ox" bash "$scripts/install-oxfmt.sh" 2>/dev/null || echo FAILED)"
 check "an odd version text is refused, never run as a command" bash -c "test -z '$out6' && test ! -e '$tmp/pwned'"
 
+# A stub npm that refuses the way npm 12 does when the user config and the global config are the SAME path (`/dev/null` for both was the
+# earlier setting: the formatter never installed in PRs #117 to #119), and otherwise installs a fake oxfmt and records what it was given.
+stubnpm="$tmp/stub-npm"; mkdir -p "$stubnpm"
+cat > "$stubnpm/npm" <<'NPM'
+#!/usr/bin/env bash
+d="$(dirname "$0")" # the install runs under env -i, so the stub finds its log next to itself
+printf '%s\n' "$*" > "$d/npm-stub.args"
+printf 'user=%s\nglobal=%s\nhome=%s\n' "${npm_config_userconfig:-}" "${npm_config_globalconfig:-}" "${HOME:-}" > "$d/npm-stub.env"
+if [ "${npm_config_userconfig:-}" = "${npm_config_globalconfig:-}" ]; then
+  printf 'npm error double-loading config "%s" as "global", previously loaded as "user"\n' "${npm_config_userconfig:-}" >&2
+  exit 1
+fi
+[ -f "${npm_config_userconfig:-}" ] && [ ! -s "${npm_config_userconfig:-}" ] || { echo "the user config must be an empty file" >&2; exit 1; }
+[ -f "${npm_config_globalconfig:-}" ] && [ ! -s "${npm_config_globalconfig:-}" ] || { echo "the global config must be an empty file" >&2; exit 1; }
+mkdir -p node_modules/.bin
+printf '#!/bin/sh\necho 0.0.0\n' > node_modules/.bin/oxfmt
+chmod +x node_modules/.bin/oxfmt
+NPM
+chmod +x "$stubnpm/npm"
+printf '0.74.0\n' > "$so/oxfmt-version.txt"
+out7="$(PATH="$stubnpm:$PATH" SYNC_OUT="$so" OXFMT_DIR="$tmp/ox2" bash "$scripts/install-oxfmt.sh" 2>/dev/null || echo FAILED)"
+check "npm gets two different empty config files and the formatter installs" bash -c "test '$out7' = 'OUTPUT bin=$tmp/ox2/node_modules/.bin/oxfmt'"
+check "both config files live inside the fresh HOME of the install" bash -c "grep -qx 'user=$tmp/ox2/home/npmrc-user' '$stubnpm/npm-stub.env' && grep -qx 'global=$tmp/ox2/home/npmrc-global' '$stubnpm/npm-stub.env' && grep -qx 'home=$tmp/ox2/home' '$stubnpm/npm-stub.env'"
+check "the install is pinned, scriptless and from the public registry" bash -c "grep -q -- '--ignore-scripts' '$stubnpm/npm-stub.args' && grep -q 'oxfmt@0.74.0' '$stubnpm/npm-stub.args' && grep -q -- '--registry https://registry.npmjs.org/' '$stubnpm/npm-stub.args'"
+# The control: the old setting (one path for both) makes the same stub fail, so the check above would notice a revert.
+mkdir -p "$tmp/ox3"
+oldrc=0
+( cd "$tmp/ox3" && printf '{"private":true}\n' > package.json && env -i PATH="$stubnpm:$PATH" HOME="$tmp/ox3" npm_config_userconfig=/dev/null npm_config_globalconfig=/dev/null npm install oxfmt@0.74.0 ) >/dev/null 2>&1 || oldrc=$?
+check "control: the stub refuses /dev/null for both configs, like npm 12" test "$oldrc" != 0
+
 echo
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) FAILED"; exit 1; fi

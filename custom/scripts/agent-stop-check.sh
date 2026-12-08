@@ -14,6 +14,11 @@
 #                       `LOST-LINES <file>: ...` line for each of them (any verdict: the decision is the model's, nothing checks the claim
 #                       afterwards). The text is the `last_assistant_message` the CLI puts in the hook's JSON; a CLI that does not send it skips the check.
 #                       Without this a small model skips the lines instead of looking at what vanished (v1.4.278, v1.4.280).
+#   5 e2e              the Playwright specs that were red in the previous macOS e2e check (e2e-specs.txt, prepared by agent-round.sh) run through the
+#                       root-owned wrapper agent-e2e (Linux, Xvfb: a proxy for the macOS check). Only when every group above is green or waived, the
+#                       wrapper is installed and Xvfb exists. RED (or a build that fails, NOT RUN) blocks with the wrapper's digest; a run that hit its
+#                       time limit allows the stop (check-timeout). It has its OWN budget (below): the minutes it takes never count against the 1200 s
+#                       of the cheap checks. A stop that is blocked here counts against the same block limit and the same no-progress waiver.
 # It stops at the first red group and blocks with `{"decision":"block","reason":...}` on stdout (Claude Code feeds the reason back and the
 # turn goes on); a green run prints nothing and allows the stop. A green stop check is NOT the gates: they still decide.
 #
@@ -27,6 +32,10 @@
 #                              overrides a hook)
 #   AGENT_STOP_BUDGET_SECONDS  the total time all runs of this hook may use per round (default 1200)
 #   AGENT_STOP_CHECK_TIMEOUT   the limit of one `pnpm tc` (default 600; cut to what is left of the budget)
+#   AGENT_STOP_E2E_BUDGET_SECONDS  the total time the e2e group may use per round (default 1800: two full runs), kept apart from the budget above
+#   AGENT_STOP_E2E_TIMEOUT     the limit of one wrapper run (default 900, cut to what is left of its budget); with less than
+#                              AGENT_STOP_E2E_MIN_SECONDS (300) of that budget left the group is not run (outcome time-budget)
+# The hook's own timeout (managed settings) is 2400 s: the cheap checks at most 1200 s plus one wrapper run of at most 900 s, and room.
 # A group that fails with the very same output right after a block (the model tried and nothing changed) is waived: the next group runs and the
 # stop is allowed at the end with the outcome `no-progress`. When a bound is reached the stop is allowed and ONE line in stop-hook.log says
 # why. FAIL OPEN: any internal error (a missing tool, an unreadable file, a broken state file) allows the stop; this script always exits 0.
@@ -39,12 +48,14 @@ DECIDED=0
 STATE_DIR=""
 STATE_FILE=""
 S_JSON='{}'
+HB_PID=""
 
 # Every way out is exit 0: a block is the JSON on stdout, never an exit code (exit 2 would block too). An error before a decision is
 # recorded as hook-error, best effort, and the stop is allowed.
 on_exit() {
   local rc=$?
   trap - EXIT
+  [ -z "$HB_PID" ] || kill "$HB_PID" 2>/dev/null || true
   if [ "$rc" -ne 0 ] && [ "$DECIDED" -eq 0 ] && [ -n "$STATE_FILE" ]; then
     { printf '{"calls":1,"blocks":0,"spent_s":0,"outcome":"hook-error","groups":[],"waived":[],"sigs":{}}\n' > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE" \
       && printf '%s allow (hook-error): the hook failed with exit %s\n' "$(date -u +%H:%M:%S)" "$rc" >> "$STATE_DIR/stop-hook.log"; } 2>/dev/null || true
@@ -78,11 +89,23 @@ if [ -n "$RUN_AS" ] && [ "$(id -un)" != "$RUN_AS" ]; then DECIDED=1; exit 0; fi
 STATE_DIR="$(conf_get STATE_DIR)"
 [ -n "$STATE_DIR" ] && [ -d "$STATE_DIR" ] || exit 1
 STATE_FILE="$STATE_DIR/state.json"
+# A heartbeat for the round's stall watchdog (agent-round.sh run): the checks below are silent in the CLI's transcript for minutes (`pnpm tc` takes up to
+# 600 s), which is no stall. The loop ends with this script, however it ends (it checks for its parent), and holds none of the hook's pipes.
+HOOK_PID=$$
+( while kill -0 "$HOOK_PID" 2>/dev/null; do printf 'stop %s\n' "$(date +%s)" >> "$STATE_DIR/heartbeat" 2>/dev/null || true; sleep "${AGENT_HEARTBEAT_EVERY:-30}"; done ) < /dev/null > /dev/null 2>&1 &
+HB_PID=$!
+disown "$HB_PID" 2>/dev/null || true
 DEPS="$(conf_get DEPS)"
 UPSTREAM="$(conf_get UPSTREAM)"
 MAX_BLOCKS="$(num_or "${AGENT_STOP_MAX_BLOCKS:-}" 6)"
 BUDGET="$(num_or "${AGENT_STOP_BUDGET_SECONDS:-}" 1200)"
 CHECK_TIMEOUT="$(num_or "${AGENT_STOP_CHECK_TIMEOUT:-}" 600)"
+E2E_WRAPPER="$(conf_get E2E_WRAPPER)"
+E2E_BUDGET="$(num_or "${AGENT_STOP_E2E_BUDGET_SECONDS:-}" 1800)"
+E2E_TIMEOUT="$(num_or "${AGENT_STOP_E2E_TIMEOUT:-}" 900)"
+E2E_MIN="$(num_or "${AGENT_STOP_E2E_MIN_SECONDS:-}" 300)"
+E2E_SPECS_FILE="$HOOK_DIR/e2e-specs.txt"
+E2E_ELAPSED=0 # the seconds of this run that the wrapper took: charged to the e2e budget, not to the budget of the cheap checks
 FILES_TSV="$HOOK_DIR/files.tsv"
 CHECK_TSV="$FILES_TSV" # the files groups 1 and 2 read: files.tsv itself, or (a repair round) its short kinds plus what changed, see prepare_scope
 SCOPE_TXT=""           # every path a typecheck error may be in, one per line
@@ -120,6 +143,7 @@ marker_hit() { # KIND PATH
 # A check sets CHECK to pass | fail | timeout | budget | oos (red, but only outside the files the round may edit) | skip, and for fail FAIL_TEXT.
 CHECK=pass
 FAIL_TEXT=""
+FAIL_SIG="" # a check whose text changes from run to run (a timing, a path) sets this to a stable signature of the failure
 
 check_conflict_markers() {
   local kind p bad="" n=0
@@ -203,6 +227,51 @@ $(printf '%s\n' "$missing" | sed 's/^/- /' | trunc_bytes 3000)"
   fi
 }
 
+# check_e2e: run the specs that were red in the previous macOS check through agent-e2e. Skipped (never a block) when there is nothing to run it on: no
+# list, no wrapper, no Xvfb, a refusal of the wrapper (exit 2), or any exit code it does not know.
+check_e2e() {
+  local -a specs=()
+  local p remaining limit out="" rc=0 t0 spent first tsv
+  CHECK=pass; FAIL_TEXT=""; FAIL_SIG=""
+  [ -s "$E2E_SPECS_FILE" ] && [ -n "$E2E_WRAPPER" ] && [ -x "$E2E_WRAPPER" ] || { CHECK=skip; return 0; }
+  command -v xvfb-run >/dev/null 2>&1 || { CHECK=skip; return 0; }
+  while IFS= read -r p; do
+    case "$p" in tests/e2e/*.spec.ts) [ "${#specs[@]}" -ge 8 ] || specs+=("$p") ;; esac
+  done < "$E2E_SPECS_FILE"
+  [ "${#specs[@]}" -gt 0 ] || { CHECK=skip; return 0; }
+  spent="$(jq -r '(.e2e_spent_s // 0) | if type == "number" then floor else 0 end' <<<"$S_JSON")"
+  remaining=$((E2E_BUDGET - spent))
+  if [ "$remaining" -lt "$E2E_MIN" ]; then CHECK=budget; return 0; fi
+  limit="$E2E_TIMEOUT"; if [ "$remaining" -lt "$limit" ]; then limit="$remaining"; fi
+  note "check e2e: running ${#specs[@]} spec file(s) through agent-e2e, limit ${limit}s (e2e budget used so far ${spent}s of ${E2E_BUDGET}s)"
+  t0="$(date +%s)"
+  out="$(AGENT_E2E_TIMEOUT="$limit" "$E2E_WRAPPER" "${specs[@]}" 2> /dev/null < /dev/null | trunc_bytes 12000)" || rc=$?
+  E2E_ELAPSED=$(($(date +%s) - t0))
+  sj --argjson s $((spent + E2E_ELAPSED)) '.e2e_spent_s = $s | .e2e_runs = ((.e2e_runs // 0) + 1)'
+  first="${out%%$'\n'*}"
+  case "$rc" in
+    0) return 0 ;;
+    1 | 3)
+      case "$first" in *"TIMED OUT"*) CHECK=timeout; FAIL_TEXT="e2e"; return 0 ;; esac
+      CHECK=fail
+      FAIL_TEXT="$(printf '%s\n' "$out" | trunc_bytes 3800)"
+      # The signature of the failure, for the no-progress waiver. The digest cannot be signed as it is: Playwright prints a duration on its totals
+      # (`2 failed, 29 passed (17.0m)`) and the call log counts retries, so it differs on every run of the same failure. The wrapper's failures.tsv
+      # lists each failed test as its spec, title, first error line and failing source line, and nothing that changes between two runs; the line and
+      # column of the test are left out, because an edit above it moves them. A test that gets past its first red assertion and fails at the next one
+      # has another source line: that is progress, not a repeat. Without that file (a build that failed: NOT RUN) the digest is signed with its
+      # timings removed.
+      tsv="$STATE_DIR/e2e/last-failures.tsv"
+      if [ -f "$tsv" ] && [ ! -L "$tsv" ] && [ -s "$tsv" ]; then
+        FAIL_SIG="$(trunc_bytes 65536 < "$tsv" | sed -E 's/^([^:[:space:]]+):[0-9]+:[0-9]+/\1/' | LC_ALL=C sort | cksum | tr -d ' ')"
+      else
+        FAIL_SIG="$(sig_of "$(printf '%s\n' "$out" | sed -E -e '/^# elapsed/d' -e 's/\([0-9.]+(ms|s|m|h)\)//g')")"
+      fi
+      ;;
+    *) CHECK=skip ;;
+  esac
+}
+
 sig_of() { printf '%s' "$1" | cksum | tr -d ' ' ; }
 
 # prepare_scope: set CHECK_TSV and SCOPE_TXT (see the header). No loop here walks files.tsv line by line: it is cut, awk'ed and looked up in bulk.
@@ -242,7 +311,7 @@ S_CALLS=$((S_CALLS + 1))
 sj --argjson c "$S_CALLS" --argjson b "$S_BLOCKS" '.calls = $c | .blocks = $b | .groups = (.groups // []) | .waived = (.waived // []) | .sigs = (.sigs // {})'
 
 finish_state() { # OUTCOME: the time this run took is added to the budget
-  sj --arg o "$1" --argjson s $((S_SPENT + $(date +%s) - START)) '.outcome = $o | .spent_s = $s'
+  sj --arg o "$1" --argjson s $((S_SPENT + $(date +%s) - START - E2E_ELAPSED)) '.outcome = $o | .spent_s = $s'
   save_state
 }
 allow() { # OUTCOME WHY
@@ -256,18 +325,18 @@ if [ "$S_SPENT" -ge "$BUDGET" ]; then allow time-budget "the time budget of ${BU
 
 prepare_scope
 result=green
-for g in conflict_markers lint_caps typecheck lost_lines; do
+for g in conflict_markers lint_caps typecheck lost_lines e2e; do
   name="${g//_/-}"
   if jq -e --arg g "$name" '.waived | index($g)' <<<"$S_JSON" >/dev/null; then result=no-progress; continue; fi
-  CHECK=pass; FAIL_TEXT=""
+  CHECK=pass; FAIL_TEXT=""; FAIL_SIG=""
   "check_$g"
   case "$CHECK" in
     pass | skip) ;;
     oos) if [ "$result" = green ]; then result="out-of-scope"; fi; note "check $name: $FAIL_TEXT" ;;
     timeout) allow check-timeout "$name hit its time limit; not blocking on a check that cannot finish"; exit 0 ;;
-    budget) allow time-budget "less than 10s of the ${BUDGET}s budget is left, too little to run $name; the check was not run"; exit 0 ;;
+    budget) allow time-budget "too little of the time budget is left to run $name (the cheap checks have ${BUDGET}s, e2e ${E2E_BUDGET}s with at least ${E2E_MIN}s per run); the check was not run"; exit 0 ;;
     fail)
-      sig="$(sig_of "$FAIL_TEXT")"
+      sig="${FAIL_SIG:-$(sig_of "$FAIL_TEXT")}"
       if [ "$(jq -r --arg g "$name" '.sigs[$g] // ""' <<<"$S_JSON")" = "$sig" ]; then
         # The same failure right after a block: the model tried and nothing changed. Do not keep refusing the stop for it, and do not let
         # it hide the checks after it.
@@ -292,6 +361,7 @@ $FAIL_TEXT
             reason="${reason}Bring each file under its cap without splitting it or dropping behaviour: merge duplicated lines and remove dead code, then run pnpm exec oxfmt --write on it. If you cannot get under the cap after an honest try, finish again unchanged and say so in your report."
           fi ;;
         lost_lines) reason="${reason}Your report is checked by a script. Put your FINAL message (the report) in this exact shape, one line per file above, each line starting at the beginning of a line with no bullet and no backticks: LOST-LINES <file>: restored in <path> | already provided by <path> | left, because <reason>. Copy <file> letter for letter from the list above, never from memory. Read upstream's new file first and decide; do not write a line you have not checked." ;;
+        e2e) reason="${reason}These Playwright specs failed in the previous check on macOS and are still red when run here (Linux under Xvfb, a proxy for it). A spec is one long test with many steps and only its FIRST red assertion is shown: search the WHOLE spec file and its helpers for every place that makes the same assumption, fix them all in one change, run agent-e2e on the specs yourself, then finish again. If what is left is only a Linux layout, scroll or focus difference that your edits cannot have caused, say so in your report (name the spec and the assertion) and finish again: a failure that does not change is waived." ;;
         typecheck) reason="${reason}Fix these errors in the files you may edit (for a missing import, find where upstream defines it), run pnpm tc again, then finish. If an error is outside what you may edit, say so in your report." ;;
       esac
       DECIDED=1

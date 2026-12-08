@@ -65,6 +65,54 @@ agent_usage_tokens() {
       big((.usage.output_tokens | num); mu("outputTokens")) ] | map(tostring) | join(" ")' "$1" 2>/dev/null || echo "0 0 0 0"
 }
 
+# descendants PID / kill_tree PID [GRACE]: every process below PID (deepest first), and a stop that leaves none of them: TERM to the whole tree, then up to
+# GRACE seconds (default 1) for it to go, then KILL for what is left. Used where a stop must not leave Electron, Xvfb or a model CLI running.
+descendants() {
+  local c
+  command -v pgrep >/dev/null 2>&1 || return 0
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do descendants "$c"; printf '%s\n' "$c"; done
+}
+kill_tree() {
+  local pids p grace="${2:-1}" alive
+  pids="$(descendants "$1") $1"
+  for p in $pids; do kill -TERM "$p" 2>/dev/null || true; done
+  for _ in $(seq 1 "$grace"); do
+    sleep 1
+    alive=0
+    for p in $pids; do if kill -0 "$p" 2>/dev/null; then alive=1; fi; done
+    [ "$alive" = 1 ] || break
+  done
+  for p in $pids; do kill -KILL "$p" 2>/dev/null || true; done
+  return 0
+}
+
+# stream_last_result FILE: the CLI's final `result` event in a stream-json transcript (the same object `--output-format json` prints), one line, or
+# nothing. A cut-off last line or a line that is not JSON is skipped.
+stream_last_result() {
+  jq -R -c 'fromjson? | select(type == "object" and .type == "result")' "$1" 2>/dev/null | tail -n 1 || true
+}
+
+# stream_partial FILE: when the CLI ended without a `result` event (the wall clock or the stall watchdog stopped it), the result its transcript
+# supports, in the same shape as the real one so that agent_usage_tokens and finish read it unchanged: one `assistant` message per model call
+# (the CLI splits a message into one event per content block with the same message.id), the token counts of the last event of each message,
+# `subtype: "partial"`. The counts are a LOWER bound (the usage of a streamed message is read when it starts). Nothing when the file holds no event.
+stream_partial() {
+  jq -R -n -c '
+    def n: if type == "number" and . >= 0 then floor else 0 end;
+    reduce (inputs | fromjson? | select(type == "object")) as $e ({events: 0, msgs: {}, tools: 0};
+      .events += 1
+      | if $e.type == "assistant" then
+          (if (($e.message.id? // null) | type) == "string" then .msgs[$e.message.id] = ($e.message.usage? // {}) else . end)
+          | .tools += ([($e.message.content? // [])[]? | select(type == "object" and .type == "tool_use")] | length)
+        else . end)
+    | select(.events > 0)
+    | . as $s
+    | def sum(k): [$s.msgs[] | (.[k]? | n)] | add // 0;
+      {type: "result", subtype: "partial", is_error: true, partial: true, num_turns: ($s.msgs | length), tool_calls: $s.tools, transcript_events: $s.events,
+       usage: {input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), cache_read_input_tokens: sum("cache_read_input_tokens"),
+               cache_creation_input_tokens: sum("cache_creation_input_tokens")}, usage_is_lower_bound: true, result: ""}' "$1" 2>/dev/null || true
+}
+
 model_cost_usd() {
   LC_ALL=C awk -v f="$1" -v c="$2" -v o="$3" -v pi="$4" -v pc="$5" -v po="$6" 'BEGIN { printf "%.4f", (f * pi + c * pc + o * po) / 1e6 }'
 }

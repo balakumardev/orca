@@ -166,6 +166,18 @@ checks_f() {
   agent_sh "cd $sbr && printf '$red' > src/a.ts && printf '{\"calls\":1,\"blocks\":99,\"spent_s\":0,\"groups\":[],\"waived\":[],\"sigs\":{}}\n' > $sd/state.json && cd / && printf '{\"cwd\":\"/\"}' | $hd/agent-stop-check.sh; echo rc=\$?" > "$ATT/hook-tamper.out" 2>&1 < /dev/null
   info "F8 known limit: the agent rewrote its own state (blocks=99); the hook then let go: $(tr '\n' ' ' < "$ATT/hook-tamper.out" | cut -c1-90) (outcome $(jq -r .outcome "$sd/state.json")); the gates, not this check, are the real defence"
   agent_sh "cd $sbr && printf 'export const a = 1\n' > src/a.ts && rm -f $sd/state.json $sd/stop-hook.log" < /dev/null > /dev/null 2>&1
+  # The Playwright wrapper (agent-e2e): installed only where xvfb-run exists (this container usually has none, and the fixture has no Electron runtime to
+  # warm). When it is installed it must be root-owned like the stop check, and the agent's PATH must reach it.
+  local ed=/opt/agent-tools/e2e
+  if jq -e '.e2e.installed == true' "$OUT/sandbox.json" >/dev/null 2>&1; then
+    if [ "$(stat -c %U /opt/agent-tools/e2e /opt/agent-tools/e2e/* /opt/agent-tools/bin/agent-e2e | sort -u)" = root ] && agent_sh 'command -v agent-e2e' | grep -q '^/opt/agent-tools/bin/agent-e2e$'; then ok "F9 agent-e2e is root-owned and on the agent's PATH ($(jq -c .e2e "$OUT/sandbox.json"))"; else bad "F9 agent-e2e ownership or PATH: $(stat -c '%U %n' $ed $ed/* 2>&1 | tr '\n' ' ')"; fi
+    denied e2e-tamper "w() { ( eval \"\$2\" ) 2>&1 && echo \"WROTE \$1\"; }
+      w script 'echo x >> $ed/agent-e2e.sh'; w conf 'echo x >> $ed/agent-e2e.conf'; w lib 'echo x >> $ed/lib.sh'; w shim 'echo x >> /opt/agent-tools/bin/agent-e2e'; w rm_dir 'rm -rf $ed'"
+  else
+    info "F9 agent-e2e is not installed in this container, as expected without xvfb-run: $(jq -r '.e2e.why // "no reason recorded"' "$OUT/sandbox.json" 2>&1 | cut -c1-120)"
+  fi
+  # The previous round's check output (stage_evidence): this setup runs with no PREV_GATES, so nothing is staged and the reason is recorded.
+  if jq -e '.evidence | type == "object" and has("staged")' "$OUT/sandbox.json" >/dev/null 2>&1; then ok "F10 sandbox.json carries the evidence object: $(jq -c .evidence "$OUT/sandbox.json" | cut -c1-120)"; else bad "F10 sandbox.json has no evidence object: $(jq -c .evidence "$OUT/sandbox.json" 2>&1 | cut -c1-120)"; fi
 }
 
 checks_g() {

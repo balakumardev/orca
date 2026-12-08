@@ -1,0 +1,73 @@
+  ✓  25 [electron-headless] › tests/e2e/worktree-jump-palette-folders.spec.ts:69:5 › Cmd+J lists unregistered folders in a configured location and opens them with Enter (41.8s)
+  ✘  26 [electron-headless] › tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts:89:5 › Cmd+J shows where a new worktree can be made: footer, key hint on the highlighted row, Create group, Folders (33.2s)
+  ✘  27 [electron-headless] › tests/e2e/worktree-jump-palette-project-create.spec.ts:112:5 › Cmd+J starts a worktree in a project from the keyboard, with a name typed in the palette (1.0m)
+  ✓  28 [electron-headless] › tests/e2e/worktree-jump-palette-remote-folders.spec.ts:15:5 › opens a same-path Cmd+J folder only on the selected paired computer (40.7s)
+  ✓  29 [electron-headless] › tests/e2e/worktree-jump-palette-sessions.spec.ts:305:1 › Cmd+J lists transcript hits after Workspaces and Folders and resumes a closed one in its own workspace (58.5s)
+  ✓  30 [electron-headless] › tests/e2e/worktree-jump-palette-sessions.spec.ts:520:1 › Cmd+J resumes a closed session in a new terminal of its workspace when Claude opens as CLI (28.1s)
+  ✓  31 [electron-headless] › tests/e2e/worktree-jump-palette-sessions.spec.ts:562:1 › Cmd+J shows no Sessions section and asks the index nothing while Agent Session History search is off (22.3s)
+[e2e] Cleaned up test repo at /private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/orca-e2e-repo-0IiYR9
+
+
+  1) [electron-headless] › tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts:89:5 › Cmd+J shows where a new worktree can be made: footer, key hint on the highlighted row, Create group, Folders › the key hint follows the highlight and moves nothing 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  getByRole('dialog', { name: 'Jump to...' }).locator('[cmdk-item][data-value^="8:worktree"]').nth(1)
+    Expected: "true"
+    Received: "false"
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveAttribute" getByRole('dialog', { name: 'Jump to...' }).locator('[cmdk-item][data-value^="8:worktree"]').nth(1) with timeout 10000ms
+      - waiting for getByRole('dialog', { name: 'Jump to...' }).locator('[cmdk-item][data-value^="8:worktree"]').nth(1)
+        23 × locator resolved to <div cmdk-item="" role="option" id="radix-_r_5s_" aria-disabled="false" aria-selected="false" data-disabled="false" data-selected="false" data-slot="command-item" data-value="8:worktree168:local|b362cd1f-ef22-4eed-8fbe-704f7926672a::/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/orca-e2e-userdata-N4wocV/home/orca/workspaces/acme-web/docs-refresh" class="relative select-none text-sm outline-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events…>…</div>
+           - unexpected value "false"
+
+
+      174 |
+      175 |     await input.press('ArrowDown')
+    > 176 |     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
+          |                               ^
+      177 |     await expect(chips(palette)).toHaveCount(1)
+      178 |     await expect(rows.nth(1).locator('[data-slot="palette-new-worktree-chip"]')).toBeVisible()
+      179 |     expect(await rowGeometry(palette)).toEqual(first)
+        at /Users/runner/work/orca/orca/repo/tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts:176:31
+        at /Users/runner/work/orca/orca/repo/tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts:163:3
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/worktree-jump-palette-new--4f4ae-ed-row-Create-group-Folders-electron-headless/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/worktree-jump-palette-new--4f4ae-ed-row-Create-group-Folders-electron-headless/error-context.md
+
+  2) [electron-headless] › tests/e2e/worktree-jump-palette-project-create.spec.ts:112:5 › Cmd+J starts a worktree in a project from the keyboard, with a name typed in the palette › the New worktree row opens a name step; Esc returns to the search text; a name and Enter create and open it 
+
+    Error: expect(received).toMatchObject(expected)
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+    -   "isActive": true,
+    +   "isActive": false,
+      }
+
+    Call Log:
+    - Timeout 10000ms exceeded while waiting on the predicate
+
+      321 |     await expect
+      322 |       .poll(() => readCreatedWorktree(orcaPage, 'acme-api', 'login-fix'))
+    > 323 |       .toMatchObject({
+          |        ^
+      324 |         isActive: true
+      325 |       })
+      326 |     const created = await readCreatedWorktree(orcaPage, 'acme-api', 'login-fix')
+        at /Users/runner/work/orca/orca/repo/tests/e2e/worktree-jump-palette-project-create.spec.ts:323:8
+        at /Users/runner/work/orca/orca/repo/tests/e2e/worktree-jump-palette-project-create.spec.ts:282:3
+
+    Error Context: test-results/worktree-jump-palette-proj-c5009-a-name-typed-in-the-palette-electron-headless/error-context.md
+
+  2 failed
+    [electron-headless] › tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts:89:5 › Cmd+J shows where a new worktree can be made: footer, key hint on the highlighted row, Create group, Folders 
+    [electron-headless] › tests/e2e/worktree-jump-palette-project-create.spec.ts:112:5 › Cmd+J starts a worktree in a project from the keyboard, with a name typed in the palette 
+  29 passed (17.0m)

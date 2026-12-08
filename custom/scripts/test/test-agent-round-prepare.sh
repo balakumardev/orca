@@ -99,6 +99,8 @@ export PATH="$tmp/bin:$PATH"
 round() {
   local name="$1" mode="$2" stub="$3" n="$4" tier="$5" prev="${6:-}" gates="${7:-}" repo="$tmp/$1.repo" sd="${RS:-$scripts}"
   git clone -q --no-hardlinks "$src" "$repo"; git -C "$repo" checkout -q custom
+  # AFTER_CLONE_FILES: paths to create (empty, untracked) in the fresh clone, for a test that needs a file the fixture history does not have
+  local af; for af in ${AFTER_CLONE_FILES:-}; do mkdir -p "$repo/$(dirname "$af")"; : > "$repo/$af"; done
   printf '%s' "$stub" > "$tmp/bin/mode"
   local env_=(SYNC_OUT="$tmp/$name.out" TOOLS_DIR="$sd" ROUND="$n" MODE="$mode" TIER="$tier" RUNNER_TEMP="$tmp/$name.runner"
     UPSTREAM_SHA="$UPSTREAM_SHA" BASE_SHA="$BASE_SHA" BASE_BRANCH=custom BRANCH="sync/test-$name" LABEL=test TAG=v1.0.1 IS_TEST=true TAG_IS_RELEASE=false)
@@ -107,7 +109,7 @@ round() {
   mkdir -p "$tmp/$name.runner"; : > "$tmp/$name.summary"
   # An && chain: this subshell sits in an `||` list, where `set -e` is off, so every step must be chained to stop the next one.
   ( cd "$repo" \
-    && env "${env_[@]}" bash "$sd/agent-round.sh" prepare > "$tmp/$name.prepare.log" 2>&1 \
+    && env "${env_[@]}" ${PREPARE_SANDBOX:+AGENT_SANDBOX=1} bash "$sd/agent-round.sh" prepare > "$tmp/$name.prepare.log" 2>&1 \
     && env "${env_[@]}" OCGO_API_KEY="$FAKE_KEY" bash "$sd/agent-round.sh" run > "$tmp/$name.run.log" 2>&1 \
     && env "${env_[@]}" GITHUB_STEP_SUMMARY="$tmp/$name.summary" bash "$sd/agent-round.sh" finish > "$tmp/$name.finish.log" 2>&1
   ) || { bad "round $name ran to the end"; sed 's/^/    /' "$tmp/$name".*.log | tail -n 8; return 1; }
@@ -291,6 +293,64 @@ if (cd "$tmp/r0.repo" && SYNC_OUT="$tmp/r0.out" UPSTREAM_SHA="$UP2_SHA" BASE_SHA
   fi
 else
   bad "fixture: sync-merge.sh start made round 0"; sed 's/^/    /' "$tmp/r0.start.log" | tail -n 8
+fi
+
+# ---- (f) the Playwright specs that were red in the previous e2e gate ----------------------------------------------------------------------
+# red_e2e_specs reads the numbered failure headers of the e2e gate's full log (artifact gates-N-e2e/logs/e2e.log) and of its excerpts in gates.json. The
+# list goes to the prompt, to the stop check (stop-check-e2e-specs.txt) and only names files that exist in this work tree: the artifact is data.
+echo "red_e2e_specs: the failing specs of the e2e gate, checked against the work tree"
+real="$here/fixtures/gate-logs/playwright-list-real-e2e.txt"
+fe="$tmp/e2erepo"; mkdir -p "$fe/tests/e2e" "$fe/gates/gates-2-e2e/logs" "$fe/gates/gates-2-static" "$fe/elsewhere"
+printf 'x\n' > "$fe/tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts"
+printf 'x\n' > "$fe/tests/e2e/worktree-jump-palette-project-create.spec.ts"
+printf 'x\n' > "$fe/elsewhere/real.spec.ts"; ln -s "../elsewhere/real.spec.ts" "$fe/tests/e2e/linked.spec.ts"
+red_specs() { # GATES_DIR: the function, extracted from agent-round.sh, run in the scratch work tree
+  ( cd "$fe" && PREV_GATES="$1" bash -c '
+    set -euo pipefail
+    . "$1/lib.sh"
+    eval "$(awk "/^red_e2e_specs\\(\\)/,/^}/" "$1/agent-round.sh")"
+    red_e2e_specs' _ "$scripts" )
+}
+cp "$real" "$fe/gates/gates-2-e2e/logs/e2e.log"
+check "the specs named by the failure headers of the full log, in order, each once" test "$(red_specs "$fe/gates" | tr '\n' ' ')" = "tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts tests/e2e/worktree-jump-palette-project-create.spec.ts "
+check "no previous gates: an empty list and exit 0" test -z "$(cd "$fe" && PREV_GATES="" bash -c '. "$1/lib.sh"; eval "$(awk "/^red_e2e_specs\\(\\)/,/^}/" "$1/agent-round.sh")"; red_e2e_specs' _ "$scripts")"
+rm "$fe/gates/gates-2-e2e/logs/e2e.log"
+jq -n '{schema: 1, gates: [{id: "e2e", name: "e2e", status: "fail", exit_code: 1, seconds: 1, note: "", warnings: [], output_tail: "", details: "  1) [electron-headless] › tests/e2e/worktree-jump-palette-project-create.spec.ts:112:5 › Cmd+J starts a worktree"}]}' > "$fe/gates/gates-2-e2e/gates.json"
+check "with no full log, the excerpt in gates.json is read" test "$(red_specs "$fe/gates")" = "tests/e2e/worktree-jump-palette-project-create.spec.ts"
+printf '%s\n' \
+  '  1) [electron-headless] › tests/e2e/gone.spec.ts:3:5 › the file is not in this tree' \
+  '  2) [electron-headless] › tests/e2e/../../etc/evil.spec.ts:3:5 › leaves the directory' \
+  '  3) [electron-headless] › /etc/passwd.spec.ts:3:5 › an absolute path' \
+  '  4) [electron-headless] › tests/e2e/linked.spec.ts:3:5 › a symlink' \
+  '  5) [electron-headless] › src/not-a-spec.ts:3:5 › not under tests/e2e' \
+  '  6) [electron-headless] › tests/e2e/worktree-jump-palette-project-create.spec.ts:9:9 › the same file again' \
+  '    1) a line that is only indented text, not a header' > "$fe/forged.txt"
+mkdir -p "$fe/gates/gates-2-e2e/logs" && cp "$fe/forged.txt" "$fe/gates/gates-2-e2e/logs/e2e.log"
+check "a forged log: only an existing regular file under tests/e2e that is a *.spec.ts is kept" test "$(red_specs "$fe/gates")" = "tests/e2e/worktree-jump-palette-project-create.spec.ts"
+for i in $(seq 1 12); do printf 'x\n' > "$fe/tests/e2e/many-$i.spec.ts"; printf '  %s) [electron-headless] › tests/e2e/many-%s.spec.ts:1:1 › t\n' "$i" "$i"; done > "$fe/gates/gates-2-e2e/logs/e2e.log"
+check "at most 8 specs are handed on" test "$(red_specs "$fe/gates" | wc -l | tr -d ' ')" = 8
+
+echo "round 2 (repair): the failed specs go to the prompt and to the stop check"
+mkdir -p "$tmp/gates-e2e/gates-1-e2e/logs" "$tmp/gates-e2e/gates-1-static"
+cp "$real" "$tmp/gates-e2e/gates-1-e2e/logs/e2e.log"
+jq -n '{schema: 1, mode: "sync", gates: [{id: "e2e", name: "e2e", status: "fail", exit_code: 1, seconds: 1, note: "", warnings: [], output_tail: "29 passed", details: "2 failed"}]}' > "$tmp/gates-e2e/gates-1-e2e/gates.json"
+if [ -s "$tmp/r1b.out/merge.bundle" ]; then
+  if AFTER_CLONE_FILES="tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts tests/e2e/worktree-jump-palette-project-create.spec.ts" PREPARE_SANDBOX=1 round r2e repair noop 2 flash r1b "$tmp/gates-e2e"; then
+    pe="$tmp/r2e.out/agent-prompt.txt"
+    check "stop-check-e2e-specs.txt lists the two specs" test "$(tr '\n' ' ' < "$tmp/r2e.out/stop-check-e2e-specs.txt")" = "tests/e2e/worktree-jump-palette-new-worktree-discovery.spec.ts tests/e2e/worktree-jump-palette-project-create.spec.ts "
+    check "the prompt names them under the failing checks" bash -c "grep -q -F 'Playwright spec files that failed in the previous e2e check' '$pe' && grep -q -F -- '- tests/e2e/worktree-jump-palette-project-create.spec.ts' '$pe'"
+    check "a sandboxed repair round with red specs gets the whole-spec rule and agent-e2e" bash -c "grep -q -F 'PLAYWRIGHT FAILURES' '$pe' && grep -q -F 'search the WHOLE spec file' '$pe' && grep -q -F 'agent-e2e tests/e2e/' '$pe'"
+    check "the Playwright ban of the old prompt is gone, the raw command is still banned" bash -c "! grep -q 'there is no display here' '$pe' && grep -q -F 'or \`npx playwright\` yourself' '$pe'"
+    check "the failing-gates block is still bounded" test "$(block_bytes "$pe" '^CHECK OUTPUT' '^FINISH by printing')" -le 28800
+  fi
+  if round r2f repair noop 2 flash r1b "$tmp/gates-e2e"; then
+    pf="$tmp/r2f.out/agent-prompt.txt"
+    check "a round without the sandbox is not told about agent-e2e" test -z "$(grep -F -e 'agent-e2e' -e 'PLAYWRIGHT FAILURES' "$pf" || true)"
+    check "specs that do not exist in the work tree are not handed on (empty list, no block)" bash -c "test ! -s '$tmp/r2f.out/stop-check-e2e-specs.txt' && ! grep -q 'Playwright spec files that failed' '$pf'"
+  fi
+  if round r1c first resolve 1 flash "" ""; then
+    check "a first round has no list of red specs" test ! -s "$tmp/r1c.out/stop-check-e2e-specs.txt"
+  fi
 fi
 
 exit "$([ "$fails" -eq 0 ] && echo 0 || echo 1)"
