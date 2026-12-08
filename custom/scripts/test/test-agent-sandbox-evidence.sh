@@ -3,7 +3,7 @@
 # round's FULL check logs (gates-N-static, gates-N-e2e artifacts) and the failure evidence of its Playwright specs (e2e-results-N artifact) are copied
 # into $AGENT_TOOLS_DIR/evidence, outside the sandbox copy, so the model can read what the 28000 byte excerpt cuts.
 # Covers: present (layout, index, what is kept and what is not), missing and empty input, oversized input (the tail of a long log, the total cap, the
-# file cap, the PNG cap), hostile input (links, odd names, secret shapes), and that `collect` can never copy it back. No privilege change
+# file cap, no PNG), hostile input (links, odd names, secret shapes), and that `collect` can never copy it back. No privilege change
 # (AGENT_SANDBOX_SUDO=none), every directory in a temp dir. Run: bash custom/scripts/test/test-agent-sandbox-evidence.sh   (needs jq, perl)
 set -euo pipefail
 
@@ -49,10 +49,10 @@ echo "present: the logs, the summaries and the failure evidence, nothing else"
 fixture ok
 stage ok
 ev="$tmp/ok.tools/evidence"
-check "the object says staged, with the directory, the file count and the byte count" jq -e --arg d "$ev" '.staged == true and .dir == $d and .files == 8 and .bytes > 100 and .cut == false' "$tmp/ok.json"
+check "the object says staged, with the directory, the file count and the byte count" jq -e --arg d "$ev" '.staged == true and .dir == $d and .files == 7 and .bytes > 100 and .cut == false' "$tmp/ok.json"
 check "each check artifact keeps gates.json, summary.md and its logs under its own name" bash -c "cd '$ev' && test -f gates/gates-1-static/gates.json && test -f gates/gates-1-static/summary.md && test -f gates/gates-1-static/logs/unit.log && test -f gates/gates-1-static/logs/unit.details.txt && test -f gates/gates-1-e2e/logs/e2e.log && test -f gates/gates-1-e2e/gates.json"
 check "a short log is complete" test "$(wc -l < "$ev/gates/gates-1-static/logs/unit.log" | tr -d ' ')" = 50
-check "the page snapshot and the screenshot of the failed test are kept" bash -c "cd '$ev/e2e-results/worktree-jump-palette-new--4f4ae-electron-headless' && test -f error-context.md && test -f test-failed-1.png"
+check "the page snapshot of the failed test is kept and its screenshot is not" bash -c "cd '$ev/e2e-results/worktree-jump-palette-new--4f4ae-electron-headless' && test -f error-context.md && test ! -e test-failed-1.png"
 check "videos, traces, seeded repo files, the candidate and other notes are not kept" bash -c "cd '$ev' && ! find . -name '*.webm' -o -name '*.zip' -o -name merge.bundle -o -name notes.md -o -name README.md | grep -q ."
 check "INDEX.txt lists every staged file with its size, and itself is not in it" bash -c "cd '$ev' && test \"\$(grep -c . INDEX.txt)\" = 8 && grep -q '^50[0-9]* gates/gates-1-static/logs/unit.log\$' INDEX.txt || grep -q ' gates/gates-1-static/logs/unit.log\$' INDEX.txt"
 check "the evidence is outside the sandbox copy and the sandbox directory, so collect cannot reach it" bash -c "case '$ev' in '$tmp/ok.sb'/*) exit 1 ;; esac; test ! -e '$tmp/ok.sb/repo'"
@@ -69,7 +69,7 @@ stage onlygates
 check "only the check artifacts (no e2e-results artifact: nothing failed, or it was not uploaded): the logs are staged" bash -c "jq -e '.staged == true' '$tmp/onlygates.json' && test -f '$tmp/onlygates.tools/evidence/gates/gates-1-static/logs/unit.log' && test ! -d '$tmp/onlygates.tools/evidence/e2e-results'"
 fixture onlye2e; rm -rf "$tmp/onlye2e.gates"
 stage onlye2e
-check "only the e2e results: the screenshots are staged" bash -c "jq -e '.staged == true' '$tmp/onlye2e.json' && test -f '$tmp/onlye2e.tools/evidence/e2e-results/worktree-jump-palette-new--4f4ae-electron-headless/error-context.md'"
+check "only the e2e results: the page snapshots are staged" bash -c "jq -e '.staged == true' '$tmp/onlye2e.json' && test -f '$tmp/onlye2e.tools/evidence/e2e-results/worktree-jump-palette-new--4f4ae-electron-headless/error-context.md'"
 
 echo "oversized input"
 fixture big
@@ -89,13 +89,9 @@ for i in $(seq 1 450); do printf 'x\n' > "$tmp/many.gates/gates-1-static/logs/f$
 stage many
 check "at most 400 files" bash -c "jq -e '.files <= 400 and .cut == true' '$tmp/many.json'"
 fixture pngs
-for i in $(seq 1 40); do d="$tmp/pngs.e2e/t$i-electron-headless"; mkdir -p "$d"; printf '\x89PNG fake %s' "$i" > "$d/test-failed-1.png"; done
+for i in $(seq 1 40); do d="$tmp/pngs.e2e/t$i-electron-headless"; mkdir -p "$d"; printf '\x89PNG fake %s' "$i" > "$d/test-failed-1.png"; printf 'snapshot %s\n' "$i" > "$d/error-context.md"; done
 stage pngs
-check "at most 30 screenshots" bash -c "test \"\$(find '$tmp/pngs.tools/evidence/e2e-results' -name '*.png' | wc -l | tr -d ' ')\" -le 30"
-fixture bigpng
-head -c 3000000 /dev/zero > "$tmp/bigpng.e2e/worktree-jump-palette-new--4f4ae-electron-headless/test-failed-1.png"
-stage bigpng
-check "a screenshot over 1.5 MB is left out" bash -c "test ! -e '$tmp/bigpng.tools/evidence/e2e-results/worktree-jump-palette-new--4f4ae-electron-headless/test-failed-1.png' && test -f '$tmp/bigpng.tools/evidence/e2e-results/worktree-jump-palette-new--4f4ae-electron-headless/error-context.md'"
+check "no screenshot is ever staged, whatever its size or number" bash -c "test \"\$(find '$tmp/pngs.tools/evidence' -name '*.png' | wc -l | tr -d ' ')\" -eq 0 && test \"\$(find '$tmp/pngs.tools/evidence/e2e-results' -name error-context.md | wc -l | tr -d ' ')\" -ge 40"
 
 echo "hostile input: data from a CI job"
 fixture hostile

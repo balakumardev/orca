@@ -447,8 +447,8 @@ cmd_run() {
         printf 'The check output above is cut. The complete output of the previous round is in %s, read-only for you:\n' "$ev_dir"
         printf -- '- INDEX.txt lists every file with its size.\n'
         printf -- '- gates/<gates-N-static or gates-N-e2e>/logs/<check>.log is the whole output of one check (a very long one keeps its last 3 MB); gates.json and summary.md next to it.\n'
-        printf -- '- e2e-results/<test folder>/error-context.md and *.png are the page snapshot and the screenshot of each Playwright test that failed there.\n'
-        printf 'Search them with grep first, then read a part with the Read tool (offset and limit); look at a screenshot with the Read tool. Do not read a whole log.\n'
+        printf -- '- e2e-results/<test folder>/error-context.md is the page snapshot (text) of each Playwright test that failed there.\n'
+        printf 'Search them with grep first, then read a part with the Read tool (offset and limit). Do not read a whole log.\n'
       } > "$prompt_file"
     fi
   fi
@@ -501,7 +501,7 @@ cmd_run() {
   if [ "$sandbox" = 1 ]; then
     # Every tool, Bash without a restriction: what a command can do is bounded by the OS user it runs as, not by a list of command names.
     claude_args+=(--tools "Read,Edit,Write,Grep,Glob,Bash" --allowedTools "Read,Edit,Write,Grep,Glob,Bash")
-    # --restricted confines the file tools (Read of a screenshot, Grep, Glob) to the working directory, --add-dir included: the staged evidence is
+    # --restricted confines the file tools (Read, Grep, Glob) to the working directory, --add-dir included: the staged evidence is
     # outside the sandbox copy on purpose, so it is added. It stays read-only for the agent: the directory and its files belong to root.
     [ "$ev_ok" != 1 ] || claude_args+=(--add-dir "$ev_dir")
   else

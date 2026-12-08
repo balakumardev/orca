@@ -11,7 +11,7 @@
 #   playwright  xvfb-run --auto-servernum npx playwright test SPEC... --config tests/playwright.config.ts --project=electron-headless
 #               --workers=1 --trace=off --reporter=list     (the gate's command; ORCA_BACKGROUND_LAUNCH=1 SKIP_BUILD=1)
 # and prints: the verdict (GREEN, RED, or NOT RUN with the stage that failed: no spec ran then, fix that first), the counts, per failing test its
-# title, the failing line and the first error lines (gate_details e2e), and the absolute paths of each failure's error-context.md and screenshot
+# title, the failing line and the first error lines (gate_details e2e), and the absolute paths of each failure's error-context.md (a text page snapshot; no screenshot: the model is not known to accept images)
 # for the model to Read. The full log of the run is kept in a file whose path is on the last line (a `# ` line: the stop check ignores those).
 # Exit: 0 green, 1 red, 3 not run (a stage failed or timed out), 2 refused (bad arguments, wrong user, no Xvfb, not installed).
 #
@@ -204,7 +204,6 @@ printf '%s\n' "$VERDICT" > "$E2E_DIR/last-verdict"
 # The files to read, from the Playwright log (absolute: the model reads them with the Read tool).
 evidence() {
   { sed -n -E 's/^[[:space:]]*Error Context: (test-results\/[^[:space:]]+)$/\1/p' "$PW_CLEAN"
-    sed -n -E 's/^[[:space:]]+(test-results\/[^[:space:]]+\.png)$/\1/p' "$PW_CLEAN"
   } | awk '!seen[$0]++' | while IFS= read -r f; do
     case "$f" in *..*) continue ;; esac
     if [ -f "$REPO/$f" ]; then printf '%s\n' "$REPO/$f"; fi

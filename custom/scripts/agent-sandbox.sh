@@ -142,7 +142,7 @@ install_e2e() { # the e2e object of sandbox.json, always
 # ---- the previous round's FULL check output, for the agent to read ---------------------------------------------------------------------------
 # The prompt carries only excerpts of the failing checks (a block of 28000 bytes). The complete logs of the previous round's checks (the gates-N-static and
 # gates-N-e2e artifacts: gates.json, summary.md, logs/*.log) and the failure evidence of its Playwright specs (the e2e-results-N artifact: each test's
-# error-context.md and screenshot) are staged here, under $AGENT_TOOLS_DIR/evidence: ROOT-OWNED and read-only for the agent, and OUTSIDE the sandbox copy,
+# error-context.md; screenshots are deliberately NOT staged: the model behind the key proxy is not known to accept image blocks, and one refused Read could end a round) are staged here, under $AGENT_TOOLS_DIR/evidence: ROOT-OWNED and read-only for the agent, and OUTSIDE the sandbox copy,
 # so `collect` can never copy them back into the tree. Everything is data from a CI job: only regular files with plain names are taken (never a link),
 # only the kinds listed here, a long log keeps its LAST AGENT_EVIDENCE_LOG_BYTES (3 MB), the whole directory stays under AGENT_EVIDENCE_MAX_BYTES (24 MB) and
 # 400 files, and text is redacted (token shapes, bearer values, private keys) as it is copied. Fail open: no input, or any failure, means no evidence.
@@ -183,7 +183,7 @@ stage_one() {
   return 0
 }
 stage_evidence_core() {
-  local gates="${PREV_GATES:-}" e2e="${PREV_E2E_RESULTS:-}" ev="$AGENT_TOOLS_DIR/evidence" d f rel npng=0
+  local gates="${PREV_GATES:-}" e2e="${PREV_E2E_RESULTS:-}" ev="$AGENT_TOOLS_DIR/evidence" d f rel
   [ -d "$gates" ] || [ -d "$e2e" ] || { echo "no previous check results were downloaded"; return 1; }
   case "$ev" in *[!A-Za-z0-9_./-]*) echo "an unsafe character in the evidence path"; return 1 ;; esac
   STAGE_DIR="$(mktemp -d)"; STAGE_BYTES=0; STAGE_FILES=0; STAGE_CUT=false
@@ -204,11 +204,8 @@ stage_evidence_core() {
       rel="e2e-results/${f#"$e2e"/}"
       case "$f" in
         */error-context.md) stage_one "$f" "$rel" text 300000 ;;
-        *.png)
-          npng=$((npng + 1))
-          if [ "$npng" -le 30 ]; then stage_one "$f" "$rel" bin 1500000; else STAGE_CUT=true; fi ;;
       esac
-    done < <(find "$e2e" -maxdepth 4 -type f \( -name error-context.md -o -name '*.png' \) 2>/dev/null | sort)
+    done < <(find "$e2e" -maxdepth 4 -type f -name error-context.md 2>/dev/null | sort)
   fi
   if [ "$STAGE_FILES" -eq 0 ]; then rm -rf "$STAGE_DIR"; echo "the downloaded results held no log or evidence file this stage keeps"; return 1; fi
   (cd "$STAGE_DIR" && find . -type f | sort | while IFS= read -r f; do printf '%s %s\n' "$(wc -c < "$f" | tr -d ' ')" "${f#./}"; done) > "$STAGE_DIR.index" && mv "$STAGE_DIR.index" "$STAGE_DIR/INDEX.txt"
