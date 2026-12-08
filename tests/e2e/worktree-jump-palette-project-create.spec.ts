@@ -29,7 +29,18 @@ async function openPalette(page: Page): Promise<{ palette: Locator; input: Locat
   await page.evaluate(() => window.__store!.getState().openModal('worktree-palette'))
   const palette = page.getByRole('dialog', { name: 'Jump to...' })
   await expect(palette).toBeVisible()
+  // The opening frame paints the input and a skeleton; the results arrive after it, and their head is
+  // committed to the selection then, overwriting any key pressed before that.
+  await expect(palette.locator('[data-slot="palette-loading-skeleton"]')).toHaveCount(0)
   return { palette, input: palette.locator('[cmdk-input]') }
+}
+
+// The list filters on a deferred query, and the deferred render commits its head to the selection.
+// Type, then wait for that commit (the status line switches to "N results found.") before reading the
+// list or pressing keys, so a late head commit cannot overwrite the row this step armed.
+async function fillSearch(input: Locator, palette: Locator, query: string): Promise<void> {
+  await input.fill(query)
+  await expect(palette.locator('div[aria-live="polite"]')).toContainText(/\d+ results? found\./)
 }
 
 const worktreeRows = (palette: Locator): Locator =>
@@ -175,7 +186,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
 
   await test.step('a typed project name lists its workspaces, then a New worktree row, and Enter opens the workspace', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme-web')
+    await fillSearch(input, palette, 'acme-web')
     await expect(worktreeRows(palette)).toHaveCount(3)
     const row = newWorktreeRow(palette, 'acme-web')
     await expect(row).toHaveCount(1)
@@ -189,6 +200,8 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     )
     expect(order.slice(rowIndex + 1).some((value) => value.startsWith('8:worktree'))).toBe(false)
 
+    // A typed query may arm an Open Tab row first; highlight the workspace row this step relies on.
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     // The armed row is chosen by the search, so the footer names its project (no workspace is open yet).
     await expect(footerHints(palette).getByText('New worktree in acme-web')).toBeVisible()
@@ -241,7 +254,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
       })
     })
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme-web')
+    await fillSearch(input, palette, 'acme-web')
     await expect(worktreeRows(palette)).toHaveCount(3)
     // The task search waits 600 ms before it sends anything, so look after that.
     // ast-grep-ignore: test-no-real-time-wait -- asserting that no request is sent leaves no condition to wait on
@@ -254,7 +267,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
 
   await test.step('the New worktree rows end the list: after the workspaces and the Folders section, just above the plain Create row', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme')
+    await fillSearch(input, palette, 'acme')
     await expect(newWorktreeRow(palette, 'acme-web')).toHaveCount(1)
     await expect(newWorktreeRow(palette, 'acme-api')).toHaveCount(1)
     await expect(palette.getByText('Folders', { exact: true })).toBeVisible()
@@ -281,7 +294,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
 
   await test.step('the New worktree row opens a name step; Esc returns to the search text; a name and Enter create and open it', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme-api')
+    await fillSearch(input, palette, 'acme-api')
     const row = newWorktreeRow(palette, 'acme-api')
     await expect(row).toHaveAttribute('aria-selected', 'false')
     await arrowToRow(input, row)
@@ -341,8 +354,10 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
 
   await test.step('Cmd+Enter on a workspace row opens the name step for its project; Backspace on an empty name goes back', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('notes')
+    await fillSearch(input, palette, 'notes')
     await expect(worktreeRows(palette).first()).toContainText('notes')
+    // A typed query may arm an Open Tab row first; highlight the workspace row this step relies on.
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'notes')
@@ -381,7 +396,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     const repoCount = (): Promise<number> =>
       orcaPage.evaluate(() => window.__store!.getState().repos.length)
     const before = await repoCount()
-    await input.fill('acme-do')
+    await fillSearch(input, palette, 'acme-do')
     await expect(palette.locator('[data-folder-search-kind]')).toHaveCount(1)
     await input.press('ControlOrMeta+Shift+Enter')
     await expectNameStep(palette, input, 'notes')
@@ -418,7 +433,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
       expect(await repoCount()).toBe(before)
       await closeComposer(orcaPage)
       await openPalette(orcaPage)
-      await input.fill('acme-do')
+      await fillSearch(input, palette, 'acme-do')
       await expect(palette.locator('[data-folder-search-kind]')).toHaveCount(1)
     }
     await orcaPage.keyboard.press('Escape')
@@ -455,7 +470,10 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
 
   await test.step('a Backspace held through the exit from the name step leaves the search text whole', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme-web')
+    await fillSearch(input, palette, 'acme-web')
+    await expect(worktreeRows(palette)).not.toHaveCount(0)
+    // A typed query may arm an Open Tab row first; highlight the workspace row this step relies on.
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'acme-web')
@@ -473,7 +491,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
   await test.step('a narrow window wraps the footer hints instead of clipping them', async () => {
     await orcaPage.setViewportSize({ width: 560, height: 800 })
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme-web')
+    await fillSearch(input, palette, 'acme-web')
     await expect(footerHints(palette).getByText('New worktree in acme-web')).toBeVisible()
     const clipped = await footerHints(palette).evaluate(
       (footer) => footer.scrollWidth > footer.clientWidth
@@ -486,7 +504,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
 
   await test.step('Cmd+Enter on a row with no project does what Enter does', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('settings')
+    await fillSearch(input, palette, 'settings')
     await expect(armedRow(palette)).toHaveAttribute('data-value', /quick-action|settings/)
     // No project on the row: only the chord for the workspace you are in is offered.
     await expect(footerHints(palette).getByText(/New worktree in/)).toHaveCount(1)
@@ -499,12 +517,13 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
 
   await test.step('project/name opens the name step with the name filled in, and only a second Enter creates', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme-web/some-name')
+    await fillSearch(input, palette, 'acme-web/some-name')
     const create = palette.locator('[cmdk-item]', { hasText: 'Create "some-name" in acme-web' })
     await expect(create).toHaveCount(1)
     await expect(newWorktreeRow(palette, 'acme-web')).toHaveCount(0)
     await expect(create).toHaveAttribute('aria-selected', 'false')
-    await input.press('End')
+    // Walk to the row with the arrow keys: plain End is a text-caret key off macOS.
+    await arrowToRow(input, create)
     await expect(create).toHaveAttribute('aria-selected', 'true')
     await input.press('Enter')
     await expectNameStep(palette, input, 'acme-web')
@@ -535,7 +554,10 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
       })
     })
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('notes')
+    await fillSearch(input, palette, 'notes')
+    await expect(worktreeRows(palette)).not.toHaveCount(0)
+    // A typed query may arm an Open Tab row first; highlight the workspace row this step relies on.
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'notes')
@@ -611,14 +633,15 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
   await test.step('a query without a single project before the slash keeps the dialog hand-off', async () => {
     const { palette, input } = await openPalette(orcaPage)
     // Only a whole project title scopes: a prefix of one (or of its name) is just part of a branch-style name.
-    await input.fill('acme-w/some-name')
+    await fillSearch(input, palette, 'acme-w/some-name')
     await expect(
       palette.locator('[cmdk-item]', { hasText: 'Create worktree "acme-w/some-name"' })
     ).toHaveCount(1)
-    await input.fill('acme/some-name')
+    await fillSearch(input, palette, 'acme/some-name')
     const create = palette.locator('[cmdk-item]', { hasText: 'Create worktree "acme/some-name"' })
     await expect(create).toHaveCount(1)
-    await input.press('End')
+    // Walk to the row with the arrow keys: plain End is a text-caret key off macOS.
+    await arrowToRow(input, create)
     await expect(create).toHaveAttribute('aria-selected', 'true')
     await input.press('Enter')
     const dialog = composerDialog(orcaPage)
@@ -644,7 +667,10 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
       })
     })
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme-api')
+    await fillSearch(input, palette, 'acme-api')
+    await expect(worktreeRows(palette)).not.toHaveCount(0)
+    // A typed query may arm an Open Tab row first; highlight the workspace row this step relies on.
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'acme-api')
@@ -669,8 +695,10 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
   // Names the project in the palette's name step and hands a name to the New worktree dialog.
   const startNamed = async (name: string): Promise<void> => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill(remoteName)
+    await fillSearch(input, palette, remoteName)
+    // The typed query arms the row that names the project; Cmd+Enter names a worktree there.
     await expect(armedRow(palette)).toHaveCount(1)
+    await expect(armedRow(palette)).toContainText(remoteName)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, remoteName)
     await input.pressSequentially(name)

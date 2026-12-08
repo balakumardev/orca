@@ -13,6 +13,7 @@ import { setStructuredAgentSessionHost } from '../../../native-chat/agent-sessio
 import { stopAgentSessionAttachments } from './structured-agent-session-attachment-wiring'
 import {
   closeAgentSessionRecordStoreDatabase,
+  describeAgentSessionRecordStoreOpenStage,
   openAgentSessionRecordStoreOnce,
   retireAgentSessionRecordStore
 } from '../records/agent-session-record-store-slot'
@@ -26,7 +27,8 @@ import { assertSourceUpdateSessionStartAllowed } from '../../../updater/custom/s
 import { pending as hasPendingChatWork } from '../../../updater/custom/source-update-chat-work'
 
 import type { StructuredAgentSessionRuntimeDeps } from './structured-agent-session-runtime-contract'
-import { withinAwakeDeadline } from '../../../power/awake-deadline'
+import { awakeNow } from '../../../power/awake-clock'
+import { AwakeDeadlineError, withinAwakeDeadline } from '../../../power/awake-deadline'
 import { STRUCTURED_AGENT_SESSION_START_WAIT_MS } from '../../../native-chat/agent-session-wire/delivery/structured-agent-session-send-settlement'
 
 import {
@@ -36,6 +38,7 @@ import {
 
 let installing: Promise<InstalledRuntime> | null = null
 let installedRuntime: InstalledRuntime | null = null
+let installingAttempt: { stage: string } | null = null
 let stopping: Promise<void> | null = null
 
 /** A resolved install promise is not work; an empty host is safe while provider starts are fenced. */
@@ -64,9 +67,42 @@ const STRUCTURED_AGENT_SESSION_INSTALL_TIMED_OUT = `The chat host did not start 
 
 const INSTALL_ABANDONED = 'structured agent-session host install was abandoned'
 
+/** Formats the chat-host install timeout with the stage still awaited. */
+export function formatStructuredAgentSessionInstallTimeout(stage?: string): string {
+  return stage
+    ? `${STRUCTURED_AGENT_SESSION_INSTALL_TIMED_OUT} Still waiting on: ${stage}.`
+    : STRUCTURED_AGENT_SESSION_INSTALL_TIMED_OUT
+}
+
+/** Shares one awake deadline across the early startup record-store open and chat-host install. */
+export async function ensureStructuredAgentSessionHostAfterStartupOpen(
+  startupOpened: Promise<unknown> | null | undefined,
+  ensureHost: (request?: StructuredAgentSessionHostRequest) => Promise<void>
+): Promise<void> {
+  if (!startupOpened) {
+    await ensureHost()
+    return
+  }
+  const startedAt = awakeNow()
+  await withinAwakeDeadline(startupOpened, STRUCTURED_AGENT_SESSION_INSTALL_WAIT_MS, () =>
+    formatStructuredAgentSessionInstallTimeout(describeInstallStage('opening chat record store'))
+  )
+  const remainingMs = STRUCTURED_AGENT_SESSION_INSTALL_WAIT_MS - (awakeNow() - startedAt)
+  if (remainingMs <= 0) {
+    throw new AwakeDeadlineError(
+      formatStructuredAgentSessionInstallTimeout('initializing chat host')
+    )
+  }
+  await ensureHost({ installWaitMs: remainingMs })
+}
+
 /** Background work that must not outlive the app or server: once it is shutting down, the host is
  *  never installed for it, even after waiting out a stop; it cancels instead. */
-export type StructuredAgentSessionHostRequest = { refuseDuringShutdown?: boolean }
+export type StructuredAgentSessionHostRequest = {
+  refuseDuringShutdown?: boolean
+  /** Optional tighter awake wait budget (capped at STRUCTURED_AGENT_SESSION_INSTALL_WAIT_MS) when sharing a startup deadline. */
+  installWaitMs?: number
+}
 
 /** A factory runs only when this call installs: building deps has side effects (e.g. the bot tool-secret sweep). */
 export function ensureStructuredAgentSessionHost(
@@ -84,33 +120,56 @@ export function ensureStructuredAgentSessionHost(
   if (stopping) {
     return stopping.then(() => ensureStructuredAgentSessionHost(deps, request))
   }
+  const waitMs =
+    request.installWaitMs !== undefined
+      ? Math.max(1, Math.min(STRUCTURED_AGENT_SESSION_INSTALL_WAIT_MS, request.installWaitMs))
+      : undefined
   // A failed or wedged open must not poison the slot forever — the next call retries.
+  let joinedExisting = true
   if (!installing) {
-    const attempt = { abandoned: false }
+    joinedExisting = false
+    const attempt = { abandoned: false, stage: 'initializing chat host' }
+    installingAttempt = attempt
     const work = install(typeof deps === 'function' ? deps() : deps, attempt)
     // An abandoned attempt's own refusal reaches no one.
     work.catch(() => {})
     const pending = withinAwakeDeadline(
       work,
-      STRUCTURED_AGENT_SESSION_INSTALL_WAIT_MS,
-      STRUCTURED_AGENT_SESSION_INSTALL_TIMED_OUT
-    )
-      .then((runtime) => {
+      waitMs ?? STRUCTURED_AGENT_SESSION_INSTALL_WAIT_MS,
+      () => formatStructuredAgentSessionInstallTimeout(describeInstallStage(attempt.stage))
+    ).then(
+      (installed) => {
         if (installing === pending) {
-          installedRuntime = runtime
+          installedRuntime = installed
         }
-        return runtime
-      })
-      .catch((error) => {
+        if (installingAttempt === attempt) {
+          installingAttempt = null
+        }
+        return installed
+      },
+      (error) => {
         attempt.abandoned = true
+        if (installingAttempt === attempt) {
+          installingAttempt = null
+        }
         if (installing === pending) {
           installing = null
         }
         throw error
-      })
+      }
+    )
     installing = pending
   }
-  return installing.then((installed) => installed.host)
+  const host = installing.then((installed) => installed.host)
+  if (!joinedExisting || waitMs === undefined) {
+    return host
+  }
+  const active = installingAttempt
+  return withinAwakeDeadline(host, waitMs, () =>
+    formatStructuredAgentSessionInstallTimeout(
+      active ? describeInstallStage(active.stage) : undefined
+    )
+  )
 }
 
 /** Wait until observed exits publish and host reconciliation settles; callbacks alone cannot tell callers when lease updates land. */
@@ -142,6 +201,7 @@ async function finishStop(trigger: AgentSessionResumeTrigger): Promise<void> {
   const pending = installing
   installing = null
   installedRuntime = null
+  installingAttempt = null
   setStructuredAgentSessionHost(null)
   stopAgentSessionAttachments()
   const outstanding = new Set<InstalledRuntime>()
@@ -200,9 +260,19 @@ async function finishStop(trigger: AgentSessionResumeTrigger): Promise<void> {
   }
 }
 
+function describeInstallStage(stage: string): string {
+  if (stage === 'opening chat record store') {
+    const storeStage = describeAgentSessionRecordStoreOpenStage?.()
+    if (storeStage) {
+      return `${stage} (${storeStage})`
+    }
+  }
+  return stage
+}
+
 async function install(
   deps: StructuredAgentSessionRuntimeDeps,
-  attempt: { abandoned: boolean }
+  attempt: { abandoned: boolean; stage: string }
 ): Promise<InstalledRuntime> {
   // A default policy could attribute sign-in failures to the wrong account.
   if (typeof deps.resolveClaudeAuthPolicy !== 'function') {
@@ -217,6 +287,7 @@ async function install(
   }
   const logger = neverThrowingStructuredAgentSessionLogger(deps.logger)
   // The store launch admission may already have opened; a failed install leaves it to that slot.
+  attempt.stage = 'opening chat record store'
   const recordStore = await openAgentSessionRecordStoreOnce(
     withPRWatchRecovery({
       stateDirectory: deps.stateDirectory,
@@ -230,10 +301,12 @@ async function install(
   if (attempt.abandoned) {
     throw new Error(INSTALL_ABANDONED)
   }
+  attempt.stage = 'initializing model catalog'
   const catalogOwner = await ensureStructuredAgentModelCatalogOwner(deps)
   try {
     // Without the Arguments source there is nothing to fill from; missing modes run Ask.
     if (deps.resolveAgentFullAccess) {
+      attempt.stage = 'backfilling chat permission modes'
       await recordStore.store.backfillChatPermissionModes(deps.resolveAgentFullAccess)
     }
   } catch (error) {
@@ -244,11 +317,14 @@ async function install(
     })
   }
   // Before the host serves reads: a chat opened right after an update finds its visuals in place.
+  attempt.stage = 'migrating legacy chat visuals'
   await migrateLegacyNativeChatVisualsFolders(deps.stateDirectory, logger)
+  attempt.stage = 'loading chat host assembly'
   const { installOnJournal } = await import('./structured-agent-session-host-assembly')
   // Installing publishes the host synchronously, so an attempt given up on never installs a second one.
   if (attempt.abandoned) {
     throw new Error(INSTALL_ABANDONED)
   }
+  attempt.stage = 'installing chat host'
   return await installOnJournal({ ...deps, logger }, recordStore, catalogOwner)
 }

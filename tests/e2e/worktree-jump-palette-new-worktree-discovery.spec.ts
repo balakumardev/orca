@@ -29,7 +29,18 @@ async function openPalette(page: Page): Promise<{ palette: Locator; input: Locat
   await page.evaluate(() => window.__store!.getState().openModal('worktree-palette'))
   const palette = page.getByRole('dialog', { name: 'Jump to...' })
   await expect(palette).toBeVisible()
+  // The opening frame paints the input and a skeleton; the results arrive after it, and their head is
+  // committed to the selection then, overwriting any key pressed before that.
+  await expect(palette.locator('[data-slot="palette-loading-skeleton"]')).toHaveCount(0)
   return { palette, input: palette.locator('[cmdk-input]') }
+}
+
+// The list filters on a deferred query, and the deferred render commits its head to the selection.
+// Type, then wait for that commit (the status line switches to "N results found.") before reading the
+// list or pressing keys, so a late head commit cannot overwrite the row this step armed.
+async function fillSearch(input: Locator, palette: Locator, query: string): Promise<void> {
+  await input.fill(query)
+  await expect(palette.locator('div[aria-live="polite"]')).toContainText(/\d+ results? found\./)
 }
 
 const armedRow = (palette: Locator): Locator => palette.locator('[cmdk-item][aria-selected="true"]')
@@ -162,9 +173,12 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
 
   await test.step('the key hint follows the highlight and moves nothing', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('acme-web')
+    await fillSearch(input, palette, 'acme-web')
     await expect(worktreeRows(palette)).toHaveCount(3)
     const rows = worktreeRows(palette)
+    // A typed query may arm an Open Tab row first (it can match more strongly); the key hint is on the
+    // highlighted row, so this step highlights the workspace row it checks instead of assuming the default.
+    await arrowToRow(input, rows.nth(0))
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await expect(chips(palette)).toHaveCount(1)
     await expect(rows.nth(0).locator('[data-slot="palette-new-worktree-chip"]')).toContainText(
@@ -197,16 +211,19 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
 
   await test.step('a query that names another project lists its New worktree row, then a Create row that names where it creates', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('notes')
+    await fillSearch(input, palette, 'notes')
     const items = palette.locator('[cmdk-item]')
     await expect(items.nth(-2)).toContainText('New worktree in notes')
     await expect(items.nth(-1)).toContainText('Create "notes" in acme-web')
     await expect(palette.getByText('Create', { exact: true })).toBeVisible()
     // Enter still opens the workspace the search armed: neither Create row is armed by a typed query.
+    // Highlight a workspace row with the keys: an Open Tab row may be armed first by the typed query.
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
 
     // The label tells the truth: the plain Create row opens the dialog on the project you are in.
-    await input.press('End')
+    // Walk to the last row with the arrow keys: plain End is a text-caret key off macOS.
+    await arrowToRow(input, items.nth(-1))
     await expect(items.nth(-1)).toHaveAttribute('aria-selected', 'true')
     await input.press('Enter')
     const dialog = composerDialog(orcaPage)
@@ -221,7 +238,7 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
 
   await test.step('Cmd+Enter on an untracked git root adds it and starts a worktree there with a typed name', async () => {
     const { palette, input } = await openPalette(orcaPage)
-    await input.fill('fresh')
+    await fillSearch(input, palette, 'fresh')
     const gitRoot = palette.locator('[cmdk-item]:has([data-folder-search-kind="git-root"])')
     const plainFolder = palette.locator('[cmdk-item]:has([data-folder-search-kind="folder"])')
     await expect(gitRoot).toHaveCount(1)
