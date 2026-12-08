@@ -165,6 +165,9 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     await input.fill('acme-web')
     await expect(worktreeRows(palette)).toHaveCount(3)
     const rows = worktreeRows(palette)
+    // The palette renders its sections in the multi-primary order, so the next worktree row is not
+    // necessarily the row right after the highlighted one: walk the list until each is the highlight.
+    await arrowToRow(input, rows.nth(0))
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await expect(chips(palette)).toHaveCount(1)
     await expect(rows.nth(0).locator('[data-slot="palette-new-worktree-chip"]')).toContainText(
@@ -172,7 +175,7 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     )
     const first = await rowGeometry(palette)
 
-    await input.press('ArrowDown')
+    await arrowToRow(input, rows.nth(1))
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
     await expect(chips(palette)).toHaveCount(1)
     await expect(rows.nth(1).locator('[data-slot="palette-new-worktree-chip"]')).toBeVisible()

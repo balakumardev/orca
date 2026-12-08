@@ -27,6 +27,7 @@ import {
   type LocatedBotGroupMember
 } from './open-bot-group-member-room'
 import { openingPairedHostId } from './structured-session-open-host'
+import { focusOpenSessionInTwinRow } from './twin-row-session-focus'
 import { ipcOrRuntimeTargetForHostId } from '@/runtime/rpc/targets/runtime-client-target'
 
 export {
@@ -100,6 +101,17 @@ export async function activateAiVaultStructuredSession(
   const intent = watchChatOpenIntent(deps?.signal ? undefined : historyChatOpenKey(source, host))
   const current = () => callerCurrent?.() !== false && !intent.moved()
   try {
+    if (
+      !isBotGroupMemberSession(session.structuredSession.sessionId) &&
+      current() &&
+      deps?.current?.() !== false &&
+      focusOpenSessionInTwinRow(
+        session.structuredSession.workspaceId,
+        session.structuredSession.sessionId
+      )
+    ) {
+      return true
+    }
     if (isBotGroupMemberSession(session.structuredSession.sessionId)) {
       const outcome = await openBotGroupMemberRoom(session, host, {
         current: () => current() && deps?.current?.() !== false,

@@ -456,6 +456,10 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
   await test.step('a Backspace held through the exit from the name step leaves the search text whole', async () => {
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('acme-web')
+    await expect(worktreeRows(palette)).toHaveCount(3)
+    // Open tabs whose rows name the project can match the query and take the highlight, so walk
+    // the list to the workspace row this step is about instead of trusting the default one.
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'acme-web')
@@ -536,6 +540,8 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     })
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('notes')
+    await expect(worktreeRows(palette).first()).toContainText('notes')
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'notes')
@@ -645,6 +651,8 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     })
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('acme-api')
+    await expect(worktreeRows(palette)).toHaveCount(2)
+    await arrowToRow(input, worktreeRows(palette).first())
     await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'acme-api')

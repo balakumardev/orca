@@ -6,6 +6,8 @@ import type { PersistedUIState } from './persisted-ui-state-types'
 
 // Also read by NEW_PROFILE_COHORT_SEEDS: writers that run before first load must seed these same values.
 export const FORK_COHORT_MANAGED_DEFAULTS = {
+  // Activity Center is only usable with the App rail, which the fork starts off for new profiles.
+  experimentalActivityCenter: false,
   experimentalAppRail: false,
   experimentalNewWorktreeCardStyle: false
 } satisfies Partial<GlobalSettings>
@@ -17,7 +19,6 @@ const FORK_SETTINGS_OVERRIDES = {
   agentSkillSharingEnabled: true,
   appIcon: 'watercolor',
   defaultTuiAgent: 'claude',
-  experimentalTerminalAttention: true,
   keepComputerAwakeWhileAgentsRun: true,
   mobileAutoRestoreFitMs: 60_000,
   refreshLocalBaseRefOnWorktreeCreate: true,

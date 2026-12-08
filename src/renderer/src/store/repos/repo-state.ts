@@ -249,7 +249,7 @@ export type RepoSlice = {
     connectionId?: string
     scanId?: string
     runtimeEnvironmentId: string | null
-    mode: 'group' | 'separate'
+    mode: 'project' | 'group' | 'separate'
   }) => Promise<ProjectGroupImportResult | null>
   /** `hostId` is the host of the project that seeds the group. */
   createProjectGroup: (name: string, hostId: ExecutionHostId) => Promise<ProjectGroup | null>
