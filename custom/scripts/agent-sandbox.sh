@@ -9,6 +9,8 @@
 #   agent-sandbox.sh collect   in the work tree: copy back the files the agent changed, created or deleted
 #   agent-sandbox.sh install-stop-hook [0|1]   only the stop check part of setup (1 = dependencies are installed, the default); prints the
 #                              `stop_hook` object that setup puts in sandbox.json. The tests use it.
+#   agent-sandbox.sh install-e2e   only the Playwright wrapper part of setup (agent-e2e.sh, needs xvfb-run and the installed dependencies);
+#                              prints the `e2e` object that setup puts in sandbox.json. Probe it alone on a Linux runner: no key, no CLI.
 #
 # Env: SYNC_OUT (receives sandbox.json and sandbox-collect.json), AGENT_SANDBOX_DIR (default /opt/agent-sandbox), AGENT_TOOLS_DIR
 # (default /opt/agent-tools, root-owned: the agent cannot change what it holds), AGENT_USER (default agentrun), AGENT_SANDBOX_SUDO
@@ -87,6 +89,48 @@ install_stop_hook() { # DEPS(0|1): the stop_hook object of sandbox.json, always
   fi
 }
 
+# The Playwright wrapper (agent-e2e.sh): the agent runs `agent-e2e tests/e2e/<name>.spec.ts` and gets a digest, so a repair round can run a spec
+# instead of editing it blind. Installed ROOT-OWNED like the stop check (the agent cannot edit the script, lib.sh, gate-details.sh or the conf that
+# names the sandbox user and copy): $AGENT_TOOLS_DIR/e2e/ plus a one-line shim $AGENT_TOOLS_DIR/bin/agent-e2e (that directory is first on the agent's
+# PATH). It also warms what a run needs for THE SANDBOX USER (the native modules for Electron: `pnpm run ensure:electron-runtime`, at most 10 minutes).
+# It needs Xvfb (the workflow installs it in a key-less step before setup) and the installed dependencies; without either, or when any step fails, the
+# agent simply has no wrapper and the reason is in sandbox.json: the round runs exactly as before. Never fails the setup.
+install_e2e_core() { # prints the e2e object, or the reason on a failure
+  local e2e_dir="$AGENT_TOOLS_DIR/e2e" bin_dir="$AGENT_TOOLS_DIR/bin" state_dir="$AGENT_SANDBOX_DIR/stop-hook-state" sb="$AGENT_SANDBOX_DIR/repo" stage shim f run_as warm=skipped
+  case "$e2e_dir$bin_dir$state_dir$sb" in *[!A-Za-z0-9_./-]*) echo "an unsafe character in a path"; return 1 ;; esac
+  command -v xvfb-run >/dev/null 2>&1 || { echo "xvfb-run is not installed on this runner, so no Playwright spec can run"; return 1; }
+  [ -d "$sb/node_modules" ] || { echo "the dependencies are not installed in the sandbox copy"; return 1; }
+  stage="$(mktemp -d)"
+  for f in agent-e2e.sh lib.sh gate-details.sh; do cp "$SCRIPTS_HERE/$f" "$stage/$f" || { echo "cannot read $f"; return 1; }; done
+  run_as="$AGENT_USER"; [ "${#SUDO[@]}" -gt 0 ] || run_as="$(id -un)"
+  printf 'RUN_AS=%s\nREPO=%s\nSTATE_DIR=%s\n' "$run_as" "$sb" "$state_dir" > "$stage/agent-e2e.conf"
+  chmod 755 "$stage/agent-e2e.sh"
+  shim="$(mktemp)"
+  printf '#!/bin/sh\nexec %s/agent-e2e.sh "$@"\n' "$e2e_dir" > "$shim"
+  as_root rm -rf "$e2e_dir" && as_root mkdir -p "$e2e_dir" "$bin_dir" && as_root cp -R "$stage/." "$e2e_dir/" || { echo "cannot install $e2e_dir"; return 1; }
+  as_root cp "$shim" "$bin_dir/agent-e2e" || { echo "cannot install the agent-e2e shim"; return 1; }
+  rm -f "$shim"
+  [ "${#SUDO[@]}" -eq 0 ] || as_root chown -R root:root "$e2e_dir" "$bin_dir/agent-e2e"
+  as_root chmod -R u=rwX,go=rX "$e2e_dir"
+  as_root chmod 755 "$bin_dir/agent-e2e"
+  as_root mkdir -p "$state_dir" || { echo "cannot create $state_dir"; return 1; }
+  [ "${#SUDO[@]}" -eq 0 ] || as_root chown "$AGENT_USER:$AGENT_USER" "$state_dir"
+  rm -rf "$stage"
+  as_agent sh -c 'test -x "$1" && test -x "$2" && test -w "$3"' _ "$e2e_dir/agent-e2e.sh" "$bin_dir/agent-e2e" "$state_dir" || { echo "the agent user cannot run the wrapper or write its state"; return 1; }
+  if [ "${AGENT_SANDBOX_WARM_E2E:-1}" = 1 ]; then
+    if as_agent bash -c 'cd "$1" && timeout 600 pnpm run ensure:electron-runtime' _ "$sb" >&2; then warm=ok; else warm=failed; log "the Electron runtime did not warm up in the sandbox; the first agent-e2e run does it"; fi
+  fi
+  jq -n -c --arg wrapper "$bin_dir/agent-e2e" --arg warm "$warm" '{installed: true, wrapper: $wrapper, warm: $warm}'
+}
+install_e2e() { # the e2e object of sandbox.json, always
+  local out
+  if out="$(install_e2e_core)" && jq -e '.installed == true' <<<"$out" >/dev/null 2>&1; then printf '%s\n' "$out"
+  else
+    log "the Playwright wrapper was not installed: ${out:-unknown reason}"
+    jq -n -c --arg why "$(printf '%s' "${out:-unknown reason}" | tr -d '\000-\037' | trunc_bytes 300)" '{installed: false, why: $why}'
+  fi
+}
+
 cmd_setup() {
   local repo sb pnpm_ver deps=true
   # A round with nothing for the model to do never calls it: no sandbox, no install.
@@ -113,10 +157,12 @@ cmd_setup() {
     deps=false
     log "dependencies did not install in the sandbox; the agent runs without the commands that need them"
   fi
-  local stop_hook
+  local stop_hook e2e
+  e2e='{"installed":false,"why":"the dependencies are not installed in the sandbox copy"}'
+  [ "$deps" != true ] || e2e="$(install_e2e)"
   stop_hook="$(install_stop_hook "$([ "$deps" = true ] && echo 1 || echo 0)")"
-  jq -n -c --arg user "$AGENT_USER" --arg repo "$sb" --arg path "$(agent_path)" --argjson deps "$deps" --argjson stop "$stop_hook" \
-    '{user: $user, repo: $repo, path: $path, dependencies_installed: $deps, stop_hook: $stop}' > "$SYNC_OUT/sandbox.json"
+  jq -n -c --arg user "$AGENT_USER" --arg repo "$sb" --arg path "$(agent_path)" --argjson deps "$deps" --argjson stop "$stop_hook" --argjson e2e "$e2e" \
+    '{user: $user, repo: $repo, path: $path, dependencies_installed: $deps, stop_hook: $stop, e2e: $e2e}' > "$SYNC_OUT/sandbox.json"
   gh_out ready true
 }
 
@@ -197,5 +243,6 @@ case "${1:-}" in
   setup) cmd_setup ;;
   collect) cmd_collect ;;
   install-stop-hook) install_stop_hook "${2:-1}" ;;
-  *) die "usage: agent-sandbox.sh setup|collect|install-stop-hook [0|1]" ;;
+  install-e2e) install_e2e ;;
+  *) die "usage: agent-sandbox.sh setup|collect|install-stop-hook [0|1]|install-e2e" ;;
 esac

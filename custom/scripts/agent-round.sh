@@ -71,6 +71,26 @@ hunk_survival_edit_files() {
   done < <(find "$PREV_GATES" -name hunk-survival.json 2>/dev/null | sort)
 }
 
+# red_e2e_specs: the Playwright spec files that failed in the previous e2e gate, one path per line (at most 8, each an existing regular file of this
+# work tree under tests/e2e/). Read from the numbered failure headers (`N) [project] > tests/e2e/x.spec.ts:L:C > title`) of the gate's full log
+# (the `gates-N-e2e` artifact holds logs/e2e.log) and of its excerpts in gates.json. Data from an artifact, so every path is checked again: a plain
+# tests/e2e/*.spec.ts name that exists here and is not a symlink. Used for the prompt and for the stop check's e2e group.
+red_e2e_specs() {
+  [ -n "${PREV_GATES:-}" ] || return 0
+  local f
+  {
+    while IFS= read -r f; do head -c 4000000 "$f" 2>/dev/null || true; done < <(find "$PREV_GATES" -path '*/logs/e2e.log' 2>/dev/null | sort)
+    while IFS= read -r f; do
+      jq -r '.gates[]? | select(.id == "e2e" and .status == "fail") | ((.details // "") + "\n" + (.output_tail // ""))' "$f" 2>/dev/null || true
+    done < <(find "$PREV_GATES" -name gates.json 2>/dev/null | sort)
+  } | strip_ansi \
+    | perl -ne 'print "$1\n" if /^\s{0,4}\d+\) \[[^\]]+\] \xe2\x80\xba (tests\/e2e\/[A-Za-z0-9._\/@+-]+\.spec\.ts):\d+:\d+/' \
+    | awk '!seen[$0]++' | while IFS= read -r f; do
+      case "$f" in *..* | *//*) continue ;; esac
+      if [ -f "$f" ] && [ ! -L "$f" ]; then printf '%s\n' "$f"; fi
+    done | sed -n '1,8p'
+}
+
 cmd_prepare() {
   local p prev_facts="${PREV_DIR:+$PREV_DIR/sync-facts.json}"
   if [ "$MODE" = repair ]; then
@@ -173,6 +193,20 @@ $advisory"
     fi
   fi
 
+  # The Playwright specs that were red in the previous e2e gate. The same list goes to the stop check (stop-check-e2e-specs.txt: it runs
+  # agent-e2e on them when the model tries to finish) and to the prompt. Not inside the 28000 byte block of failing gates.
+  local e2e_specs=""
+  if [ "$MODE" != first ]; then e2e_specs="$(red_e2e_specs || true)"; fi
+  printf '%s\n' "$e2e_specs" | sed '/^$/d' > "$SYNC_OUT/stop-check-e2e-specs.txt"
+  if [ -n "$e2e_specs" ]; then
+    check="$check
+
+Playwright spec files that failed in the previous e2e check (it runs on macOS):
+$(printf '%s\n' "$e2e_specs" | sed 's/^/- /')"
+    if [ "${AGENT_SANDBOX:-0}" = 1 ]; then check="$check
+Run them with agent-e2e (see the tools section) once your edits are in, and make the fix cover every step of the spec, not only the first red one."; fi
+  fi
+
   local customizations
   # Only commits that change product code: fork scaffolding (custom/, .github/, CLAUDE.md, our skills) is none of the model's
   # business (customization_log in lib.sh). trunc_bytes, not head -c: a closed pipe would kill the log under pipefail.
@@ -186,6 +220,8 @@ $advisory"
   # enforces that scope for it, and the stop check reads the same list), so it is told the same scope: a prompt that said "only the listed files"
   # would have the stop check block it on a type error in an upstream file it was forbidden to touch.
   if [ "$resume" -eq 1 ]; then sections="all $tools_section resume scope_repair"; elif [ "$MODE" = repair ]; then sections="all $tools_section repair scope_repair"; else sections="all $tools_section merge scope_strict"; fi
+  # How to fix a red Playwright spec with agent-e2e: only where the agent has the sandbox (the wrapper lives there) and only in a repair round.
+  if [ "$MODE" = repair ] && [ "$resume" -eq 0 ] && [ "$tools_section" = tools_sandbox ]; then sections="$sections e2e_repair"; fi
   # Pass values through the environment so they are never re-parsed as code or as awk/sed patterns.
   # shellcheck disable=SC2086
   section_text "$TOOLS_DIR/../agent/prompt.txt" $sections | P_TAG="$(facts_get .tag)" P_OLD_TAG="$old_tag" P_BASE_BRANCH="$(facts_get .base_branch)" \
@@ -285,6 +321,24 @@ stop_hook_record() {
   return 0
 }
 
+# e2e_record ON SB_USER STATE_DIR WARM WHY: the JSON object that says what the Playwright wrapper did in this round (agent-run.json `e2e`, then the round
+# record and the PR): whether it was there, whether the Electron runtime was warmed, how many runs the model made and the verdict of the last one. Read
+# as the sandbox user like the stop check's state, and reduced to numbers and fixed words.
+e2e_record() {
+  local on="$1" user="$2" dir="$3" warm="$4" why="$5" runs="" last=""
+  if [ "$on" != 1 ]; then
+    jq -n -c --arg why "$why" '{installed: false} + (if $why == "" then {} else {why: $why} end)'
+    return 0
+  fi
+  runs="$(sudo -n -u "$user" cat -- "$dir/e2e/counter" 2>/dev/null | trunc_bytes 12 | tr -cd '0-9')" || runs=""
+  last="$(sudo -n -u "$user" cat -- "$dir/e2e/last-verdict" 2>/dev/null | trunc_bytes 16 | tr -cd 'A-Z-')" || last=""
+  jq -n -c --arg warm "$warm" --arg runs "${runs:-0}" --arg last "$last" '
+    {installed: true, warm: (if ($warm | IN("ok", "failed", "skipped")) then $warm else "unknown" end),
+     runs: ((($runs | tonumber? // 0) | if . > 999 then 999 else . end)),
+     last: (if ($last | IN("GREEN", "RED", "NOT-RUN", "TIMED-OUT")) then $last else "" end)}'
+  return 0
+}
+
 cmd_run() {
   : "${OCGO_API_KEY:?OCGO_API_KEY must be set for this step}"
   local plan="$SYNC_OUT/agent-plan.json" wall out="$SYNC_OUT/agent-out.json" started rc=0
@@ -309,7 +363,7 @@ cmd_run() {
   # one invocation serves every mode (first, repair, continue, retry) and nothing is passed on the command line (`--settings` would be ignored:
   # --safe-mode switches off its hooks). Only a sandbox that is there and says the check is installed gets it; before the agent starts we check
   # that the files are really there, and the state it leaves is read back after the run.
-  local stop_on=0 stop_hook="" stop_settings="" stop_state="" stop_why="" v val
+  local stop_on=0 stop_hook="" stop_settings="" stop_state="" stop_why="" v val e2e_on=0 e2e_warm="" e2e_why=""
   local -a stop_env=()
   if [ "$sandbox" = 1 ]; then
     stop_hook="$(jq -r '.stop_hook.hook // ""' "$SYNC_OUT/sandbox.json")"; stop_settings="$(jq -r '.stop_hook.settings // ""' "$SYNC_OUT/sandbox.json")"
@@ -325,6 +379,13 @@ cmd_run() {
     else
       stop_why="installed according to sandbox.json, but the hook or its registration is not there"
       log "stop check: $stop_why; the agent runs without it"
+    fi
+    # The Playwright wrapper (agent-sandbox.sh install_e2e): the agent has it only when sandbox.json says so and the files are there.
+    if [ "$(jq -r '.e2e.installed // false' "$SYNC_OUT/sandbox.json")" = true ] && [ -x "$(jq -r '.e2e.wrapper // ""' "$SYNC_OUT/sandbox.json")" ]; then
+      e2e_on=1; e2e_warm="$(jq -r '.e2e.warm // ""' "$SYNC_OUT/sandbox.json")"
+    else
+      e2e_why="$(jq -r '.e2e.why // "not installed"' "$SYNC_OUT/sandbox.json" | tr -d '\000-\037' | trunc_bytes 300)"
+      log "playwright: $e2e_why; the agent has no agent-e2e this round"
     fi
   fi
   local top
@@ -376,7 +437,7 @@ cmd_run() {
       cd "$sb_repo"
       sudo -n -u "$sb_user" -H env -i PATH="$sb_path" HOME="/home/$sb_user" LANG=C.UTF-8 TMPDIR=/tmp CI=true \
         ANTHROPIC_BASE_URL="http://127.0.0.1:$port" ANTHROPIC_AUTH_TOKEN="local-proxy-no-key" \
-        CLAUDE_CONFIG_DIR="/home/$sb_user/.claude-round-$ROUND" "${model_env[@]}" ${stop_env[@]+"${stop_env[@]}"} \
+        CLAUDE_CONFIG_DIR="/home/$sb_user/.claude-round-$ROUND" BASH_MAX_TIMEOUT_MS=1560000 "${model_env[@]}" ${stop_env[@]+"${stop_env[@]}"} \
         timeout -k 30 "$wall" claude "${claude_args[@]}" < "$SYNC_OUT/agent-prompt.txt" > "$raw_out" 2> "$raw_err"
     ) || rc=$?
     # Whatever the agent left running (a test runner that outlived the CLI) and the proxy are stopped before anything else.
@@ -396,8 +457,9 @@ cmd_run() {
     ) || rc=$?
   fi
   local wall_s=$(( $(date +%s) - started ))
-  local stop_json
+  local stop_json e2e_json
   stop_json="$(stop_hook_record "$stop_on" "$sb_user" "$stop_state" "$stop_why")"
+  e2e_json="$(e2e_record "$e2e_on" "$sb_user" "$stop_state" "$e2e_warm" "$e2e_why")"
 
   # Fail closed (a backstop; the raw output is not in SYNC_OUT until the scan has passed): if anything below dies before
   # the scan has run to the end, whatever model output reached SYNC_OUT is deleted rather than shipped.
@@ -436,9 +498,9 @@ cmd_run() {
     [ ! -f "$raw_err" ] || mv "$raw_err" "$out.err"
   fi
 
-  jq -n -c --argjson rc "$rc" --argjson wall "$wall_s" --argjson leaks "$leaks" --argjson stop "$stop_json" \
+  jq -n -c --argjson rc "$rc" --argjson wall "$wall_s" --argjson leaks "$leaks" --argjson stop "$stop_json" --argjson e2e "$e2e_json" \
     --argjson files "$(printf '%s\n' ${hits[@]+"${hits[@]}"} | jq -R -s -c 'split("\n") | map(select(length > 0))')" \
-    '{exit_code: $rc, wall_s: $wall, key_leaks: $leaks, key_leak_files: $files, stop_hook: $stop}' > "$SYNC_OUT/agent-run.json"
+    '{exit_code: $rc, wall_s: $wall, key_leaks: $leaks, key_leak_files: $files, stop_hook: $stop, e2e: $e2e}' > "$SYNC_OUT/agent-run.json"
   gh_out key_leaks "$leaks"
   log "agent finished: exit $rc after ${wall_s}s (key leak check: $leaks)"
   SCAN_DONE=1
@@ -449,9 +511,10 @@ cmd_run() {
 cmd_finish() {
   local run out="$SYNC_OUT/agent-out.json" plan="$SYNC_OUT/agent-plan.json"
   run="$(cat "$SYNC_OUT/agent-run.json" 2>/dev/null || echo '{"exit_code":-1,"wall_s":0,"key_leaks":0,"key_leak_files":[]}')"
-  local leaks leak_files stop_hook
+  local leaks leak_files stop_hook e2e_rec
   leaks="$(jq -r '.key_leaks // 0' <<<"$run")"; leak_files="$(jq -c '.key_leak_files // []' <<<"$run")"
   stop_hook="$(jq -c '.stop_hook // {installed: false}' <<<"$run")"
+  e2e_rec="$(jq -c '.e2e // {installed: false}' <<<"$run")"
   local usage_ok=false
   jq -e . "$out" >/dev/null 2>&1 && usage_ok=true
   local report="" lost_lines="" in_tok=0 out_tok=0 cached_tok=0 turns=0 stop="" errflag=true api_status=0
@@ -483,7 +546,7 @@ cmd_finish() {
   tmp="$(mktemp)"
   jq --argjson run "$run" --argjson plan "$(cat "$plan")" --arg report "$report" --argjson lost "$(jq -R -s -c 'split("\n") | map(select(length > 0))' <<<"$lost_lines")" --argjson in_tok "$in_tok" --argjson out_tok "$out_tok" \
      --argjson turns "$turns" --arg stop "$stop" --arg iserr "$errflag" --argjson cost "$cost" --arg usage_ok "$usage_ok" \
-     --argjson leak_files "$leak_files" --argjson api_status "$api_status" --argjson cached_tok "$cached_tok" --argjson stop_hook "$stop_hook" \
+     --argjson leak_files "$leak_files" --argjson api_status "$api_status" --argjson cached_tok "$cached_tok" --argjson stop_hook "$stop_hook" --argjson e2e_rec "$e2e_rec" \
      --argjson p_in "$PRICE_IN" --argjson p_out "$PRICE_OUT" --argjson p_cached "$PRICE_CACHED" --arg p_src "$price_src" \
     '.agent = ((.agent // {rounds: []}) | .rounds += [{
         round: $plan.round, mode: $plan.mode, model: $plan.model, tier: $plan.tier,
@@ -491,7 +554,7 @@ cmd_finish() {
         skipped: ($run.skipped // false),
         is_error: ($iserr == "true"), api_status: $api_status, output_parsed: ($usage_ok == "true"), input_tokens: $in_tok, output_tokens: $out_tok,
         cached_tokens: $cached_tok, price_in: $p_in, price_out: $p_out, price_cached: $p_cached, price_source: $p_src,
-        estimated_cost_usd: $cost, report: $report, lost_lines: $lost, stop_hook: $stop_hook }])' "$SYNC_OUT/sync-facts.json" > "$tmp" && mv "$tmp" "$SYNC_OUT/sync-facts.json"
+        estimated_cost_usd: $cost, report: $report, lost_lines: $lost, stop_hook: $stop_hook, e2e: $e2e_rec }])' "$SYNC_OUT/sync-facts.json" > "$tmp" && mv "$tmp" "$SYNC_OUT/sync-facts.json"
 
   # Fixed wording per status (never the API's own text, which is not ours to put in a workflow command).
   if model_api_refused "$api_status"; then
@@ -518,6 +581,8 @@ cmd_finish() {
     fi
     local stop_text=" Stop check: not active."
     if [ "$(jq -r '.installed // false' <<<"$stop_hook")" = true ]; then stop_text=" Stop check: $(jq -r '"\(.blocks) block(s) in \(.calls) call(s), ended: \(.outcome)"' <<<"$stop_hook")."; fi
+    if [ "$(jq -r '.installed // false' <<<"$e2e_rec")" = true ]; then stop_text="$stop_text Playwright (agent-e2e): $(jq -r '"\(.runs) run(s)\(if .last != "" then ", last \(.last)" else "" end), runtime warm-up: \(.warm)"' <<<"$e2e_rec")."
+    else stop_text="$stop_text Playwright (agent-e2e): not available."; fi
     printf -- '- Agent round %s (%s, %s): %s turns, exit code %s, **estimated $%s** (%s prompt tokens, %s of them cached; %s output; per million tokens $%s in, $%s cached, $%s out; prices: %s). Result: %s.%s\n' \
       "$ROUND" "$MODE" "$TIER" "$turns" "$rc" "$cost" "$in_tok" "$cached_tok" "$out_tok" "$PRICE_IN" "$PRICE_CACHED" "$PRICE_OUT" "$price_src" "$why" "$stop_text" >> "$GITHUB_STEP_SUMMARY"
   fi
