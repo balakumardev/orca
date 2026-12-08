@@ -18,6 +18,7 @@ import {
 import { requestTerminalTabRename } from '../../components/tab-bar/terminal-tabs/terminal-tab-rename-request'
 import { useAppStore } from '../../store/index'
 import { showWorkspaceListThen } from '../../components/app-rail/app-rail-navigation'
+import { canOpenWorkspaceBoard } from './workspace-board-open-availability'
 import { readRuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
 import type { usePluginCommands } from '@/store/plugins/catalog/plugin-contribution-catalog'
 import { isGitRepoKind } from '../../../../shared/repository/repo-kind'
@@ -250,7 +251,8 @@ export function createAppCommandHandlers(
     [
       'workspace.openBoard',
       () => {
-        if (activeView === 'settings') {
+        // A new profile has no board, so its (user-bound) chord falls through like any unbound key.
+        if (!canOpenWorkspaceBoard(useAppStore.getState().settings, activeView === 'settings')) {
           return false
         }
         return claim('workspace.openBoard', () => {

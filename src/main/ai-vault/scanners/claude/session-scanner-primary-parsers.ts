@@ -31,13 +31,19 @@ import { claudeMessageWithoutToolResults } from './claude-message-without-tool-r
 import { claudeHarnessTurnTitle } from './claude-harness-turn-title'
 import { addClaudeForkAncestors } from './claude-fork-ancestors'
 import { asRecord } from '../../parsing/session-record-fields'
-import { claudeUsageTotal } from '../../parsing/session-scanner-token-values'
+import { claudeResponseUsageDelta, type ClaudeUsageTokens } from './claude-response-usage'
 import {
   extractMessageText,
   normalizeTitleText
 } from '../../parsing/session-scanner-text-normalization'
 import { extractString } from '../../../../shared/text/trimmed-string'
 import { readJsonObjectMembers } from '../../parsing/session-json-object'
+import {
+  CLAUDE_SYNTHETIC_METADATA_FIELDS,
+  CLAUDE_SYNTHETIC_MODEL,
+  CLAUDE_SYNTHETIC_PRESENCE_FIELDS,
+  claudeMessageWithoutSyntheticText
+} from '../../../../shared/agent-hook-listener/providers/claude/transcripts/claude-synthetic-message'
 
 type ParserSessionOptions = {
   signal?: AbortSignal
@@ -52,6 +58,8 @@ export type ClaudeSessionParseState = {
   firstUserTitle: string | null
   afterLocalCommandCaveat: boolean
   forkAncestorIds: string[]
+  // Usage already counted per recent response; one response spans several lines.
+  responseUsage: Map<string, ClaudeUsageTokens>
 }
 
 export function createClaudeSessionParseState(
@@ -69,7 +77,8 @@ export function createClaudeSessionParseState(
     generatedTitle: null,
     firstUserTitle: null,
     afterLocalCommandCaveat: false,
-    forkAncestorIds: []
+    forkAncestorIds: [],
+    responseUsage: new Map()
   }
 }
 
@@ -77,34 +86,22 @@ export function cloneClaudeSessionParseState(
   state: ClaudeSessionParseState
 ): ClaudeSessionParseState {
   return {
-    accumulator: {
-      ...state.accumulator,
-      previewMessages: [...state.accumulator.previewMessages]
-    },
+    accumulator: { ...state.accumulator, previewMessages: [...state.accumulator.previewMessages] },
     metaTitle: state.metaTitle,
     generatedTitle: state.generatedTitle,
     firstUserTitle: state.firstUserTitle,
     afterLocalCommandCaveat: state.afterLocalCommandCaveat,
-    forkAncestorIds: [...state.forkAncestorIds]
+    forkAncestorIds: [...state.forkAncestorIds],
+    responseUsage: new Map(state.responseUsage)
   }
 }
 
 // Every top-level field consumeClaudeSessionRecord reads; keep in sync when it reads another.
 const CLAUDE_RECORD_FIELDS: ReadonlySet<string> = new Set([
-  'type',
-  'sessionId',
-  'timestamp',
-  'cwd',
-  'gitBranch',
-  'customTitle',
-  'aiTitle',
-  'agentName',
-  'operation',
-  'content',
-  'lastPrompt',
-  'isMeta',
-  'message',
-  'sessions'
+  ...'type sessionId timestamp cwd gitBranch customTitle aiTitle agentName operation content lastPrompt isMeta requestId message sessions'.split(
+    ' '
+  ),
+  ...CLAUDE_SYNTHETIC_METADATA_FIELDS
 ])
 
 // Tool results and attachments can parse to ~20x their size; listing never reads them (#42921).
@@ -116,7 +113,7 @@ export function consumeClaudeSessionLine(state: ClaudeSessionParseState, line: s
   const record: Record<string, unknown> = {}
   try {
     for (const [key, raw] of members) {
-      if (key !== 'message' && key !== 'sessions') {
+      if (key !== 'message' && key !== 'sessions' && !CLAUDE_SYNTHETIC_METADATA_FIELDS.has(key)) {
         record[key] = JSON.parse(raw)
       }
     }
@@ -129,6 +126,21 @@ export function consumeClaudeSessionLine(state: ClaudeSessionParseState, line: s
     const sessions = members.get('sessions')
     if (sessions !== undefined && record.type === 'derived-from') {
       record.sessions = JSON.parse(sessions)
+    }
+    // Only `<synthetic>` assistant rows need error/command flags; avoid parsing large payloads on ordinary rows.
+    if (record.type === 'assistant' && asRecord(record.message)?.model === CLAUDE_SYNTHETIC_MODEL) {
+      for (const key of CLAUDE_SYNTHETIC_METADATA_FIELDS) {
+        const raw = members.get(key)
+        if (raw !== undefined) {
+          record[key] = CLAUDE_SYNTHETIC_PRESENCE_FIELDS.has(key)
+            ? raw !== 'null'
+              ? true
+              : null
+            : raw.length > 256
+              ? true
+              : JSON.parse(raw)
+        }
+      }
     }
   } catch {
     return
@@ -217,14 +229,18 @@ export function consumeClaudeSessionRecord(
   }
 
   if (record.type === 'assistant') {
+    const stripped = claudeMessageWithoutSyntheticText(record)
+    if (!stripped) {
+      return
+    }
     accumulator.messageCount++
-    const message = asRecord(record.message)
+    const message = asRecord(stripped.message)
     addSessionContent(accumulator, 'assistant', message?.content, record.timestamp)
     const model = extractString(message?.model)
-    if (model) {
+    if (model && model !== CLAUDE_SYNTHETIC_MODEL) {
       accumulator.model = model
     }
-    accumulator.totalTokens += claudeUsageTotal(message?.usage)
+    accumulator.totalTokens += claudeResponseUsageDelta(state.responseUsage, record, message)
   }
 }
 

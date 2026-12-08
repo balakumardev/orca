@@ -19,6 +19,7 @@ import {
   type BotItemsCleanupHoldsQuery,
   type BotItemsCleanupHoldsResult
 } from './bot-items-cleanup-holds-read'
+import { readOpenChatBotItems } from './bot-items-open-chat-read'
 
 export type BotItemListQuery = {
   botId: string
@@ -32,6 +33,12 @@ export type BotItemListQuery = {
   link?: { kind: BotItemLinkKind; ref: string }
   /** Only these items; the counts stay the whole scope's. */
   uids?: readonly string[]
+  /** Default: newest change first (`desc`); `asc` reads oldest first. */
+  order?: 'desc' | 'asc'
+  /** Only items whose effective activity (last_activity_at and any snooze wake) is at or before this time. */
+  activeAtMost?: number
+  /** Skip the per-status count scan when the caller already has counts for the same scope. */
+  skipCounts?: boolean
   limit: number
   /** The last row of the previous page. */
   cursor?: { at: number; number: number }
@@ -40,7 +47,7 @@ export type BotItemListQuery = {
 export type BotItemClose = { actor: BotItemActor; actsFor: readonly BotRequestAsker[] | null }
 
 /** The list's people part: the owner's own (null), any of these teammates', or everyone's (absent). */
-function peopleScope(query: Pick<BotItemListQuery, 'actsForAccounts'>): {
+export function peopleScope(query: Pick<BotItemListQuery, 'actsForAccounts'>): {
   sql: string
   args: string[]
 } {
@@ -157,28 +164,47 @@ export class BotItemsReads extends BotItemsTables {
       ...(query.link ? [query.link.kind, query.link.ref] : [])
     ]
     const counts: Partial<Record<BotItemStatus, number>> = {}
-    for (const row of this.db
-      .prepare(`SELECT status, COUNT(*) AS count FROM items WHERE ${scope} GROUP BY status`)
-      .all(...scopeArgs)) {
-      counts[statusOf(row.status)] = Number(row.count ?? 0)
+    if (!query.skipCounts) {
+      for (const row of this.db
+        .prepare(`SELECT status, COUNT(*) AS count FROM items WHERE ${scope} GROUP BY status`)
+        .all(...scopeArgs)) {
+        counts[statusOf(row.status)] = Number(row.count ?? 0)
+      }
     }
     // Named items are looked up by uid (CROSS JOIN keeps that order), not found in the bot's scan.
     const from = query.uids
       ? 'json_each(?) AS named CROSS JOIN items WHERE items.uid = named.value AND'
       : 'items WHERE'
+    const singleStatus = query.statuses.length === 1
+    const plannedOnly = singleStatus && query.statuses[0] === 'planned'
+    const statusClause = plannedOnly
+      ? " AND status = 'planned'"
+      : singleStatus
+        ? ' AND status = ?'
+        : ' AND status IN (SELECT value FROM json_each(?))'
+    const activity =
+      query.activeAtMost !== undefined
+        ? 'MAX(last_activity_at, COALESCE(snoozed_until, last_activity_at))'
+        : 'last_activity_at'
+    const activeAtMost = query.activeAtMost !== undefined ? ` AND ${activity} <= ?` : ''
+    const asc = query.order === 'asc'
+    const cmp = asc ? '>' : '<'
+    const dir = asc ? 'ASC' : 'DESC'
     const cursor = query.cursor
-      ? ' AND (last_activity_at < ? OR (last_activity_at = ? AND number < ?))'
+      ? ` AND (${activity} ${cmp} ? OR (${activity} = ? AND number ${cmp} ?))`
       : ''
     const items = this.db
       .prepare(
-        `SELECT items.* FROM ${from} ${scope}
-           AND status IN (SELECT value FROM json_each(?))${cursor}
-         ORDER BY last_activity_at DESC, number DESC LIMIT ?`
+        `SELECT items.* FROM ${from} ${scope}${statusClause}${activeAtMost}${cursor}
+         ORDER BY ${activity} ${dir}, number ${dir} LIMIT ?`
       )
       .all(
         ...(query.uids ? [JSON.stringify(query.uids)] : []),
         ...scopeArgs,
-        JSON.stringify(query.statuses),
+        ...(plannedOnly
+          ? []
+          : [singleStatus ? query.statuses[0]! : JSON.stringify(query.statuses)]),
+        ...(query.activeAtMost !== undefined ? [query.activeAtMost] : []),
         ...(query.cursor ? [query.cursor.at, query.cursor.at, query.cursor.number] : []),
         query.limit
       )
@@ -186,50 +212,13 @@ export class BotItemsReads extends BotItemsTables {
     return { items, counts }
   }
 
-  /** Needs you items' bot, last activity, snooze and newest non-owner event in `people`'s scope
-   *  (`botItemListScope`); cutoffs skip stale rows via covering indexes. */
-  needsYou(
-    people: Pick<BotItemListQuery, 'actsForAccounts'> = {},
-    cutoffs?: readonly { botId: string; minActivityAt: number | null }[]
-  ): {
-    botId: string
-    lastActivityAt: number
-    snoozedUntil: number | null
-    othersLastEventId: number
-  }[] {
-    const person = peopleScope(people)
-    const cols =
-      'SELECT owner_bot_id, last_activity_at, snoozed_until, others_last_event_id FROM items'
-    const raw = !cutoffs
-      ? this.db.prepare(`${cols} WHERE status = 'needs_you'${person.sql}`).all(...person.args)
-      : cutoffs.flatMap(({ botId, minActivityAt }) =>
-          minActivityAt === null
-            ? this.db
-                .prepare(`${cols} WHERE status = 'needs_you' AND owner_bot_id = ?${person.sql}`)
-                .all(botId, ...person.args)
-            : this.db
-                .prepare(
-                  `${cols} WHERE status = 'needs_you' AND owner_bot_id = ? AND last_activity_at > ?${person.sql}
-                   UNION ALL
-                   ${cols} WHERE status = 'needs_you' AND owner_bot_id = ? AND snoozed_until IS NOT NULL
-                     AND snoozed_until > ? AND last_activity_at <= ?${person.sql}`
-                )
-                .all(
-                  botId,
-                  minActivityAt,
-                  ...person.args,
-                  botId,
-                  minActivityAt,
-                  minActivityAt,
-                  ...person.args
-                )
-        )
-    return raw.map((row) => ({
-      botId: String(row.owner_bot_id),
-      lastActivityAt: Number(row.last_activity_at),
-      snoozedUntil: optionalInteger(row, 'snoozed_until'),
-      othersLastEventId: Number(row.others_last_event_id)
-    }))
+  /** Open items belonging to `botId` in `chatIds`, ordered newest first, with exact open total. */
+  openInChats(
+    botId: string,
+    chatIds: readonly string[],
+    limit: number
+  ): { items: BotItemRecord[]; total: number } {
+    return readOpenChatBotItems(this.db, this.canMutateSchema, botId, chatIds, limit)
   }
 
   /** What decides each of these items' Activity marks (status, snooze, last activity, newest event by anyone but
