@@ -6,6 +6,7 @@ import path from 'node:path'
 import { expect } from '@stablyai/playwright-test'
 import { test } from './desktop/electron-fixtures/orca-app'
 import { readComposerExposure, recordComposerExposure } from './helpers/composer-exposure'
+import { arrowToRow } from './helpers/palette-armed-row'
 import { waitForSessionReady } from './desktop/renderer-probes/store'
 
 test.use({ seedTestRepo: false })
@@ -41,16 +42,6 @@ const footerHints = (palette: Locator): Locator =>
   palette.locator('div.justify-end.border-t').filter({ hasText: 'Close' })
 const composerDialog = (page: Page): Locator =>
   page.getByRole('dialog', { name: /Create (Workspace|Worktree)/i })
-
-async function arrowToRow(input: Locator, row: Locator): Promise<void> {
-  for (let attempt = 0; attempt < 16; attempt++) {
-    if ((await row.getAttribute('aria-selected')) === 'true') {
-      return
-    }
-    await input.press('ArrowDown')
-  }
-  await expect(row).toHaveAttribute('aria-selected', 'true')
-}
 
 type RowGeometry = { top: number; height: number; titleWidth: number | null }
 
@@ -133,7 +124,7 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     )
     .toBe(3)
   // acme-web is the project you are in; notes is another one.
-  await orcaPage.evaluate(() => {
+  const mainId = await orcaPage.evaluate(() => {
     const state = window.__store!.getState()
     const repo = state.repos.find((candidate) => candidate.displayName === 'acme-web')
     const main = (repo ? (state.worktreesByRepo[repo.id] ?? []) : []).find(
@@ -143,7 +134,21 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
       throw new Error('acme-web has no main workspace')
     }
     state.setActiveWorktree(main.id)
+    return main.id
   })
+  // Its shell starts a beat later and its tab, named like the folder, joins Cmd+J's list above the workspaces.
+  await expect
+    .poll(
+      () =>
+        orcaPage.evaluate((id) => {
+          const state = window.__store!.getState()
+          return (state.tabsByWorktree[id] ?? []).some(
+            (tab) => (state.ptyIdsByTabId[tab.id]?.length ?? 0) > 0
+          )
+        }, mainId),
+      { timeout: 30_000 }
+    )
+    .toBe(true)
   const repoCount = (): Promise<number> =>
     orcaPage.evaluate(() => window.__store!.getState().repos.length)
 
@@ -151,7 +156,7 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     const { palette, input } = await openPalette(orcaPage)
     await expect(armedRow(palette)).toHaveCount(1)
     const notesRow = worktreeRows(palette).filter({ hasText: 'notes' }).first()
-    await arrowToRow(input, notesRow)
+    await arrowToRow(palette, input, notesRow)
     await expect(footerHints(palette).getByText('New worktree in notes')).toBeVisible()
     await expect(footerHints(palette).getByText('New worktree in acme-web')).toBeVisible()
     await expect(chips(palette)).toHaveCount(1)
@@ -165,6 +170,8 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     await input.fill('acme-web')
     await expect(worktreeRows(palette)).toHaveCount(3)
     const rows = worktreeRows(palette)
+    // The open tab named acme-web leads the list, so the first workspace is reached with the keys, not armed by default.
+    await arrowToRow(palette, input, rows.nth(0))
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await expect(chips(palette)).toHaveCount(1)
     await expect(rows.nth(0).locator('[data-slot="palette-new-worktree-chip"]')).toContainText(
@@ -227,9 +234,9 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
     await expect(gitRoot).toHaveCount(1)
     await expect(plainFolder).toHaveCount(1)
 
-    await arrowToRow(input, plainFolder)
+    await arrowToRow(palette, input, plainFolder)
     await expect(chips(palette)).toHaveCount(0)
-    await arrowToRow(input, gitRoot)
+    await arrowToRow(palette, input, gitRoot)
     await expect(gitRoot.locator('[data-slot="palette-new-worktree-chip"]')).toContainText(
       'Add + new worktree'
     )
