@@ -68,13 +68,19 @@ install_stop_hook_core() { # DEPS(0|1): prints the stop_hook object, or the reas
   # RUN_AS: the managed settings apply to every claude on the machine, so the hook does nothing unless it runs as the sandbox user (empty when
   # the privilege changes are switched off, in tests). REPO: the sandbox copy it checks, whatever directory the session is in.
   printf 'STATE_DIR=%s\nDEPS=%s\nUPSTREAM=%s\nREPO=%s\nRUN_AS=%s\n' "$state_dir" "$deps" "$up" "$AGENT_SANDBOX_DIR/repo" "$([ "${#SUDO[@]}" -eq 0 ] || printf '%s' "$AGENT_USER")" > "$stage/hook.conf"
+  # The Playwright specs that were red in the previous macOS e2e check, for the stop check's e2e group (at most 8, plain tests/e2e names), and the
+  # wrapper that runs them, only when install_e2e put it there (setup runs it first).
+  if [ -s "$SYNC_OUT/stop-check-e2e-specs.txt" ]; then
+    { grep -E '^tests/e2e/[A-Za-z0-9._@+/-]+\.spec\.ts$' "$SYNC_OUT/stop-check-e2e-specs.txt" || true; } | { grep -v -F '..' || true; } | sed -n '1,8p' > "$stage/e2e-specs.txt"
+  else : > "$stage/e2e-specs.txt"; fi
+  if [ -s "$stage/e2e-specs.txt" ] && [ -x "$AGENT_TOOLS_DIR/bin/agent-e2e" ]; then printf 'E2E_WRAPPER=%s\n' "$AGENT_TOOLS_DIR/bin/agent-e2e" >> "$stage/hook.conf"; fi
   chmod 755 "$stage/agent-stop-check.sh"
   as_root rm -rf "$hook_dir" && as_root mkdir -p "$hook_dir" && as_root cp -R "$stage/." "$hook_dir/" || { echo "cannot install $hook_dir"; return 1; }
   [ "${#SUDO[@]}" -eq 0 ] || as_root chown -R root:root "$hook_dir"
   as_root chmod -R u=rwX,go=rX "$hook_dir"
   as_root mkdir -p "$state_dir" || { echo "cannot create $state_dir"; return 1; }
   [ "${#SUDO[@]}" -eq 0 ] || as_root chown "$AGENT_USER:$AGENT_USER" "$state_dir"
-  jq -n -c --arg cmd "$hook_dir/agent-stop-check.sh" '{hooks: {Stop: [{hooks: [{type: "command", command: $cmd, timeout: 1500}]}]}}' > "$stage/managed-settings.json"
+  jq -n -c --arg cmd "$hook_dir/agent-stop-check.sh" '{hooks: {Stop: [{hooks: [{type: "command", command: $cmd, timeout: 2400}]}]}}' > "$stage/managed-settings.json"
   as_root mkdir -p "$AGENT_CLAUDE_MANAGED_DIR" && as_root cp "$stage/managed-settings.json" "$settings" || { echo "cannot write $settings"; return 1; }
   [ "${#SUDO[@]}" -eq 0 ] || as_root chown root:root "$settings"
   as_root chmod 644 "$settings"

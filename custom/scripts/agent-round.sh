@@ -308,10 +308,10 @@ stop_hook_record() {
   [ -n "$raw" ] || raw='{}'
   jq -c '
     def num: if type == "number" then (floor | if . < 0 then 0 elif . > 9999 then 9999 else . end) else 0 end;
-    def words: [.[]? | strings | select(test("^[a-z-]{1,24}$"))] | .[0:20];
+    def words: [.[]? | strings | select(test("^[a-z0-9-]{1,24}$"))] | .[0:20];
     ["green", "block-cap", "time-budget", "check-timeout", "no-progress", "out-of-scope", "hook-error", "block"] as $ok
     | (.outcome | if type == "string" then . else "" end) as $o
-    | {installed: true, calls: (.calls | num), blocks: (.blocks | num), spent_s: (.spent_s | num),
+    | {installed: true, calls: (.calls | num), blocks: (.blocks | num), spent_s: (.spent_s | num), e2e_runs: (.e2e_runs | num), e2e_spent_s: (.e2e_spent_s | num),
        outcome: (if (.calls | num) == 0 then "never-ran" elif $o == "block" then "ended-blocked" elif ($ok | index($o)) != null then $o else "unknown" end),
        groups: (.groups | words), waived: (.waived | words)}' <<<"$raw" 2>/dev/null \
     || printf '{"installed":true,"calls":0,"blocks":0,"spent_s":0,"outcome":"unreadable","groups":[],"waived":[]}\n'
@@ -404,7 +404,7 @@ cmd_run() {
       stop_why="$(jq -r '.stop_hook.why // "not installed"' "$SYNC_OUT/sandbox.json" | tr -d '\000-\037' | trunc_bytes 300)"
     elif [ -x "$stop_hook" ] && [ -s "$stop_settings" ] && [ -n "$stop_state" ] && jq -e --arg c "$stop_hook" '.hooks.Stop[0].hooks[0].command == $c' "$stop_settings" >/dev/null 2>&1; then
       stop_on=1
-      for v in AGENT_STOP_MAX_BLOCKS AGENT_STOP_BUDGET_SECONDS AGENT_STOP_CHECK_TIMEOUT; do
+      for v in AGENT_STOP_MAX_BLOCKS AGENT_STOP_BUDGET_SECONDS AGENT_STOP_CHECK_TIMEOUT AGENT_STOP_E2E_BUDGET_SECONDS AGENT_STOP_E2E_TIMEOUT AGENT_STOP_E2E_MIN_SECONDS; do
         val="${!v:-}"
         case "$val" in '' | *[!0-9]*) ;; *) stop_env+=("$v=$val") ;; esac
       done

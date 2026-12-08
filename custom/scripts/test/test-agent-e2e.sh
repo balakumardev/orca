@@ -172,6 +172,21 @@ echo "the heartbeat for the stall watchdog"
 rm -f "$state/heartbeat"
 rc=0; AGENT_E2E_HEARTBEAT_SECONDS=1 SCENARIO=short bash "$inst/agent-e2e.sh" tests/e2e/a.spec.ts > "$tmp/out" 2> "$tmp/err" || rc=$?
 check "the state dir's heartbeat file grows while a run is going" bash -c "test $rc = 0 && test \$(wc -l < '$state/heartbeat' | tr -d ' ') -ge 2"
+# The heartbeat must not outlive a wrapper that was killed without a trap (SIGKILL): a heartbeat that goes on hides a stalled round.
+rm -f "$state/heartbeat"
+AGENT_E2E_HEARTBEAT_SECONDS=1 SCENARIO=hang bash "$inst/agent-e2e.sh" tests/e2e/a.spec.ts > /dev/null 2> /dev/null &
+kpid=$!
+sleep 3
+n1="$(wc -l < "$state/heartbeat" 2>/dev/null | tr -d ' ')"
+kill -KILL "$kpid" 2>/dev/null || true
+wait "$kpid" 2>/dev/null || true
+sleep 2.5
+n2="$(wc -l < "$state/heartbeat" | tr -d ' ')"
+sleep 2.5
+n3="$(wc -l < "$state/heartbeat" | tr -d ' ')"
+[ ! -s "$tmp/grandchild.pid" ] || kill -KILL "$(cat "$tmp/grandchild.pid")" 2>/dev/null || true
+rm -rf "${state:?}/e2e/lock"
+check "a wrapper killed by SIGKILL leaves no heartbeat behind: the file stops growing (grew to $n1, then $n2, then $n3)" bash -c "test '$n1' -ge 1 && test '$n3' = '$n2'"
 check "the last three runs are kept and no more" bash -c "test \$(ls -d '$state'/e2e/run-* | wc -l | tr -d ' ') -le 3"
 
 echo

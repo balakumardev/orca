@@ -106,7 +106,9 @@ trap 'echo "agent-e2e: stopped by a signal (the Bash tool timeout is probably to
 # A heartbeat for the round's stall watchdog (agent-round.sh run): a tool call is silent in the CLI's transcript until it returns, and this one can
 # take 25 minutes. The watchdog counts the growth of this file as activity.
 if [ -n "$STATE_DIR" ]; then
-  ( while :; do printf 'e2e %s\n' "$(date +%s)" >> "$STATE_DIR/heartbeat" 2>/dev/null || true; sleep "$HEARTBEAT_EVERY"; done ) > /dev/null 2>&1 &
+  # It ends with the wrapper, however the wrapper ends (it checks for its parent): a SIGKILL must not leave a heartbeat that hides a stall.
+  WRAPPER_PID=$$
+  ( while kill -0 "$WRAPPER_PID" 2>/dev/null; do printf 'e2e %s\n' "$(date +%s)" >> "$STATE_DIR/heartbeat" 2>/dev/null || true; sleep "$HEARTBEAT_EVERY"; done ) < /dev/null > /dev/null 2>&1 &
   HB_PID=$!
   disown "$HB_PID" 2>/dev/null || true # no "Terminated" notice when it is stopped
 fi

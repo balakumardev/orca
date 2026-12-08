@@ -52,6 +52,25 @@ case "$(cat "$TC_DIR/mode")" in
 esac
 S
 chmod +x "$stubs/pnpm"
+# The stub wrapper (stands for agent-e2e): its verdict comes from $E2E_DIR/mode, every call is recorded with the budget it was given.
+e2e="$tmp/e2e"; mkdir -p "$e2e"; export E2E_DIR="$e2e"
+cat > "$tmp/e2e-stub.sh" <<'S'
+#!/usr/bin/env bash
+d="$E2E_DIR"
+n=$(( $(wc -l < "$d/calls" 2>/dev/null || echo 0) + 1 ))
+echo "AGENT_E2E_TIMEOUT=${AGENT_E2E_TIMEOUT:-} $*" >> "$d/calls"
+sleep "$(cat "$d/sleep" 2>/dev/null || echo 0)"
+case "$(cat "$d/mode")" in
+  green) printf 'AGENT-E2E: GREEN. 2 passed: %s\n# elapsed 1s; full log: /x/run-%s/full.log\n' "$*" "$n" ;;
+  red) printf 'AGENT-E2E: RED. 1 failed, 1 passed: %s\n\n1) tests/e2e/a.spec.ts:10:5 sidebar title\n  Error: expected true, received false\n  > 12 | await expect(row).toHaveAttribute("aria-selected", "true")\n\n# elapsed %ss; full log: /x/run-%s/full.log\n' "$*" "$((n * 7))" "$n"; exit 1 ;;
+  red2) printf 'AGENT-E2E: RED. 1 failed, 1 passed: %s\n\n1) tests/e2e/a.spec.ts:30:5 another title\n  Error: a different failure\n\n# elapsed %ss; full log: /x/run-%s/full.log\n' "$*" "$((n * 7))" "$n"; exit 1 ;;
+  notrun) printf 'AGENT-E2E: NOT RUN. No spec ran: the build stage exited with code 1\n\nerror TS2322: Type x\n# elapsed 5s; full log: /x/run-%s/full.log\n' "$n"; exit 3 ;;
+  timedout) printf 'AGENT-E2E: TIMED OUT. The time budget of 900s was used up in the playwright stage.\n# elapsed 900s\n'; exit 3 ;;
+  refuse) echo "agent-e2e: refused" >&2; exit 2 ;;
+esac
+S
+printf 'green' > "$e2e/mode"
+printf '#!/bin/sh\nexec "$@"\n' > "$stubs/xvfb-run"; chmod +x "$stubs/xvfb-run"
 export TC_DIR="$tc"
 set_tc() { printf '%s' "$1" > "$tc/mode"; : > "$tc/calls"; }
 tc_calls() { wc -l < "$tc/calls" | tr -d ' '; }
@@ -63,6 +82,9 @@ install_hook() {
   rm -rf "${tmp:?}/tools" "${tmp:?}/sb/stop-hook-state" "${tmp:?}/etc"
   if [ "${2:0:1}" = "@" ]; then cp "${2:1}" "$out/stop-check-files.tsv"; else printf '%b' "$2" > "$out/stop-check-files.tsv"; fi
   printf '%b' "${3:-}" > "$out/stop-check-lost-files.txt"
+  printf '%b' "${4:-}" > "$out/stop-check-e2e-specs.txt"
+  # E2E_STUB=1: the stub agent-e2e is where setup puts the real wrapper ($AGENT_TOOLS_DIR/bin), so the installer wires it into hook.conf
+  if [ "${E2E_STUB:-}" = 1 ]; then mkdir -p "$tmp/tools/bin" && cp "$tmp/e2e-stub.sh" "$tmp/tools/bin/agent-e2e" && chmod +x "$tmp/tools/bin/agent-e2e"; fi
   jq -n -c --arg u "$up" '{upstream_sha: $u}' > "$out/sync-facts.json"
   AGENT_SANDBOX_SUDO=none AGENT_TOOLS_DIR="$tmp/tools" AGENT_SANDBOX_DIR="$tmp/sb" AGENT_CLAUDE_MANAGED_DIR="$tmp/etc" SYNC_OUT="$out" \
     bash "$scripts/agent-sandbox.sh" install-stop-hook "$1" > "$tmp/install.json" 2> "$tmp/install.err"
@@ -322,6 +344,80 @@ check "a tool that fails with exit 2 (which would BLOCK if it leaked out) still 
 install_hook 1 "content${TAB}src/a.ts\n"; set_tc red-in
 h_rc=0; h_out="$(env PATH="$stubs:$PATH" bash "$hook" < /dev/null 2>/dev/null)" || h_rc=$?
 check "empty stdin (no JSON at all): exit 0" test "$h_rc" = 0
+
+echo "group 5: e2e (the specs that were red in the previous macOS check, run through agent-e2e)"
+SPECS="tests/e2e/a.spec.ts\ntests/e2e/sub/b.spec.ts\n"
+e2e_calls() { wc -l < "$e2e/calls" | tr -d ' '; }
+set_e2e() { printf '%s' "$1" > "$e2e/mode"; : > "$e2e/calls"; rm -f "$e2e/sleep"; }
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e green
+check "the installer wires the wrapper and the list into the hook: hook.conf names the wrapper, e2e-specs.txt is the list" bash -c "grep -qx 'E2E_WRAPPER=$tmp/tools/bin/agent-e2e' '$tmp/tools/stop-hook/hook.conf' && test \"\$(cat '$tmp/tools/stop-hook/e2e-specs.txt')\" = \"\$(printf 'tests/e2e/a.spec.ts\ntests/e2e/sub/b.spec.ts')\""
+check "the hook's own timeout covers the cheap checks plus one wrapper run" jq -e '.hooks.Stop[0].hooks[0].timeout >= 2400' "$tmp/etc/managed-settings.json"
+run_hook
+if silent && [ "$(e2e_calls)" = 1 ]; then ok "all cheap checks green and the specs green: silent, the wrapper ran once"; else bad "e2e green: rc=$h_rc out=[$h_out] calls $(e2e_calls)"; fi
+check "it ran exactly the listed specs, with the per-run limit of 900 s" test "$(cat "$e2e/calls")" = "AGENT_E2E_TIMEOUT=900 tests/e2e/a.spec.ts tests/e2e/sub/b.spec.ts"
+check "state: one e2e run is recorded, with its time" test "$(st '[(.e2e_runs), (.e2e_spent_s >= 0), .outcome] | map(tostring) | join(" ")')" = "1 true green"
+set_e2e red; set_tc green
+run_hook
+check "red specs block the stop with the digest and the guidance" blocked
+check "the reason names the group, the failing test, and tells the model to search the whole spec" reason_has "e2e is red" "AGENT-E2E: RED. 1 failed" "tests/e2e/a.spec.ts:10:5 sidebar title" "search the WHOLE spec file" "Linux layout"
+check "and is bounded" test "$(reason_bytes)" -lt 5200
+check "state: the group is recorded, one block" test "$(st '[.outcome, .blocks, (.groups | join(","))] | join(" ")')" = "block 1 e2e"
+run_hook
+if silent && [ "$(st .outcome)" = no-progress ] && [ "$(e2e_calls)" = 2 ]; then ok "the same red specs again (only the timing and the log path differ): waived, the stop is allowed with no-progress"; else bad "e2e waiver: rc=$h_rc out=[$h_out] outcome $(st .outcome) calls $(e2e_calls)"; fi
+check "the waiver is recorded" test "$(st '.waived | join(",")')" = e2e
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red
+run_hook; set_e2e red2; run_hook
+check "a different red after a block is a new failure: it blocks again (block 2), it is not waived" bash -c "test \"\$(jq -r '.decision' '$tmp/h.out')\" = block && test \"\$(jq -r '.blocks' '$state/state.json')\" = 2"
+echo "  (the cheap checks come first, and the budgets are kept apart)"
+printf 'export const a = 1\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> t\n' > "$repo/src/a.ts"
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red
+run_hook
+check "a red cheap group blocks first: the reason is the conflict markers' and the wrapper is not run" bash -c "jq -e '.reason | contains(\"conflict-markers is red\")' '$tmp/h.out' && test '$(e2e_calls)' = 0"
+printf 'export const a = 1\n' > "$repo/src/a.ts"
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e green; printf '2' > "$e2e/sleep"
+run_hook
+check "the minutes of the wrapper are charged to the e2e budget and not to the budget of the cheap checks" test "$(st '[(.e2e_spent_s >= 2), (.spent_s < 2)] | map(tostring) | join(" ")')" = "true true"
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e green
+printf '{"calls":1,"blocks":0,"spent_s":0,"e2e_spent_s":1500,"groups":[],"waived":[],"sigs":{}}\n' > "$state/state.json"
+run_hook
+check "with 300 s of the e2e budget left the wrapper gets 300, not 900" test "$(cat "$e2e/calls")" = "AGENT_E2E_TIMEOUT=300 tests/e2e/a.spec.ts tests/e2e/sub/b.spec.ts"
+set_e2e green
+printf '{"calls":1,"blocks":0,"spent_s":0,"e2e_spent_s":1600,"groups":[],"waived":[],"sigs":{}}\n' > "$state/state.json"
+run_hook
+if silent && [ "$(e2e_calls)" = 0 ] && [ "$(st .outcome)" = time-budget ]; then ok "under 300 s of the e2e budget left: not run, the stop is allowed (time-budget)"; else bad "e2e budget: rc=$h_rc out=[$h_out] calls $(e2e_calls) outcome $(st .outcome)"; fi
+check "and the log says which budget" log_has 'allow (time-budget).*e2e 1800s'
+echo "  (what the wrapper's other answers mean)"
+for pair in "notrun:blocked" "timedout:silent" "refuse:silent"; do
+  mode="${pair%%:*}"; want="${pair##*:}"
+  E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e "$mode"; run_hook
+  if "$want"; then ok "wrapper says $mode: $want"; else bad "wrapper $mode: rc=$h_rc out=[$h_out]"; fi
+  if [ "$mode" = notrun ]; then check "a build that does not run (NOT RUN) is shown to the model with its error" reason_has "NOT RUN" "error TS2322"; fi
+  if [ "$mode" = timedout ]; then check "a run that hit its time limit allows the stop as check-timeout" test "$(st .outcome)" = check-timeout; fi
+done
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red; run_hook AGENT_STOP_MAX_BLOCKS=1; set_e2e red2; run_hook AGENT_STOP_MAX_BLOCKS=1
+if silent && [ "$(st .outcome)" = block-cap ] && [ "$(e2e_calls)" = 0 ]; then ok "the block limit is shared: after one e2e block the next stop is block-cap and the wrapper is not run"; else bad "shared cap: rc=$h_rc out=[$h_out] outcome $(st .outcome) calls $(e2e_calls)"; fi
+echo "  (the stall watchdog's heartbeat)"
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc slow-red; set_e2e green; rm -f "$state/heartbeat"
+run_hook AGENT_HEARTBEAT_EVERY=1
+check "the hook writes to the state dir's heartbeat file while its checks run (a two second check, one beat a second)" bash -c "test \$(wc -l < '$state/heartbeat' | tr -d ' ') -ge 2"
+n_hb="$(wc -l < "$state/heartbeat" | tr -d ' ')"; sleep 2.5
+check "and the beat stops when the hook has ended" test "$(wc -l < "$state/heartbeat" | tr -d ' ')" = "$n_hb"
+echo "  (nothing to run, nothing blocked)"
+E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" ""; set_tc green; set_e2e red; run_hook
+if silent && [ "$(e2e_calls)" = 0 ]; then ok "no list of red specs: the group is skipped, the wrapper is not run"; else bad "no list: rc=$h_rc out=[$h_out] calls $(e2e_calls)"; fi
+check "and the installer wires no wrapper without a list" bash -c "! grep -q E2E_WRAPPER '$tmp/tools/stop-hook/hook.conf'"
+install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red; run_hook
+if silent && [ "$(e2e_calls)" = 0 ]; then ok "no wrapper installed (no Xvfb at setup, no dependencies): the group is skipped"; else bad "no wrapper: rc=$h_rc out=[$h_out] calls $(e2e_calls)"; fi
+check "and hook.conf names none" bash -c "! grep -q E2E_WRAPPER '$tmp/tools/stop-hook/hook.conf'"
+install_hook 1 "content${TAB}src/a.ts\n" "" "tests/e2e/ok.spec.ts\n../tests/e2e/x.spec.ts\nsrc/a.ts\ntests/e2e/../../etc/p.spec.ts\ntests/e2e/has space.spec.ts\ntests/e2e/b.spec.ts\n"
+check "the installer keeps only plain tests/e2e spec paths from the list (it is data from an artifact)" test "$(tr '\n' ' ' < "$tmp/tools/stop-hook/e2e-specs.txt")" = "tests/e2e/ok.spec.ts tests/e2e/b.spec.ts "
+install_hook 1 "content${TAB}src/a.ts\n" "" "$(for i in $(seq 1 12); do printf 'tests/e2e/s%s.spec.ts\\n' "$i"; done)"
+check "at most 8 specs" test "$(wc -l < "$tmp/tools/stop-hook/e2e-specs.txt" | tr -d ' ')" = 8
+if ! PATH="/usr/bin:/bin" command -v xvfb-run >/dev/null 2>&1; then
+  E2E_STUB=1 install_hook 1 "content${TAB}src/a.ts\n" "" "$SPECS"; set_tc green; set_e2e red
+  rm -f "$stubs/xvfb-run"; run_hook; printf '#!/bin/sh\nexec "$@"\n' > "$stubs/xvfb-run"; chmod +x "$stubs/xvfb-run"
+  if silent && [ "$(e2e_calls)" = 0 ]; then ok "no Xvfb in the sandbox: the group is skipped"; else bad "no xvfb: rc=$h_rc out=[$h_out] calls $(e2e_calls)"; fi
+else echo "skip: the no-Xvfb case, this machine has xvfb-run in /usr/bin"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) FAILED"; exit 1; fi
