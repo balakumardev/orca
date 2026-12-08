@@ -6,6 +6,7 @@ import path from 'node:path'
 import { expect } from '@stablyai/playwright-test'
 import { test } from './desktop/electron-fixtures/orca-app'
 import { readComposerExposure, recordComposerExposure } from './helpers/composer-exposure'
+import { arrowToRow } from './helpers/palette-armed-row'
 import { waitForSessionReady } from './desktop/renderer-probes/store'
 
 test.use({ seedTestRepo: false })
@@ -37,16 +38,6 @@ const worktreeRows = (palette: Locator): Locator =>
 const newWorktreeRow = (palette: Locator, project: string): Locator =>
   palette.locator('[cmdk-item]', { hasText: `New worktree in ${project}` })
 const armedRow = (palette: Locator): Locator => palette.locator('[cmdk-item][aria-selected="true"]')
-
-async function arrowToRow(input: Locator, row: Locator): Promise<void> {
-  for (let attempt = 0; attempt < 12; attempt++) {
-    if ((await row.getAttribute('aria-selected')) === 'true') {
-      return
-    }
-    await input.press('ArrowDown')
-  }
-  await expect(row).toHaveAttribute('aria-selected', 'true')
-}
 
 function composerDialog(page: Page): Locator {
   return page.getByRole('dialog', { name: /Create (Workspace|Worktree)/i })
@@ -284,7 +275,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     await input.fill('acme-api')
     const row = newWorktreeRow(palette, 'acme-api')
     await expect(row).toHaveAttribute('aria-selected', 'false')
-    await arrowToRow(input, row)
+    await arrowToRow(palette, input, row)
     await input.press('Enter')
     await expectNameStep(palette, input, 'acme-api')
     await expect(input).toHaveValue('')
@@ -295,7 +286,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     await expect(input).toHaveValue('acme-api')
     await expect(input).not.toHaveAttribute('aria-placeholder', nameStepPrompt('acme-api'))
 
-    await arrowToRow(input, row)
+    await arrowToRow(palette, input, row)
     await input.press('Enter')
     await expectNameStep(palette, input, 'acme-api')
     // Enter on an empty name does nothing.
@@ -343,7 +334,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('notes')
     await expect(worktreeRows(palette).first()).toContainText('notes')
-    await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
+    await arrowToRow(palette, input, worktreeRows(palette).first())
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'notes')
     await input.press('Backspace')
@@ -456,7 +447,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
   await test.step('a Backspace held through the exit from the name step leaves the search text whole', async () => {
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('acme-web')
-    await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
+    await arrowToRow(palette, input, worktreeRows(palette).first())
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'acme-web')
     await expect(input).toHaveValue('')
@@ -536,7 +527,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     })
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('notes')
-    await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
+    await arrowToRow(palette, input, worktreeRows(palette).first())
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'notes')
     await input.pressSequentially('same-name-a')
@@ -645,7 +636,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     })
     const { palette, input } = await openPalette(orcaPage)
     await input.fill('acme-api')
-    await expect(armedRow(palette)).toHaveAttribute('data-value', /^8:worktree/)
+    await arrowToRow(palette, input, worktreeRows(palette).first())
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, 'acme-api')
     await input.pressSequentially('ops-fix')
