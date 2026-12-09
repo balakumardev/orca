@@ -11,6 +11,10 @@ import {
 } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
 import { toRuntimeWorktreeSelector } from '@/runtime/rpc/targets/runtime-worktree-selector'
 import type { Tab } from '../../../../shared/workspace-layout/tab-groups/tab-types'
+import {
+  structuredChatTabActivationParams,
+  type StructuredChatTabActivationOptions
+} from './structured-agent-session-host-navigation'
 
 export function findStructuredAgentSessionTab(
   unifiedTabsByWorktree: Readonly<Record<string, readonly Tab[]>>,
@@ -57,47 +61,43 @@ export function activateStructuredAgentSessionTab(args: {
   state.activateTab(tab.id, { worktreeId: args.worktreeId })
   state.setActiveTabType('agent-session', args.worktreeId)
   requestNativeChatComposerFocus(tab.id)
-  activateStructuredAgentSessionTabOnOwner(args.worktreeId, tab.entityId, args.target, {
+  void activateStructuredAgentSessionTabOnOwner(args.worktreeId, tab.entityId, args.target, {
+    shownHere: true,
     current: args.current,
     expectedEnvironmentRuntimeId: args.expectedEnvironmentRuntimeId
-  })
+  }).catch(() => undefined)
   if (args.flashPane) {
     flashChatPaneRim(tab.id)
   }
   return true
 }
 
-/** The chat's host keeps this client's tab selection; every local activation must reach it. */
+/** The chat's host keeps this client's tab selection; every local activation must reach it.
+ *  `shownHere`: this window already activated the tab. */
 export function activateStructuredAgentSessionTabOnOwner(
   worktreeId: string,
   sessionId: string,
   target?: RuntimeClientTarget,
-  options?: {
-    callerOnly?: boolean
+  options?: StructuredChatTabActivationOptions & {
     current?: () => boolean
     expectedEnvironmentRuntimeId?: string
   }
-): void {
+): Promise<void> {
   if (options?.current?.() === false) {
-    return
+    return Promise.resolve()
   }
-  const request = [
-    target ??
-      runtimeTargetForOwnerEnvironment(
-        runtimeEnvironmentIdOrLocalUnlessTwin(useAppStore.getState(), worktreeId)
-      ),
-    'session.tabs.activate',
-    {
-      worktree: toRuntimeWorktreeSelector(worktreeId),
-      tabId: `agent-session:${sessionId}`,
-      // Why both: navigation scopes new hosts to this client; notifyClients:false protects old hosts.
-      ...(options?.callerOnly ? { notifyClients: false, navigation: 'caller' as const } : {})
-    }
-  ] as const
+  const environmentId = runtimeEnvironmentIdOrLocalUnlessTwin(useAppStore.getState(), worktreeId)
+  const owner = target ?? runtimeTargetForOwnerEnvironment(environmentId)
+  const params = structuredChatTabActivationParams(
+    toRuntimeWorktreeSelector(worktreeId),
+    sessionId,
+    owner,
+    options
+  )
   // Search-owned activations retain their runtime until the main queue sends the request.
   const activation =
     options?.current || options?.expectedEnvironmentRuntimeId
-      ? callRuntimeRpc(...request, {
+      ? callRuntimeRpc(owner, 'session.tabs.activate', params, {
           expectedEnvironmentRuntimeId: options.expectedEnvironmentRuntimeId,
           beforeSend: () => {
             if (options.current?.() === false) {
@@ -105,12 +105,13 @@ export function activateStructuredAgentSessionTabOnOwner(
             }
           }
         })
-      : callRuntimeRpc(...request)
+      : callRuntimeRpc(owner, 'session.tabs.activate', params)
   void activation.catch((error: unknown) => {
     if (options?.current?.() !== false) {
       console.warn('[native-chat] could not activate session on host', error)
     }
   })
+  return activation.then(() => undefined)
 }
 
 export function activateStructuredAgentSessionById(args: {

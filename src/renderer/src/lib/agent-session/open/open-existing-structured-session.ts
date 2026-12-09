@@ -31,6 +31,7 @@ import { pairedBotThreadRecovery } from './paired-bot-thread-recovery'
 import { refreshLocalStructuredSessionWorktreeTabs } from '@/runtime/local-structured-session-tabs-sync/inventory-refresh'
 import { historyChatOpenKey, watchChatOpenIntent } from './chat-open-intent'
 import { executeDesktopStructuredSession } from './execute-desktop-structured-session'
+import { withChatOpenPickFence } from './chat-open-still-wanted'
 
 type RevealArgs = Parameters<typeof revealStructuredSession>[0]
 type AdapterRevealOutcome = StructuredSessionRevealOutcome | StructuredSessionOpenInventoryRecheck
@@ -191,7 +192,7 @@ export async function openDesktopStructuredSessionInteraction(
     intent?.stop()
     return pending.result
   }
-  const deps = options.deps ?? defaultDeps
+  const { deps, stop: stopPickFence } = withChatOpenPickFence(options.deps ?? defaultDeps, source)
   // The caller's captured authority and a paired deps' own pairing must both still hold.
   const authority: Authority & { current: () => boolean } = {
     current: () => options.current?.() !== false && deps.current?.() !== false && !intent?.moved(),
@@ -243,6 +244,7 @@ export async function openDesktopStructuredSessionInteraction(
       }
     )
     .finally(() => {
+      stopPickFence()
       intent?.stop()
       if (key !== undefined && activationsInFlight.get(key)?.result === activation) {
         activationsInFlight.delete(key)
