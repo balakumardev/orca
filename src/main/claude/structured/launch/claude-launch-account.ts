@@ -1,7 +1,7 @@
+import { defaultClaudeConfigDir, claudeConfigDirEnvPatch } from './claude-config-dir-pin'
 import type { ClaudeAccountRecipe } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-acquired-account'
 import type { ClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-router'
 import { applyClaudeEnvPatch } from '../../../claude-accounts/runtime-auth/environment'
-import { claudeConfigDirEnvPatch } from './claude-config-dir-pin'
 import { resolveStructuredClaudeAccountHomePath } from '../../../runtime/agent-session/environment/structured-agent-account-home'
 import type {
   AgentSessionExecutionLocation,
@@ -9,24 +9,65 @@ import type {
 } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import { requireLegacyAgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { projectClaudeLaunchPreparation } from '../../../claude-accounts/project-binding/project-claude-workspace'
+import { CLAUDE_PROFILE_POINTER_ENV } from '../../../../shared/agent-accounts/claude/claude-profile-routing'
+import { ORCAD_WSL_HOST_ENV } from '../../../../shared/remote-runtime/serve-supervisor/orcad-server-launch-env'
+import { isWslGuestProcessAsync } from '../../../wsl/filesystem/wsl-guest-windows-drive-path'
+
+/** A WSL host has no local router; its desktop sends the profile pointer for every account choice. */
+export async function followsDesktopClaudeSelection(
+  overlay: Record<string, string> | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): Promise<boolean> {
+  return (
+    Boolean(overlay?.[CLAUDE_PROFILE_POINTER_ENV]) &&
+    env[ORCAD_WSL_HOST_ENV] === '1' &&
+    (await isWslGuestProcessAsync(env, platform))
+  )
+}
 
 /** The account a launch runs under is the current selection; the receipt records what it used. */
 export async function prepareClaudeLaunchAccount(
   router: ClaudeProfileRouter | undefined,
   env: Record<string, string>,
   recordHome: string,
-  location?: AgentSessionExecutionLocation
+  location: AgentSessionExecutionLocation | undefined,
+  followDesktopSelection?: boolean
+): Promise<ClaudeAccountRecipe>
+/** A WSL host has no record location: its desktop's selection stands in for one. */
+export async function prepareClaudeLaunchAccount(
+  router: ClaudeProfileRouter | undefined,
+  env: Record<string, string>,
+  recordHome: string,
+  followDesktopSelection?: boolean
+): Promise<ClaudeAccountRecipe>
+export async function prepareClaudeLaunchAccount(
+  router: ClaudeProfileRouter | undefined,
+  env: Record<string, string>,
+  recordHome: string,
+  locationOrFollowDesktopSelection?: AgentSessionExecutionLocation | boolean,
+  followDesktopSelection = false
 ): Promise<ClaudeAccountRecipe> {
+  const executionLocation =
+    typeof locationOrFollowDesktopSelection === 'object'
+      ? locationOrFollowDesktopSelection
+      : undefined
+  const followDesktop =
+    typeof locationOrFollowDesktopSelection === 'boolean'
+      ? locationOrFollowDesktopSelection
+      : followDesktopSelection
   if (!router) {
-    return { route: 'system', home: recordHome, configDir: env.CLAUDE_CONFIG_DIR ?? null }
+    const home = followDesktop ? defaultClaudeConfigDir(env) : recordHome
+    return { route: 'system', home, configDir: env.CLAUDE_CONFIG_DIR ?? null }
   }
-  const preparation = await (projectClaudeLaunchPreparation(location) ?? router.prepareLaunch())
+  const preparation = await (projectClaudeLaunchPreparation(executionLocation) ??
+    router.prepareLaunch())
   const home =
     preparation.provenance === 'system'
       ? await resolveStructuredClaudeAccountHomePath({
           launchEnv: env,
           wslDistro: null,
-          location,
+          location: executionLocation,
           getClaudeConfigDirectory: () => router.systemDefaultHome()
         })
       : preparation.configDir
@@ -40,10 +81,11 @@ export async function prepareClaudeLaunchAccount(
 export function prepareClaudeRecordAccount(
   router: ClaudeProfileRouter | undefined,
   env: Record<string, string>,
-  record: Pick<AgentSessionRecord, 'accountHome' | 'location'>
+  record: Pick<AgentSessionRecord, 'accountHome' | 'location'>,
+  followDesktopSelection = false
 ): Promise<ClaudeAccountRecipe> {
   const { path } = requireLegacyAgentSessionAccountHome(record.accountHome)
-  return prepareClaudeLaunchAccount(router, env, path, record.location)
+  return prepareClaudeLaunchAccount(router, env, path, record.location, followDesktopSelection)
 }
 
 /** Pins the account a launch would run under now, without preparing its folder: managed settings
@@ -51,7 +93,8 @@ export function prepareClaudeRecordAccount(
 export async function withClaudeLaunchAccountPin(
   router: ClaudeProfileRouter | undefined,
   env: Record<string, string>,
-  recordHome: string
+  recordHome: string,
+  followDesktopSelection = false
 ): Promise<Record<string, string>> {
   const home = router
     ? await resolveStructuredClaudeAccountHomePath({
@@ -60,6 +103,8 @@ export async function withClaudeLaunchAccountPin(
         purpose: 'identity',
         getClaudeConfigDirectory: () => router.systemDefaultHome()
       })
-    : recordHome
+    : followDesktopSelection
+      ? defaultClaudeConfigDir(env)
+      : recordHome
   return { ...env, ...claudeConfigDirEnvPatch(home, { env }) }
 }
