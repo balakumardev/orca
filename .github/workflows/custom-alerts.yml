@@ -1,0 +1,40 @@
+name: custom-alerts
+# One ntfy message to ntfy.sh/bala-ci-automation-alerts when the fork's own automation (custom-sync, custom-release) ends badly on the default
+# branch: failed, timed out or never started. A cancelled run is not reported (a person cancelled it, or a newer run replaced it).
+# Two outcomes end GREEN and are reported by a step inside their own workflow instead: a sync that opens a draft PR that needs a person
+# (custom-sync.yml, job open-pr), and a release that was created, which goes to ntfy.sh/bala-build-alerts (custom-release.yml, job publish).
+#
+# SECURITY: a workflow_run workflow gets its permissions whatever started the run it reports on, and this repository is public. So this one
+# checks out nothing and runs nothing from that run: every value from the event reaches the script as an environment variable (data), never
+# as code, and only runs whose head repository is this repository, on the default branch, can make it send a message (a rehearsal on a
+# feature branch, or a run from a fork, never pages anyone). It has no token and no secret.
+on:
+  workflow_run:
+    workflows: [custom-sync, custom-release]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  alert:
+    if: >-
+      ${{ github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.head_branch == github.event.repository.default_branch
+      && contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tell Bala
+        env:
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          curl -fsS --retry 3 --retry-delay 2 \
+            -H "Title: Orca fork: $WORKFLOW $CONCLUSION" \
+            -H "Priority: high" \
+            -H "Tags: warning,orca" \
+            -H "Click: $RUN_URL" \
+            -d "The $WORKFLOW run ($EVENT) ended $CONCLUSION. See the run log: $RUN_URL" \
+            https://ntfy.sh/bala-ci-automation-alerts || echo "ntfy.sh notification failed"

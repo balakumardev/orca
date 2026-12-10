@@ -475,6 +475,26 @@ jobs:
           AGENT_KEY_LEAKS: ${{ format('1={0} 2={1} 3={2}', needs.agent1.outputs.key_leaks, needs.agent2.outputs.key_leaks, needs.agent3.outputs.key_leaks) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash "$GITHUB_WORKSPACE/tools/custom/scripts/open-pr.sh"
+      # The run ends green when the PR is a draft ([needs manual merge], [gates failed]), but a person has to act: tell the automation-alerts topic.
+      # A real sync only (the same rule as `land`), so a rehearsal's [test] draft never pages anyone.
+      - name: Tell Bala the sync PR needs a person
+        if: >-
+          ${{ !cancelled() && steps.open.outputs.draft == 'true' && github.ref == 'refs/heads/custom'
+          && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.ref == ''))
+          && needs.detect.outputs.is_test == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_URL: ${{ steps.open.outputs.pr_url }}
+        run: |
+          title="$(gh pr view "$PR_URL" --repo "$REPO" --json title --jq .title | tr -d '\r\n' | LC_ALL=C tr -cd '\040-\176' | cut -c1-120)"
+          curl -fsS --retry 3 --retry-delay 2 \
+            -H "Title: Orca fork: a sync PR needs you" \
+            -H "Priority: high" \
+            -H "Tags: warning,orca" \
+            -H "Click: $PR_URL" \
+            -d "$title ($PR_URL)" \
+            https://ntfy.sh/bala-ci-automation-alerts || echo "ntfy.sh notification failed"
 
   # The only job that can merge a PR or request a release, and it exists only for a real run: a scheduled run, or a dispatch with an
   # empty `ref`, from refs/heads/custom, against an upstream release tag, with base_branch custom. A rehearsal (any `ref`, a throwaway
