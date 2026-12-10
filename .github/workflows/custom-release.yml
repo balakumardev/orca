@@ -470,3 +470,13 @@ jobs:
             --title "Orca $VERSION" --notes-file "$RUNNER_TEMP/notes.txt" \
             "release/$asset" release/manifest.json "release/$asset.sha256"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, (.assets[] | .name)'
+
+      # The release exists: tell the build-alerts topic. A failure of this job is reported by custom-alerts.yml, on the other topic.
+      - name: Tell Bala the release was created
+        run: |
+          curl -fsS --retry 3 --retry-delay 2 \
+            -H "Title: Orca $VERSION released" \
+            -H "Tags: rocket,package" \
+            -H "Click: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
+            -d "Orca $VERSION ($TAG) is published, signed and notarized." \
+            https://ntfy.sh/bala-build-alerts || echo "ntfy.sh notification failed"
