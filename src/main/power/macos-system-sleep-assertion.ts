@@ -71,7 +71,8 @@ export class MacosSystemSleepAssertion {
 
     let child: CaffeinateProcess
     try {
-      child = this.spawn('/usr/bin/caffeinate', ['-i', '-s', '-w', String(process.pid)], {
+      // -d: without it the screen still goes dark while an agent works, unlike the Windows/Linux blocker.
+      child = this.spawn('/usr/bin/caffeinate', ['-d', '-i', '-s', '-w', String(process.pid)], {
         stdio: 'ignore',
         windowsHide: true
       })

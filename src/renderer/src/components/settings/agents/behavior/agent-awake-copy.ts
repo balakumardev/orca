@@ -39,7 +39,7 @@ export function getAgentAwakeDescription(
   if (userAgent.includes('Mac')) {
     return t(
       AGENT_AWAKE_DESCRIPTION_MAC_KEY,
-      'Choose On, Agent, or Off. Agent mode prevents idle sleep while agents work, so long runs finish with the lid open. Closing the lid still puts this Mac to sleep.'
+      'Choose On, Agent, or Off. Agent mode keeps the screen on and prevents idle sleep while agents work, so long runs finish with the lid open. Closing the lid still puts this Mac to sleep.'
     )
   }
 
@@ -62,7 +62,7 @@ export function getAgentAwakeLidNote(
   if (userAgent.includes('Mac')) {
     return t(
       'auto.components.settings.agent-awake-copy.lidNoteMac',
-      'Prevents idle sleep with the lid open; closing the lid still puts this Mac to sleep.'
+      'Keeps the screen on and prevents idle sleep with the lid open; closing the lid still puts this Mac to sleep.'
     )
   }
   return t(
