@@ -22,6 +22,7 @@ const nodeExecutable = process.env.ORCA_TEST_NODE_EXECUTABLE ?? process.execPath
 const launcherFiles = [
   'config/scripts/development/launch/orca-dev.mjs',
   'config/scripts/development/launch/dev-cli-terminal-wrapper.mjs',
+  'config/scripts/development/launch/orca-dev-session-handoff.mjs',
   'config/scripts/development/instance-isolation/dev-instance-isolation.mjs'
 ]
 
