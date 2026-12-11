@@ -69,6 +69,7 @@ cat > "$bin/xvfb-run" <<'S'
 #!/usr/bin/env bash
 echo "xvfb-run $*" >> "$CALLS"
 [ "$1" != --auto-servernum ] || shift
+case "${1-}" in --server-args=*) echo "xvfb-screen ${1#--server-args=}" >> "$CALLS"; shift ;; esac
 exec "$@"
 S
 chmod +x "$bin/pnpm" "$bin/npx" "$bin/xvfb-run"
@@ -111,8 +112,9 @@ export ORCA_SOMETHING=leak ORCA_E2E_WEB_CLIENT=1 ORCA_BACKGROUND_LAUNCH=0
 run green tests/e2e/a.spec.ts tests/e2e/sub/b.spec.ts tests/e2e/a.spec.ts
 check "exit 0" test "$rc" = 0
 check "the digest says GREEN with the count and each spec once" bash -c "head -n 1 '$tmp/out' | grep -q '^AGENT-E2E: GREEN. 2 passed: tests/e2e/a.spec.ts tests/e2e/sub/b.spec.ts\$'"
-check "the stages run in the gate's order" bash -c "grep -n -E '^(pnpm|npx|xvfb-run)' '$CALLS' | sed 's/^[0-9]*://' | cut -c1-60 | tr '\n' '|' | grep -q '^pnpm run ensure:electron-runtime|npx electron-vite build --mode e2e|pnpm run build:cli|xvfb-run --auto-servernum npx playwright test'"
+check "the stages run in the gate's order" bash -c "grep -n -E '^(pnpm|npx|xvfb-run)' '$CALLS' | sed 's/^[0-9]*://' | cut -c1-60 | tr '\n' '|' | grep -q '^pnpm run ensure:electron-runtime|npx electron-vite build --mode e2e|pnpm run build:cli|xvfb-run --auto-servernum --server-args=-screen 0 19'"
 check "Playwright gets the gate's flags" grep -q -- 'npx playwright test tests/e2e/a.spec.ts tests/e2e/sub/b.spec.ts --config tests/playwright.config.ts --project=electron-headless --workers=1 --trace=off --reporter=list$' "$CALLS"
+check "the virtual display is the macOS gate's window size by default" grep -q '^xvfb-screen -screen 0 1920x970x24$' "$CALLS"
 check "the build is the e2e build with the store exposed" grep -q '^env: VITE_EXPOSE_STORE=true' "$CALLS"
 check "every ORCA_ variable is gone but ORCA_BACKGROUND_LAUNCH=1" grep -q '^env: ORCA_BACKGROUND_LAUNCH=1 SKIP_BUILD=1 CI=true ORCA_leftover=0$' "$CALLS"
 check "the build step sees no ORCA_ variable at all" grep -q 'VITE_EXPOSE_STORE=true ORCA=1$' "$CALLS"
@@ -120,6 +122,16 @@ check "the last line names the full log, as a # comment" bash -c "tail -n 1 '$tm
 check "the full log holds every stage" bash -c "grep -c '^=== stage ' '$state/e2e/run-1/full.log' | grep -q '^8\$'"
 check "the run lock is released" test ! -e "$state/e2e/lock"
 unset ORCA_SOMETHING ORCA_E2E_WEB_CLIENT ORCA_BACKGROUND_LAUNCH
+
+echo "the virtual display size (AGENT_E2E_SCREEN)"
+AGENT_E2E_SCREEN=1440x900x24 run green tests/e2e/a.spec.ts
+check "a valid override is used" grep -q '^xvfb-screen -screen 0 1440x900x24$' "$CALLS"
+AGENT_E2E_SCREEN='1920x970x24 -ac' run green tests/e2e/a.spec.ts
+check "an override that smuggles another server argument is ignored" grep -q '^xvfb-screen -screen 0 1920x970x24$' "$CALLS"
+AGENT_E2E_SCREEN='10x10x24' run green tests/e2e/a.spec.ts
+check "an absurd size falls back to the macOS gate's" grep -q '^xvfb-screen -screen 0 1920x970x24$' "$CALLS"
+AGENT_E2E_SCREEN='1920x970x8' run green tests/e2e/a.spec.ts
+check "a colour depth other than 24 falls back too" grep -q '^xvfb-screen -screen 0 1920x970x24$' "$CALLS"
 
 echo "a red run (a real Playwright list log of the e2e gate: run 47835542632, round 2 of the v1.4.295 sync)"
 run red tests/e2e/a.spec.ts

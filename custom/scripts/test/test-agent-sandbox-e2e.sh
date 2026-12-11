@@ -22,6 +22,7 @@ cat > "$stubs/xvfb-run" <<'S'
 #!/usr/bin/env bash
 echo "xvfb-run $*" >> "$CALLS"
 [ "$1" != --auto-servernum ] || shift
+case "${1-}" in --server-args=*) shift ;; esac
 exec "$@"
 S
 chmod +x "$stubs/xvfb-run"

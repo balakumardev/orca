@@ -8,8 +8,8 @@
 #   build       VITE_EXPOSE_STORE=true npx electron-vite build --mode e2e      (the gate's own command; rebuilt on every call, the model edits source)
 #   cli         pnpm run build:cli                          (Playwright's global setup would run it, with a typecheck: a TS error in the CLI used to
 #                                                            end a whole e2e run before any spec, which no log showed as "no spec ran")
-#   playwright  xvfb-run --auto-servernum npx playwright test SPEC... --config tests/playwright.config.ts --project=electron-headless
-#               --workers=1 --trace=off --reporter=list     (the gate's command; ORCA_BACKGROUND_LAUNCH=1 SKIP_BUILD=1)
+#   playwright  xvfb-run --auto-servernum --server-args="-screen 0 1920x970x24" npx playwright test SPEC... --config tests/playwright.config.ts
+#               --project=electron-headless --workers=1 --trace=off --reporter=list     (the gate's command on a macOS-sized screen; ORCA_BACKGROUND_LAUNCH=1 SKIP_BUILD=1)
 # and prints: the verdict (GREEN, RED, or NOT RUN with the stage that failed: no spec ran then, fix that first), the counts, per failing test its
 # title, the failing line and the first error lines (gate_details e2e), and the absolute paths of each failure's error-context.md (a text page snapshot; no screenshot: the model is not known to accept images)
 # for the model to Read. The full log of the run is kept in a file whose path is on the last line (a `# ` line: the stop check ignores those).
@@ -155,11 +155,18 @@ stage_ok() { # NAME CAP CMD...: run a stage; on a failure remember it (the first
   if [ "$STAGE_RC" -ne 0 ]; then FAILED_STAGE="$name"; [ -n "$FAILED_WHY" ] || FAILED_WHY="the $name stage exited with code $STAGE_RC"; return 1; fi
 }
 
+# The virtual display is the macOS gate's: the app sizes its first window to the primary work area, and the failure screenshots of the macOS
+# gate are 1920 x 970 (measured on the v1.4.304 sync, run 48670357319). xvfb-run's own default (1280x1024) gave the sidebar, the Activity
+# pane and every card or popover over them another geometry, so a red that came from one of them (a card over the list that swallows a
+# wheel) stayed GREEN here, the model could not see it and edited the spec blind. AGENT_E2E_SCREEN (WxHxDEPTH) overrides it; anything else is ignored.
+SCREEN="${AGENT_E2E_SCREEN:-}"
+case "$SCREEN" in [1-9][0-9][0-9]x[1-9][0-9][0-9]x24 | [1-9][0-9][0-9][0-9]x[1-9][0-9][0-9]x24 | [1-9][0-9][0-9]x[1-9][0-9][0-9][0-9]x24 | [1-9][0-9][0-9][0-9]x[1-9][0-9][0-9][0-9]x24) ;; *) SCREEN="1920x970x24" ;; esac
+
 rm -rf "${REPO:?}/test-results" "${REPO:?}/playwright-report"
 if stage_ok runtime 600 pnpm run ensure:electron-runtime \
   && stage_ok build "$BUILD_CAP" env VITE_EXPOSE_STORE=true npx electron-vite build --mode e2e \
   && stage_ok cli 300 pnpm run build:cli; then
-  run_stage playwright "$TOTAL" xvfb-run --auto-servernum \
+  run_stage playwright "$TOTAL" xvfb-run --auto-servernum "--server-args=-screen 0 $SCREEN" \
     npx playwright test "${specs[@]}" --config tests/playwright.config.ts --project=electron-headless --workers=1 --trace=off --reporter=list
   PW_RC="$STAGE_RC"
   if [ "$PW_RC" -eq 124 ]; then FAILED_STAGE="playwright"; fi
@@ -227,7 +234,7 @@ evidence() {
     ev="$(evidence || true)"
     if [ -n "$ev" ]; then echo; echo "Evidence of the failures, read these with the Read tool (error-context.md is the page's accessibility snapshot at the moment of failure):"; printf '%s\n' "$ev"; fi
     echo
-    echo "Reminder: one failing line is the FIRST red assertion of a test; the steps after it have not run. Search the whole spec and its helpers for every place that makes the same assumption before you edit. This run is Linux under Xvfb, a proxy for the macOS gate: a red that is only a Linux layout, scroll or focus difference is to be reported, not chased."
+    echo "Reminder: one failing line is the FIRST red assertion of a test; the steps after it have not run. Search the whole spec and its helpers for every place that makes the same assumption before you edit. This run is Linux under Xvfb, a proxy for the macOS gate: a red that is only a Linux layout, scroll or focus difference is to be reported, not chased. A spec that was red on the macOS gate and is GREEN here has a cause this run cannot show: never lower an expected value or matcher to make it pass (the macOS check would then pass a test that no longer checks anything); remove what the macOS evidence shows in the way, or make no edit and say so."
   fi
 } | trunc_bytes 8500 > "$RUN_DIR/digest.txt"
 cat "$RUN_DIR/digest.txt"
