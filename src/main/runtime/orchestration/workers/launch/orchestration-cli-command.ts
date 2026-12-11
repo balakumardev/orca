@@ -8,6 +8,7 @@ import {
   getAppEnvironment,
   hasAppEnvironment
 } from '../../../../../shared/app-lifecycle/app-environment'
+import { isProductionProfile } from '../../../../cli/launchers/dev-cli-profile'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type { TerminalAgent } from '../../../../../shared/agent-status/identity/terminal-agent'
 import {
@@ -18,9 +19,11 @@ import {
 
 export type OrchestrationCliCommand = 'orca' | 'orca-dev' | 'orca-ide'
 
-/** Dev builds run the CLI as `orca-dev`; a packaged app, or a process with no app, must not advertise it. */
+/** Dev builds run the CLI as `orca-dev`; a packaged app, a source build on the production profile, or a process with no app, must not advertise it. */
 export function runtimeOrchestrationCliCommand(): OrchestrationCliCommand | undefined {
-  return hasAppEnvironment() && !getAppEnvironment().isPackaged() ? 'orca-dev' : undefined
+  return hasAppEnvironment() && !getAppEnvironment().isPackaged() && !isProductionProfile()
+    ? 'orca-dev'
+    : undefined
 }
 
 /** What a local, non-WSL terminal is told to run; a structured session is always one. */

@@ -28,6 +28,7 @@ describe.skipIf(process.platform === 'win32')(
     for (const file of [
       launcherFile,
       'config/scripts/development/launch/dev-cli-terminal-wrapper.mjs',
+      'config/scripts/development/launch/orca-dev-session-handoff.mjs',
       'config/scripts/development/instance-isolation/dev-instance-isolation.mjs'
     ]) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true })

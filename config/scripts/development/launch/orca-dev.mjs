@@ -5,12 +5,23 @@ import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:
 import path from 'node:path'
 import { prepareDevCliTerminalWrappers } from './dev-cli-terminal-wrapper.mjs'
 import { resolveDevCliUserDataPath } from '../instance-isolation/dev-instance-isolation.mjs'
+import { resolveSessionCliHandoff, runSessionCli } from './orca-dev-session-handoff.mjs'
 
 const scriptPath = realpathSync(import.meta.filename)
 const scriptDir = path.dirname(scriptPath)
 const repoRoot = path.resolve(scriptDir, '..', '..', '..', '..')
 const cliEntry =
   process.env.ORCA_DEV_CLI_ENTRY_PATH ?? path.join(repoRoot, 'out', 'cli', 'index.js')
+
+// Why: from a pane of an app on the production profile with no dev app running, the dev profile has nothing to reach.
+const sessionCli = resolveSessionCliHandoff({
+  repoRoot,
+  argv: process.argv.slice(2),
+  selfPath: scriptPath
+})
+if (sessionCli) {
+  runSessionCli(sessionCli, process.argv.slice(2))
+}
 
 // Why: a production `orca` launcher marks its hop with this; it means nothing to the dev CLI.
 delete process.env.ORCA_CLI_HANDOFF
