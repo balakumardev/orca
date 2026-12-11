@@ -61,42 +61,11 @@ async function readScrollTop(page: Page): Promise<number> {
 
 // A real wheel scroll, which is what the list remembers across a reopen.
 async function wheelListDown(page: Page, pixels: number): Promise<number> {
-  const scroller = listScroller(page)
-  // The virtual list only outgrows the pane a beat after its rows mount; a wheel before that has nowhere to go.
-  await expect
-    .poll(() => scroller.evaluate((element) => element.scrollHeight > element.clientHeight))
-    .toBe(true)
-  // The stacked sidebar pins the setup-script card over the foot of the pane, so its centre can be covered
-  // and the wheel swallowed. The wheel only has to land inside the scroller, so take a point the pane
-  // itself receives instead.
-  const point = await scroller.evaluate((element) => {
-    element.scrollIntoView({ block: 'nearest' })
-    const rect = element.getBoundingClientRect()
-    const top = Math.max(0, Math.min(rect.top, window.innerHeight))
-    const bottom = Math.max(top, Math.min(rect.bottom, window.innerHeight))
-    const x = rect.left + rect.width / 2
-    for (const fraction of [0.5, 0.35, 0.2, 0.65, 0.8]) {
-      const y = top + (bottom - top) * fraction
-      const hit = document.elementFromPoint(x, y)
-      if (hit && (hit === element || element.contains(hit))) {
-        return { x, y }
-      }
-    }
-    return { x, y: top + (bottom - top) / 2 }
-  })
-  await page.mouse.move(point.x, point.y)
+  const box = (await listScroller(page).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.wheel(0, pixels)
-  // The offset is applied by the platform's scroller, at its own distance and pace: wait for it to land and
-  // stop moving instead of assuming the wheel delta, or one frame, is the final value.
-  let previous = -1
-  await expect
-    .poll(async () => {
-      const current = await readScrollTop(page)
-      const settled = current > 0 && current === previous
-      previous = current
-      return settled
-    })
-    .toBe(true)
+  // The list stores its offset from the scroll event, which fires with the next frame.
+  await settleRender(page)
   return readScrollTop(page)
 }
 
@@ -157,7 +126,7 @@ test.describe('Activity follow keeps the list state it does not own', () => {
     // The focused agent is the newest row, so it sits at the top of the list.
     await expect(selectedRow(orcaPage)).toContainText(seed.prompt)
     const scrolledTo = await wheelListDown(orcaPage, 400)
-    expect(scrolledTo).toBeGreaterThan(0)
+    expect(scrolledTo).toBe(400)
 
     const reopenings = [
       { sidebarOpen: true, activityPaneOpen: false },
