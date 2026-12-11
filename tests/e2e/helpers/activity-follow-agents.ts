@@ -18,6 +18,7 @@ import {
   waitForActiveWorktree,
   waitForSessionReady
 } from '../desktop/renderer-probes/store'
+import { dismissSetupScriptPrompts } from '../workspaces/sidebar/sidebar-setup-prompt'
 import { agentIndexForRowText, threadRows, type SeededAgent } from './activity-sidebar'
 
 function findEndpointEnvFile(root: string): string | null {
@@ -259,6 +260,9 @@ export async function prepareActivityFollowSession(page: Page): Promise<boolean>
     window.__store?.setState({ settings })
   })
   await waitForActiveWorktree(page)
+  // Why: the fixture repo has a package.json, so the "Add a setup script" card floats over the foot of the Activity
+  // pane and covers the point a wheel aims at. Dismiss it before anything is measured.
+  await dismissSetupScriptPrompts(page)
   await ensureTerminalVisible(page)
   const hasPaneManager = await waitForActiveTerminalManager(page, 30_000)
     .then(() => true)

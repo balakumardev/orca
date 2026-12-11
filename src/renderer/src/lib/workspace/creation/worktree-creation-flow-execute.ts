@@ -292,8 +292,8 @@ export async function executeWorktreeCreation(
     }
   }
 
-  if (!shouldActivateOnCompletion && useAppStore.getState().pendingWorktreeCreations[creationId]) {
-    showWorktreeCreationReadyToast(worktree, creationHostId)
+  if (!shouldActivateOnCompletion) {
+    showWorktreeCreationReadyToast(worktree, creationHostId, creationId, preparedRequest)
   }
 
   await completeWorktreeCreation({
