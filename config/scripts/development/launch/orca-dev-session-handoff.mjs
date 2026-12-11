@@ -80,7 +80,7 @@ export function resolveSessionCliHandoff({
   if (!HANDOFF_COMMANDS.has(argv.find((arg) => !arg.startsWith('-')))) {
     return null
   }
-  // dev-cli-profile.ts folds case on macOS only; the same rule keeps both halves agreeing.
+  // Accepts every profile dev-cli-profile.ts counts as production (it folds case on macOS only), plus the same folder reached through a symlink, which sameFilesystemPath resolves.
   const fold = (value) => (platform === 'darwin' ? value.toLowerCase() : value)
   const productionProfile = path.join(getAppDataDir(env, platform), PRODUCTION_PROFILE_DIR_NAME)
   if (
