@@ -54,6 +54,7 @@ final class ScreenRecordingSubjectTests: XCTestCase {
         let subject = ScreenRecordingSubject.resolve(helperURL: helper, teamIdentifier: { _ in nil })
         XCTAssertEqual(subject.appURL.path, helper.path)
         XCTAssertEqual(subject.bundleId, "com.stablyai.orca.computer-use")
+        XCTAssertNil(subject.helperBundleId)
         XCTAssertFalse(subject.isEnclosingApp)
     }
 
@@ -63,12 +64,13 @@ final class ScreenRecordingSubjectTests: XCTestCase {
         XCTAssertNil(ScreenRecordingSubject.enclosingApplicationURL(ofHelperAt: helper))
     }
 
-    func testResetCommandNamesTheSubjectBundleNotTheHelperBundle() throws {
+    func testResetCommandsCoverTheSubjectAndTheHelperBundle() throws {
         let (_, helper) = try makeNestedHelper()
         let subject = ScreenRecordingSubject.resolve(helperURL: helper, teamIdentifier: { _ in "KHD36T7C97" })
+        XCTAssertEqual(subject.helperBundleId, "com.stablyai.orca.computer-use")
         let message = ScreenRecordingGuidance.screenshotUnavailable(subject)
         XCTAssertTrue(message.contains("tccutil reset ScreenCapture com.stablyai.orca`"))
-        XCTAssertFalse(message.contains("com.stablyai.orca.computer-use"))
+        XCTAssertTrue(message.contains("tccutil reset ScreenCapture com.stablyai.orca.computer-use`"))
         XCTAssertTrue(message.contains("team KHD36T7C97"))
     }
 
@@ -78,6 +80,7 @@ final class ScreenRecordingSubjectTests: XCTestCase {
         let data = try XCTUnwrap(subject.statusJSON().data(using: .utf8))
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(object["bundleId"] as? String, "com.stablyai.orca")
+        XCTAssertEqual(object["helperBundleId"] as? String, "com.stablyai.orca.computer-use")
         XCTAssertEqual(object["teamId"] as? String, "KHD36T7C97")
         XCTAssertEqual(object["enclosingApp"] as? Bool, true)
     }

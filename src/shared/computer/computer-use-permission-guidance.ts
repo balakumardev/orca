@@ -14,22 +14,22 @@ function screenRecordingEntry(subject: ComputerUseScreenCaptureSubject | undefin
 }
 
 // A toggle that is already on does nothing: macOS stores the code requirement when the row is created.
-// It does not say which entry macOS consults: that was measured on one macOS version only.
+// Both entries are named: which one macOS consults was measured on one macOS version only.
 export function screenRecordingResetHint(
   subject: ComputerUseScreenCaptureSubject | undefined
 ): string {
-  const command = subject?.bundleId
-    ? ` or run \`tccutil reset ScreenCapture ${subject.bundleId}\``
-    : ''
-  const stillOff =
-    subject?.enclosingApp === false
-      ? 'although its toggle is on'
-      : `while "${HELPER_NAME}" is already on`
-  return `If it stays not granted ${stillOff}, remove the "${subject?.name ?? 'Orca'}" entry in System Settings > Privacy & Security > Screen & System Audio Recording (a toggle does nothing: macOS stores the code requirement when the row is created)${command}, then grant again. Choose Later on Quit & Reopen.`
+  const commands = [subject?.bundleId, subject?.helperBundleId]
+    .filter((id): id is string => Boolean(id))
+    .map((id) => `\`tccutil reset ScreenCapture ${id}\``)
+  const command = commands.length > 0 ? ` or run ${commands.join(' and ')}` : ''
+  const name = `"${subject?.name ?? 'Orca'}"`
+  const entries = subject?.enclosingApp === false ? name : `${name} and "${HELPER_NAME}"`
+  return `If it stays not granted although the toggle is on, remove ${entries} from the list in System Settings > Privacy & Security > Screen & System Audio Recording (a toggle does nothing: macOS stores the code requirement when the row is created)${command}, then grant again. Choose Later on Quit & Reopen.`
 }
 
 function screenRecordingStep(subject: ComputerUseScreenCaptureSubject | undefined): string {
-  return `Grant Screen Recording to ${screenRecordingEntry(subject)}, then retry get-app-state. ${screenRecordingResetHint(subject)}`
+  const alsoHelper = subject?.enclosingApp === false ? '' : ` and to "${HELPER_NAME}"`
+  return `Grant Screen Recording to ${screenRecordingEntry(subject)}${alsoHelper}, then retry get-app-state. ${screenRecordingResetHint(subject)}`
 }
 
 export function computerUsePermissionNextStep(

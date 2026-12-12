@@ -1,11 +1,11 @@
 import Foundation
 import Security
 
-/// The app a Screen Recording hint points at: the app that contains this helper.
+/// The app a Screen Recording hint points at first: the app that contains this helper.
 ///
 /// On macOS 27.2 tccd judged a nested helper against the enclosing app's row ("Failed to match existing code requirement
 /// for subject com.stablyai.orca"), so a row for the helper alone changed nothing. That is one Mac and one macOS version:
-/// hints name this app and say how to reset it, and never claim that macOS ignores the helper's own entry.
+/// hints name this app and the helper, and never claim which of the two entries macOS consults.
 public struct ScreenRecordingSubject: Equatable, Sendable {
     public let appURL: URL
     public let name: String
@@ -13,13 +13,23 @@ public struct ScreenRecordingSubject: Equatable, Sendable {
     public let teamId: String?
     /// False when the helper is not nested in an app, so it is its own subject.
     public let isEnclosingApp: Bool
+    /// The helper's own bundle id when it is nested, so a stale row on either entry can be reset by id.
+    public let helperBundleId: String?
 
-    public init(appURL: URL, name: String, bundleId: String?, teamId: String?, isEnclosingApp: Bool) {
+    public init(
+        appURL: URL,
+        name: String,
+        bundleId: String?,
+        teamId: String?,
+        isEnclosingApp: Bool,
+        helperBundleId: String? = nil
+    ) {
         self.appURL = appURL
         self.name = name
         self.bundleId = bundleId
         self.teamId = teamId
         self.isEnclosingApp = isEnclosingApp
+        self.helperBundleId = helperBundleId
     }
 
     /// `Orca.app/Contents/Resources/Helper.app` gives `Orca.app`; any other layout (a dev build, a bare helper) gives nil.
@@ -55,7 +65,8 @@ public struct ScreenRecordingSubject: Equatable, Sendable {
             name: displayName ?? appURL.deletingPathExtension().lastPathComponent,
             bundleId: info?["CFBundleIdentifier"] as? String,
             teamId: teamIdentifier(appURL),
-            isEnclosingApp: enclosing != nil
+            isEnclosingApp: enclosing != nil,
+            helperBundleId: enclosing != nil ? Bundle(url: helperURL)?.bundleIdentifier : nil
         )
     }
 
@@ -64,6 +75,7 @@ public struct ScreenRecordingSubject: Equatable, Sendable {
         var object: [String: Any] = ["name": name, "enclosingApp": isEnclosingApp]
         object["bundleId"] = bundleId
         object["teamId"] = teamId
+        object["helperBundleId"] = helperBundleId
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
               let text = String(data: data, encoding: .utf8)
         else {

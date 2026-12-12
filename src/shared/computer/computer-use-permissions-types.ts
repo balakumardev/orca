@@ -12,6 +12,8 @@ export type ComputerUseScreenCaptureSubject = {
   name: string
   bundleId?: string | null
   teamId?: string | null
+  // The helper's own bundle id when it is nested in the app above.
+  helperBundleId?: string | null
   // False when the helper is not nested in an app, so it is its own subject.
   enclosingApp: boolean
 }
