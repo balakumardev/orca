@@ -5,11 +5,95 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getOpenCodePluginSource } from '../opencode/status-hooks/plugin-source/status-plugin-module-source'
-import { fakeTui, type BusEvent } from '../opencode/status-hooks/opencode-tui-session-fixture'
 
 type Post = { payload?: { hook_event_name?: string; sessionID?: string; [key: string]: unknown } }
 type PluginModule = {
   default?: { setup?: (ctx: unknown) => Promise<(() => Promise<void>) | undefined> }
+}
+type BusEvent = { type: string; data: Record<string, unknown>; created?: number }
+
+/**
+ * A TUI context with only the surface the status plugin reads: session data, route, memory and the
+ * bus. Like OpenCode, it updates the data before the listeners see an event.
+ */
+function fakeTui(version = '2.0.14') {
+  type Session = { id: string; parentID?: string; outcome?: string; time?: { idle: number } }
+  const listeners = new Set<(event: { details: BusEvent }) => void>()
+  const sessions = new Map<string, Session>()
+  const running = new Set<string>()
+  const memories = new Map<string, unknown>()
+  let route: { type: string; sessionID?: string } = { type: 'home' }
+  let idleClock = 1
+  const rootOf = (id: string): string => {
+    let current = sessions.get(id)
+    while (current?.parentID && sessions.has(current.parentID)) {
+      current = sessions.get(current.parentID)
+    }
+    return current?.id ?? id
+  }
+  const ctx = {
+    app: { version, channel: 'latest' },
+    ui: { router: { current: () => route } },
+    storage: {
+      memory: (key: string, options: { initial: Record<string, unknown> }) => {
+        if (!memories.has(key)) {
+          const value = structuredClone(options.initial)
+          memories.set(key, [value, (mutate: (draft: typeof value) => void) => mutate(value)])
+        }
+        return memories.get(key)
+      }
+    },
+    data: {
+      listen: (handler: (event: { details: BusEvent }) => void) => {
+        listeners.add(handler)
+        return () => listeners.delete(handler)
+      },
+      session: {
+        get: (id: string) => sessions.get(id),
+        root: rootOf,
+        family: (id: string) =>
+          [...sessions.keys()].filter((member) => rootOf(member) === rootOf(id)),
+        status: (id: string) => (running.has(id) ? 'running' : 'idle'),
+        permission: { list: () => undefined, sync: async () => {} },
+        form: { list: () => undefined, sync: async () => {} }
+      }
+    }
+  }
+  return {
+    ctx,
+    navigate(sessionID: string) {
+      route = { type: 'session', sessionID }
+    },
+    // Deliver the snapshot first, matching OpenCode's end-event ordering.
+    emit(event: BusEvent) {
+      const sessionID = String(event.data.sessionID)
+      if (event.type === 'session.created') {
+        const parentID = typeof event.data.parentID === 'string' ? event.data.parentID : undefined
+        sessions.set(sessionID, { id: sessionID, ...(parentID ? { parentID } : {}) })
+      } else if (event.type === 'session.execution.started') {
+        running.add(sessionID)
+        const session = sessions.get(sessionID)
+        if (session) {
+          session.outcome = undefined
+        }
+      } else if (
+        event.type === 'session.execution.succeeded' ||
+        event.type === 'session.execution.failed' ||
+        event.type === 'session.execution.interrupted'
+      ) {
+        event = { ...event, created: ++idleClock }
+        running.delete(sessionID)
+        const session = sessions.get(sessionID)
+        if (session) {
+          session.outcome = event.type.slice('session.execution.'.length)
+          session.time = { idle: idleClock }
+        }
+      }
+      for (const handler of listeners) {
+        handler({ details: event })
+      }
+    }
+  }
 }
 
 const PANE_KEY = 'tabA:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

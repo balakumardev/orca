@@ -23,7 +23,8 @@ vi.mock('@/lib/workspace/activation/worktree-activation', () => ({
   activateAndRevealWorkspace: () => true
 }))
 vi.mock('@/lib/agent-session/structured-agent-session-tab-activation', () => ({
-  activateStructuredAgentSessionTab: () => false
+  activateStructuredAgentSessionTab: () => false,
+  activateStructuredAgentSessionById: () => false
 }))
 
 const PANE = makePaneKey('tab-A', '11111111-1111-4111-8111-111111111111')

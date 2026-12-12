@@ -1,6 +1,4 @@
 import { join } from 'node:path'
-import type { AgentSessionExecutionLocation } from '../../../shared/agent-session/lifecycle/agent-session-record'
-import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host/execution-host'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getLocalAgentRuntimeTarget } from '../../ipc/filesystem/source-control/filesystem-source-control-ai-targets'
 import { generationWorkspaceOfLocalPath } from '../../project-agent-accounts/project-agent-account-generation-target'
@@ -15,7 +13,6 @@ import {
   projectClaudeTestWorktree as worktree,
   removeProjectClaudeFixtures
 } from './project-claude-binding.test-fixture'
-import { withPlatform } from '../../persistence/persistence-test-harness'
 import {
   projectClaudeGenerationTarget,
   projectClaudeTerminalPreparation
@@ -103,21 +100,30 @@ describe('orca claude-teams in a pinned project', () => {
 })
 
 describe('first-work branch names in a pinned project', () => {
+  const workspace = (cwd: string) => ({ worktreeId: worktree('local'), cwd })
+  const hostDeps = (
+    env: Parameters<typeof resolveGenerationTarget>[2]['getAgentEnvResolvers'] extends () => infer R
+      ? R
+      : never
+  ) => ({
+    getAgentEnvResolvers: () => env,
+    // The project runtime, not the path, decides where naming runs.
+    getGenerationRuntime: () => ({ kind: 'host' as const })
+  })
+
   it("names a pinned project's branch through the pinned account and leaves the rest alone", async () => {
     const f = generationFixture()
     const prepareForCodexLaunch = vi.fn(() => null)
-    const deps = {
-      getAgentEnvResolvers: () => ({
-        prepareForClaudeLaunch: f.prepareForClaudeLaunch,
-        prepareForCodexLaunch,
-        resolveBaseEnvironment: async () => ({ PATH: '/usr/bin' })
-      })
-    }
+    const deps = hostDeps({
+      prepareForClaudeLaunch: f.prepareForClaudeLaunch,
+      prepareForCodexLaunch,
+      resolveBaseEnvironment: async () => ({ PATH: '/usr/bin' })
+    })
     const cwd = '/projects/local/wt'
-    const unpinned = await resolveGenerationTarget(cwd, 'claude', deps, worktree('local'))
+    const unpinned = await resolveGenerationTarget(workspace(cwd), 'claude', deps)
     expect(unpinned).toMatchObject({ env: { CLAUDE_CONFIG_DIR: f.home('a') } })
     await f.pins.set('local', 'claude', { kind: 'account', accountId: 'b' })
-    expect(await resolveGenerationTarget(cwd, 'claude', deps, worktree('local'))).toEqual({
+    expect(await resolveGenerationTarget(workspace(cwd), 'claude', deps)).toEqual({
       kind: 'local',
       cwd,
       env: {
@@ -128,35 +134,20 @@ describe('first-work branch names in a pinned project', () => {
       }
     })
     expect(f.prepareForClaudeLaunch).toHaveBeenCalledTimes(1)
-    // A chat named by a configured Claude agent follows the chat's own location.
-    const chat: AgentSessionExecutionLocation = {
-      executionHostId: LOCAL_EXECUTION_HOST_ID,
-      wslDistro: null,
-      workspaceId: worktree('local'),
-      workspaceKind: 'git-worktree'
+    // A project whose runtime is a WSL distro names on that distro's own accounts, never the pin.
+    const wslDeps = {
+      getAgentEnvResolvers: deps.getAgentEnvResolvers,
+      getGenerationRuntime: () => ({ kind: 'wsl' as const, distro: 'Ubuntu' })
     }
-    expect(await resolveGenerationTarget(cwd, 'claude', deps, chat)).toMatchObject({
-      env: { CLAUDE_CONFIG_DIR: f.home('b') }
+    expect(await resolveGenerationTarget(workspace(cwd), 'claude', wslDeps)).toMatchObject({
+      wslDistro: 'Ubuntu'
     })
-    await resolveGenerationTarget(cwd, 'claude', deps, { ...chat, wslDistro: 'Ubuntu' })
-    await resolveGenerationTarget(cwd, 'claude', deps, { ...chat, executionHostId: 'ssh:target-1' })
-    expect(f.prepareForClaudeLaunch).toHaveBeenCalledTimes(3)
-    // On Windows a project under a WSL path names its branch in that distro, on the distro's accounts.
-    // The target is chosen before the first await, so the platform holds for that choice.
-    const wslCwd = '\\\\wsl.localhost\\Ubuntu\\home\\me\\wt'
-    await withPlatform('win32', () =>
-      resolveGenerationTarget(wslCwd, 'claude', deps, worktree('local'))
-    )
-    expect(f.prepareForClaudeLaunch).toHaveBeenCalledTimes(4)
-    expect(
-      await withPlatform('win32', async () =>
-        projectClaudeGenerationTarget('claude', worktree('local'), 'C:\\wt')
-      )
-    ).toEqual({
+    expect(f.prepareForClaudeLaunch).toHaveBeenCalledTimes(2)
+    expect(projectClaudeGenerationTarget('claude', worktree('local'), 'C:\\wt')).toEqual({
       workspaceId: worktree('local')
     })
     // The Claude pin is not Codex's, so a Codex branch name keeps the call it makes today.
-    await resolveGenerationTarget(cwd, 'codex', deps, worktree('local'))
-    expect(prepareForCodexLaunch).toHaveBeenCalledWith(undefined)
+    await resolveGenerationTarget(workspace(cwd), 'codex', deps)
+    expect(prepareForCodexLaunch).toHaveBeenCalledTimes(1)
   })
 })

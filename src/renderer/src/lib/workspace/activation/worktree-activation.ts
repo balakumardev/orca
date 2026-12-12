@@ -37,7 +37,7 @@ import {
   liftSidebarFiltersHidingWorktree
 } from './worktree-activation-sidebar-filters'
 import { isFloatingWorkspaceId } from '../../../../../shared/workspace/identity/floating-workspace-worktree'
-import { revealFloatingWorkspacePanel } from '../../../components/floating-terminal/workspace/floating-workspace-panel-reveal'
+import { openFloatingWorkspace } from './worktree-activation-floating'
 import { findPendingWorktreeCreationId } from '../creation/pending-worktree-creation'
 import {
   buildActivationStateTransition,
@@ -64,7 +64,6 @@ export function activateAndRevealFolderWorkspaceWithOutcome(
   opts?: FolderWorkspaceActivationOptions
 ): WorkspaceActivationOutcome {
   opts?.targetGuard?.assertCurrent(opts.executionHostId)
-  signalWorkspaceActivation()
   const state = useAppStore.getState()
   const folderWorkspaceOwner = findFolderWorkspaceOwner(
     state,
@@ -92,6 +91,7 @@ export function activateAndRevealFolderWorkspaceWithOutcome(
     notifyBlockedFolderWorkspacePath(pathStatus, folderWorkspace.folderPath)
     return { refused: { reason: 'path-blocked', failureNotified: true } }
   }
+  signalWorkspaceActivation()
 
   if (state.activeView !== 'terminal') {
     state.setActiveView('terminal')
@@ -163,17 +163,15 @@ export function activateAndRevealWorktreeWithOutcome(
   opts?: WorktreeActivationOptions
 ): WorkspaceActivationOutcome {
   opts?.targetGuard?.assertCurrent(opts.executionHostId)
-  signalWorkspaceActivation()
   const state = useAppStore.getState()
-  // The floating workspace owns a separate panel, never the main window's selection.
   if (isFloatingWorkspaceId(worktreeId)) {
-    revealFloatingWorkspacePanel(state)
-    return { opened: { primaryTabId: null } }
+    return openFloatingWorkspace(state)
   }
   const wt = state.getKnownWorktreeById(worktreeId, opts?.executionHostId)
   if (!wt || isWorktreeRetiredByRemoval(wt)) {
     return { refused: { reason: 'workspace-missing', failureNotified: false } }
   }
+  signalWorkspaceActivation()
   const pendingCreationId = findPendingWorktreeCreationId(state.pendingWorktreeCreations, wt.id)
   // Why: a checkout published mid-create shows its creation progress until that creation hands off.
   if (pendingCreationId && opts?.worktreeCreationId !== pendingCreationId) {
