@@ -1,11 +1,11 @@
 import Foundation
 import Security
 
-/// The app macOS checks for Screen Recording when this helper asks for it.
+/// The app a Screen Recording hint points at: the app that contains this helper.
 ///
-/// tccd judges a helper nested in `Orca.app/Contents/Resources` against the enclosing app's row (measured on macOS 27.2:
-/// "Failed to match existing code requirement for subject com.stablyai.orca"), never against the helper's own row. A row the
-/// user adds or removes for the helper therefore changes nothing, so every hint must point at this app.
+/// On macOS 27.2 tccd judged a nested helper against the enclosing app's row ("Failed to match existing code requirement
+/// for subject com.stablyai.orca"), so a row for the helper alone changed nothing. That is one Mac and one macOS version:
+/// hints name this app and say how to reset it, and never claim that macOS ignores the helper's own entry.
 public struct ScreenRecordingSubject: Equatable, Sendable {
     public let appURL: URL
     public let name: String

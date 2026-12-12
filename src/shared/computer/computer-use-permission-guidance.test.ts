@@ -23,6 +23,8 @@ describe('computerUsePermissionNextStep', () => {
     )
     expect(step).toContain('`tccutil reset ScreenCapture com.stablyai.orca`')
     expect(step).not.toContain('computer-use')
+    // Which entry macOS consults was measured on one Mac, so the text must not assert it.
+    expect(step).not.toContain('macOS checks')
   })
 
   it('offers no reset command when the subject has no bundle id', () => {
@@ -31,7 +33,7 @@ describe('computerUsePermissionNextStep', () => {
       enclosingApp: true
     })
     expect(step).not.toContain('tccutil')
-    expect(step).toContain('remove the entry')
+    expect(step).toContain('remove the "Orca" entry')
   })
 
   it('keeps Accessibility on the helper entry and reports one missing permission at a time', () => {

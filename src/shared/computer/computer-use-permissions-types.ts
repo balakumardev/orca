@@ -7,7 +7,7 @@ export type ComputerUsePermissionState = {
   status: ComputerUsePermissionStatus
 }
 
-// The app macOS checks for Screen Recording: the one enclosing the helper, never the helper's own entry.
+// The app a Screen Recording hint points at: the one enclosing the helper (measured on macOS 27.2 only).
 export type ComputerUseScreenCaptureSubject = {
   name: string
   bundleId?: string | null

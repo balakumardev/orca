@@ -14,21 +14,22 @@ function screenRecordingEntry(subject: ComputerUseScreenCaptureSubject | undefin
 }
 
 // A toggle that is already on does nothing: macOS stores the code requirement when the row is created.
+// It does not say which entry macOS consults: that was measured on one macOS version only.
 export function screenRecordingResetHint(
   subject: ComputerUseScreenCaptureSubject | undefined
 ): string {
   const command = subject?.bundleId
     ? ` or run \`tccutil reset ScreenCapture ${subject.bundleId}\``
     : ''
-  return `If its toggle is already on, remove the entry in System Settings > Privacy & Security > Screen & System Audio Recording${command}, then grant again; choose Later if macOS offers Quit & Reopen.`
+  const stillOff =
+    subject?.enclosingApp === false
+      ? 'although its toggle is on'
+      : `while "${HELPER_NAME}" is already on`
+  return `If it stays not granted ${stillOff}, remove the "${subject?.name ?? 'Orca'}" entry in System Settings > Privacy & Security > Screen & System Audio Recording (a toggle does nothing: macOS stores the code requirement when the row is created)${command}, then grant again. Choose Later on Quit & Reopen.`
 }
 
 function screenRecordingStep(subject: ComputerUseScreenCaptureSubject | undefined): string {
-  const enclosing =
-    subject?.enclosingApp === false
-      ? ''
-      : ` macOS checks the app that contains ${HELPER_NAME}, not ${HELPER_NAME} itself.`
-  return `Grant Screen Recording to ${screenRecordingEntry(subject)}, then retry get-app-state.${enclosing} ${screenRecordingResetHint(subject)}`
+  return `Grant Screen Recording to ${screenRecordingEntry(subject)}, then retry get-app-state. ${screenRecordingResetHint(subject)}`
 }
 
 export function computerUsePermissionNextStep(

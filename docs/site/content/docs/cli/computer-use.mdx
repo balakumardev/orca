@@ -23,7 +23,7 @@ orca computer permissions --json
 orca computer capabilities --json
 ```
 
-`permissions` only reads the state. Add `--id accessibility` or `--id screenshots` to open the setup window for one permission. If `permissions` reports anything missing, grant Accessibility to **Orca Computer Use** and, on macOS, Screen Recording to **Orca** (macOS checks the app that contains the helper, not **Orca Computer Use**) in System Settings, then re-run `permissions --json` to confirm. If the Screen Recording toggle is already on but `permissions` still reports it missing, remove the **Orca** entry or run `tccutil reset ScreenCapture com.stablyai.orca`, then grant again, and choose Later if macOS offers Quit & Reopen so running agents are not stopped.
+`permissions` only reads the state. Add `--id accessibility` or `--id screenshots` to open the setup window for one permission. If `permissions` reports anything missing, grant Accessibility to **Orca Computer Use** and, on macOS, Screen Recording to **Orca** in System Settings, then re-run `permissions --json` to confirm. If `permissions` still reports Screen Recording missing while **Orca Computer Use** is already on, remove the **Orca** entry (a toggle does nothing: the code requirement is stored when the row is created) or run `tccutil reset ScreenCapture com.stablyai.orca`, then grant again, and choose Later if macOS offers Quit & Reopen so running agents are not stopped.
 
 ## Snapshot → act → snapshot
 

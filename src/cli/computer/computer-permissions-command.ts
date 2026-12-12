@@ -97,7 +97,7 @@ function formatComputerPermissions(value: PermissionsReport): string {
     `Permissions: ${value.permissions?.map((permission) => `${permission.id}=${permission.status}`).join(', ') ?? 'unknown'}`,
     value.nextStep ? `Next: ${value.nextStep}` : 'Computer Use permissions are already granted.',
     value.launchedHelper
-      ? 'Use the Allow buttons. Accessibility: drag "Orca Computer Use" into the list. Screen Recording: add "Orca" (the app that contains it), not "Orca Computer Use".'
+      ? 'Use the Allow buttons. Accessibility: drag "Orca Computer Use" into the list. Screen Recording: add "Orca"; if it stays off, remove its entry first.'
       : null,
     value.nextStep && !value.launchedHelper
       ? 'To open the setup window, run `orca computer permissions --id <accessibility|screenshots>`.'
