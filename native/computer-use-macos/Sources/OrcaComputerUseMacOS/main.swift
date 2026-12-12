@@ -1954,8 +1954,13 @@ private func screenCaptureTrusted() -> Bool {
 }
 
 // Why: macOS judges Screen Recording against the app that contains this helper, so hints must name that app.
+// Resolved once, on first use: it reads the app's signature, and snapshots taken without the grant ask for it each time.
+private enum CurrentScreenRecordingSubject {
+    static let value = ScreenRecordingSubject.resolve(helperURL: Bundle.main.bundleURL)
+}
+
 private func currentScreenRecordingSubject() -> ScreenRecordingSubject {
-    ScreenRecordingSubject.resolve(helperURL: Bundle.main.bundleURL)
+    CurrentScreenRecordingSubject.value
 }
 
 private func screenCaptureTrustedSettled() -> Bool {
