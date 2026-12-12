@@ -24,4 +24,12 @@ public enum ScreenRecordingGuidance {
     public static func screenshotUnavailable(_ subject: ScreenRecordingSubject) -> String {
         "\(notGranted(subject)) \(resetHint(subject)) Pass --no-screenshot to inspect accessibility state only."
     }
+
+    public static func windowsHidden(appName: String, _ subject: ScreenRecordingSubject) -> String {
+        "\(notGranted(subject)) Without it macOS hides other apps' windows from Orca Computer Use, so app '\(appName)' shows no window. \(resetHint(subject))"
+    }
+
+    public static func windowListDegraded(_ subject: ScreenRecordingSubject) -> String {
+        "\(notGranted(subject)) macOS hides window titles and sharing state without it, so window titles are empty and the window list is unfiltered. \(resetHint(subject))"
+    }
 }

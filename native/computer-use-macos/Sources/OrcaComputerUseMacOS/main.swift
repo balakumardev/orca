@@ -1038,6 +1038,10 @@ final class Provider {
             if let windowId, inventory.unreadableOtherSpace.contains(windowId) {
                 throw unreadableOtherSpaceError(app)
             }
+            // Why: accessibility found the window, so an empty list without the grant means macOS hid it, not that it is closed.
+            if windowId == nil, windowIndex == nil, !screenCaptureTrustedSettled() {
+                throw ProviderError.coded("permission_denied", ScreenRecordingGuidance.windowsHidden(appName: app.name, currentScreenRecordingSubject()))
+            }
             let reason = windowId != nil || windowIndex != nil ? "no window matching the requested selector; run list-windows and pick a listed one" : "no window to observe"
             throw ProviderError.coded("window_not_found", "app '\(app.name)' has \(reason)")
         }
@@ -1167,6 +1171,12 @@ final class Provider {
         ]
         if let scope = snapshot.scope {
             snapshotPayload["rootElementIndex"] = scope.rootIndex
+        }
+        if !screenCaptureTrusted() {
+            snapshotPayload["degraded"] = [
+                "reason": "screen_recording_not_granted",
+                "message": ScreenRecordingGuidance.windowListDegraded(currentScreenRecordingSubject()),
+            ]
         }
         return [
             "snapshot": snapshotPayload,
@@ -3748,10 +3758,12 @@ private struct WindowCapture {
 
     /// Off-screen windows include minimized, hidden and other-Space ones, but also closed windows apps keep; see `windowInventory`.
     static func candidates(pid: pid_t, includeOffScreen: Bool = false) -> [WindowCandidate] {
-        windowInfos(includeOffScreen: includeOffScreen)
+        // Why: one raw preflight per call; the settled probe polls up to 2 s and this runs several times per action.
+        let sharingStateTrusted = screenCaptureTrusted()
+        return windowInfos(includeOffScreen: includeOffScreen)
             .compactMap { info in
                 guard info[kCGWindowOwnerPID as String] as? pid_t == pid else { return nil }
-                return candidate(info, includeOffScreen: includeOffScreen)
+                return candidate(info, includeOffScreen: includeOffScreen, sharingStateTrusted: sharingStateTrusted)
             }
             .sorted { lhs, rhs in
                 lhs.score > rhs.score
@@ -3760,9 +3772,10 @@ private struct WindowCapture {
 
     /// Processes with an on-screen window at the normal level, the windows `list-windows` lists; leaves out the Dock, banners and overlays.
     static func ownersOfStandardWindows() -> Set<pid_t> {
-        Set(windowInfos(includeOffScreen: false).compactMap { info in
+        let sharingStateTrusted = screenCaptureTrusted()
+        return Set(windowInfos(includeOffScreen: false).compactMap { info in
             guard let owner = info[kCGWindowOwnerPID as String] as? pid_t,
-                  candidate(info, includeOffScreen: false)?.layer == 0
+                  candidate(info, includeOffScreen: false, sharingStateTrusted: sharingStateTrusted)?.layer == 0
             else { return nil }
             return owner
         })
@@ -3783,7 +3796,7 @@ private struct WindowCapture {
         return CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
     }
 
-    private static func candidate(_ info: [String: Any], includeOffScreen: Bool) -> WindowCandidate? {
+    private static func candidate(_ info: [String: Any], includeOffScreen: Bool, sharingStateTrusted: Bool) -> WindowCandidate? {
         guard let number = info[kCGWindowNumber as String] as? NSNumber,
               let layer = info[kCGWindowLayer as String] as? Int,
               let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary,
@@ -3796,7 +3809,7 @@ private struct WindowCapture {
         let alpha = info[kCGWindowAlpha as String] as? CGFloat ?? 1
         guard alpha > 0.01 else { return nil }
         let sharing = (info[kCGWindowSharingState as String] as? NSNumber).map { $0.intValue }
-        if sharing == 0 { return nil }
+        guard WindowSharingFilter.keeps(sharingState: sharing, screenCaptureGranted: sharingStateTrusted) else { return nil }
         // Why: CoreGraphics omits the key for off-screen windows, and every window of an on-screen-only list is on screen.
         let isOnScreen = (info[kCGWindowIsOnscreen as String] as? Bool) ?? !includeOffScreen
         return WindowCandidate(
