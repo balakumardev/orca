@@ -7,11 +7,24 @@ export type ComputerUsePermissionState = {
   status: ComputerUsePermissionStatus
 }
 
+// The app a Screen Recording hint points at: the one enclosing the helper (measured on macOS 27.2 only).
+export type ComputerUseScreenCaptureSubject = {
+  name: string
+  bundleId?: string | null
+  teamId?: string | null
+  // The helper's own bundle id when it is nested in the app above.
+  helperBundleId?: string | null
+  // False when the helper is not nested in an app, so it is its own subject.
+  enclosingApp: boolean
+}
+
 export type ComputerUsePermissionStatusResult = {
   platform: NodeJS.Platform
   helperAppPath: string | null
   helperUnavailableReason: string | null
   permissions: ComputerUsePermissionState[]
+  // Absent from helpers that predate it.
+  screenCaptureSubject?: ComputerUseScreenCaptureSubject
   // macOS reports Accessibility as untrusted behind the lock screen, so a denial read while locked says nothing.
   sessionLocked?: boolean
 }

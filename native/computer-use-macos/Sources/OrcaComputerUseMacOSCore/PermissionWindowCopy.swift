@@ -49,7 +49,7 @@ public struct PermissionWindowCopy: Equatable, Sendable {
         doneButton: "Done",
         dragWindowTitle: "Drag Orca Computer Use",
         dragAccessibilityInstruction: "Drag Orca Computer Use into the list above to allow Accessibility.",
-        dragScreenshotsInstruction: "Drag Orca Computer Use into the list above to allow Screenshots.",
+        dragScreenshotsInstruction: "Drag Orca into the list above to allow Screen Recording. If it stays off, remove its entry first.",
         closeButtonDescription: "Close"
     )
 
@@ -70,7 +70,7 @@ public struct PermissionWindowCopy: Equatable, Sendable {
         doneButton: "完成",
         dragWindowTitle: "拖入 Orca Computer Use",
         dragAccessibilityInstruction: "将 Orca Computer Use 拖入上方列表以允许辅助功能",
-        dragScreenshotsInstruction: "将 Orca Computer Use 拖入上方列表以允许屏幕截图",
+        dragScreenshotsInstruction: "将 Orca 拖入上方列表以允许屏幕录制；若仍未生效，请先移除其条目再添加",
         closeButtonDescription: "关闭"
     )
 

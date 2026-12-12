@@ -33,9 +33,14 @@ export const COMPUTER_COMMAND_SPECS: CommandSpec[] = [
   },
   {
     path: ['computer', 'permissions'],
-    summary: 'Open computer-use permission setup',
+    summary: 'Show computer-use permissions; with --id, open setup',
     usage: 'orca computer permissions [--id <accessibility|screenshots>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'id']
+    allowedFlags: [...GLOBAL_FLAGS, 'id'],
+    notes: [
+      'Without --id this only reads the permission state: it opens no window and stops no helper.',
+      'With --id it opens the setup window for that permission (nothing happens if it is already granted).',
+      'Accessibility goes to "Orca Computer Use"; Screen Recording goes to "Orca", the app that contains it.'
+    ]
   },
   {
     path: ['computer', 'launch-app'],
