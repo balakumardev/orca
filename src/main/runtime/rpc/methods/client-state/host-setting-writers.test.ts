@@ -82,7 +82,8 @@ const refused: Record<string, RpcDispatchStreamingOptions> = {
 it('lets only a person at a paired desktop app change the settings that limit agents', async () => {
   const dataFile = join(directory, 'state.json')
   const store = createSqliteTestStore(Store, { dataFile })
-  store.updateSettings({ artifactSharingEnabled: false })
+  // Pin the start state `before` names: the fork's new-profile defaults turn agent skill sharing on.
+  store.updateSettings({ artifactSharingEnabled: false, agentSkillSharingEnabled: false })
   const runtime = new OrcaRuntimeService(store)
   runtime.setArtifactService(
     new ArtifactCloudService(directory, () => store.getSettings().artifactSharingEnabled === true)

@@ -13,6 +13,7 @@ import {
   hasAppEnvironment
 } from '../../../../shared/app-lifecycle/app-environment'
 import { getOrcaCliCommandNameForPlatform } from '../../../../shared/cli/orca-cli-command-name'
+import { productionProfileLauncherDir } from '../../../cli/launchers/dev-cli-profile'
 import { getBundledLauncherPath } from '../../../cli/packaged-assets/bundled-cli-launcher-path'
 import { resolvePathEnvKey } from '../../../pty/environment/windows-path-segment-merge'
 
@@ -95,8 +96,13 @@ export function resolveClaudeAgentTeamsShimBin(
   if (override) {
     return override
   }
+  // On the production profile only the app's own launcher dir counts: a global orca-dev on PATH targets the orca-dev profile.
+  const devLauncher = findExecutableOnPath(
+    process.platform === 'win32' ? 'orca-dev.cmd' : 'orca-dev',
+    productionProfileLauncherDir() ?? pathValue
+  )
   return (
-    findExecutableOnPath(process.platform === 'win32' ? 'orca-dev.cmd' : 'orca-dev', pathValue) ??
+    devLauncher ??
     findExecutableOnPath(getOrcaCliCommandNameForPlatform(process.platform), pathValue)
   )
 }
