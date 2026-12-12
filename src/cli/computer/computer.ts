@@ -15,6 +15,7 @@ import {
 } from '../arguments/flags'
 import { queryComputerTreeText } from './computer-tree-query'
 import { runComputerWait } from './computer-wait-command'
+import { runComputerPermissions } from './computer-permissions-command'
 import { RuntimeClientError } from '../runtime/connection/types'
 import {
   formatComputerAction,
@@ -49,38 +50,7 @@ export const COMPUTER_HANDLERS: Record<string, CommandHandler> = {
     const result = await client.call<ComputerListAppsResult>('computer.listApps', {})
     printResult(result, json, formatListApps)
   },
-  'computer permissions': async ({ flags, client, json }) => {
-    const id = getComputerPermissionSetupId(flags)
-    // Agents run this on errors; System Settings over the user's work is only worth it when something is missing.
-    const result = await client.call<{
-      platform: NodeJS.Platform
-      helperAppPath: string | null
-      openedSettings: boolean
-      launchedHelper: boolean
-      launchQueued?: boolean
-      permissions?: { id: string; status: string }[]
-      nextStep?: string | null
-    }>('computer.permissions', id ? { id, skipGranted: true } : {})
-    printResult(result, json, (value) => {
-      if (value.platform !== 'darwin') {
-        return 'Computer-use permission setup is only required on macOS.'
-      }
-      const firstLine = permissionSetupHeadline(value)
-      return [
-        firstLine,
-        `Helper app: ${value.helperAppPath}`,
-        `Permissions: ${value.permissions?.map((permission) => `${permission.id}=${permission.status}`).join(', ') ?? 'unknown'}`,
-        value.nextStep
-          ? `Next: ${value.nextStep}`
-          : 'Computer Use permissions are already granted.',
-        value.launchedHelper
-          ? 'Use the Allow buttons. Accessibility: drag "Orca Computer Use" into the list. Screen Recording: add "Orca" (the app that contains it), not "Orca Computer Use".'
-          : null
-      ]
-        .filter((line) => line !== null)
-        .join('\n')
-    })
-  },
+  'computer permissions': runComputerPermissions,
   'computer launch-app': async ({ flags, client, json }) => {
     const result = await client.call<ComputerLaunchAppResult>('computer.launchApp', {
       app: getRequiredStringFlag(flags, 'app'),
@@ -265,16 +235,6 @@ function assertComputerAppFlag(flags: Map<string, string | boolean>): void {
   getRequiredStringFlag(flags, 'app')
 }
 
-function getComputerPermissionSetupId(
-  flags: Map<string, string | boolean>
-): 'accessibility' | 'screenshots' | undefined {
-  const id = getOptionalStringFlag(flags, 'id')
-  if (id === undefined || id === 'accessibility' || id === 'screenshots') {
-    return id
-  }
-  throw new RuntimeClientError('invalid_argument', '--id must be "accessibility" or "screenshots"')
-}
-
 function formatComputerCapabilities(value: ComputerProviderCapabilities): string {
   return [
     `${value.provider} (${value.platform}, protocol ${value.protocolVersion})`,
@@ -287,16 +247,4 @@ function formatComputerCapabilities(value: ComputerProviderCapabilities): string
       .join(', ')}`,
     ...(value.supports.input ? [`  Input: background=${value.supports.input.background}`] : [])
   ].join('\n')
-}
-
-function permissionSetupHeadline(result: {
-  launchedHelper: boolean
-  launchQueued?: boolean
-}): string {
-  if (result.launchQueued) {
-    return 'Queued Orca Computer Use permission setup; a newer request or a reset may replace it.'
-  }
-  return result.launchedHelper
-    ? 'Opened Orca Computer Use permission setup.'
-    : 'Computer Use permissions checked.'
 }
