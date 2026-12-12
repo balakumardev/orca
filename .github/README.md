@@ -209,7 +209,7 @@ Only macOS on Apple Silicon (arm64) is published. There are no Windows or Linux 
 3. Unzip the file and drag `Orca.app` into `/Applications`. Replace the old copy.
 4. Start it. The build is signed with a Developer ID (team `KHD36T7C97`) and notarized by Apple, so Gatekeeper accepts it. macOS may still ask the usual "downloaded from the internet" question on the first start.
 
-The signing team is not the one that signs the official app. So on the first start macOS may ask for Keychain access again. The Computer Use helper may also need its Accessibility and Screen Recording permissions granted again. After that, updates come from inside the app.
+The signing team is not the one that signs the official app. So on the first start macOS may ask for Keychain access again. Computer Use may also need Accessibility granted to "Orca Computer Use" and Screen Recording granted to "Orca" and "Orca Computer Use" again. If Screen Recording stays off while its toggle is on, remove both entries in System Settings > Privacy & Security > Screen & System Audio Recording (or run `tccutil reset ScreenCapture com.stablyai.orca` and `tccutil reset ScreenCapture com.stablyai.orca.computer-use`), grant it again and choose Later on Quit & Reopen. After that, updates come from inside the app.
 
 To check the download yourself:
 

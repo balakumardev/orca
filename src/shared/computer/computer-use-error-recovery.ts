@@ -32,7 +32,8 @@ export function computerUseErrorRecoveryData(
       return recoverWith(
         'Run `orca computer list-windows --app <app> --json` and target one of the listed windows.',
         'If the app is listed but has no usable window, ask the user to open or show one. Do not add `--restore-window` on your own, not even just to observe.',
-        'If no window is listed, the app may have none open; ask the user to open one.'
+        'If no window is listed, the app may have none open; ask the user to open one.',
+        'If no app lists any window, Screen Recording may be missing: run `orca computer permissions --json` (read-only) and relay its `nextStep` to the user.'
       )
     case 'window_not_focused':
       if (message?.includes('may already have been delivered')) {
@@ -79,6 +80,13 @@ export function computerUseErrorRecoveryData(
         return recoverWith(
           'Do not retry: Windows blocks input from a non-administrator Orca to an app running as administrator.',
           'Ask the user to handle this window, or to restart Orca as administrator if they want it to control elevated apps.'
+        )
+      }
+      if (message?.includes('Screen Recording')) {
+        return recoverWith(
+          'Run `orca computer permissions --json` (read-only) and relay its `nextStep` to the user: Screen Recording goes to "Orca" and "Orca Computer Use".',
+          'If it stays not granted although the toggle is on, the user must remove both entries or run the `tccutil reset ScreenCapture <bundle id>` commands the message names, then grant again; do not change privacy settings yourself.',
+          'Do not retry the same command until the user has granted it; `orca computer permissions --id screenshots --json` opens the setup window over their work, so run it only when they ask.'
         )
       }
       return recoverWith(
@@ -152,7 +160,7 @@ export function computerUseErrorRecoveryData(
     case 'screenshot_failed':
       return recoverWith(
         'If the accessibility tree is sufficient, rerun the command with `--no-screenshot` instead of retrying the same screenshot capture.',
-        'If the message mentions Screen Recording or screenshots permission, run `orca computer permissions --id screenshots --json` and grant access before retrying.',
+        'If the message mentions Screen Recording or screenshots permission, run `orca computer permissions --json` (read-only) and relay its `nextStep` to the user: Screen Recording goes to "Orca" and "Orca Computer Use". Retry once they have granted it.',
         'If the message mentions the payload cap, target a smaller/current window or use `--no-screenshot`.'
       )
     case 'accessibility_error':

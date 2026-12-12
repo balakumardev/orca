@@ -1038,6 +1038,10 @@ final class Provider {
             if let windowId, inventory.unreadableOtherSpace.contains(windowId) {
                 throw unreadableOtherSpaceError(app)
             }
+            // Why: accessibility found the window, so an empty list without the grant means macOS hid it, not that it is closed.
+            if windowId == nil, windowIndex == nil, !screenCaptureTrustedSettled() {
+                throw ProviderError.coded("permission_denied", ScreenRecordingGuidance.windowsHidden(appName: app.name, currentScreenRecordingSubject()))
+            }
             let reason = windowId != nil || windowIndex != nil ? "no window matching the requested selector; run list-windows and pick a listed one" : "no window to observe"
             throw ProviderError.coded("window_not_found", "app '\(app.name)' has \(reason)")
         }
@@ -1086,7 +1090,7 @@ final class Provider {
         let screenshotStatus: ScreenshotStatus = if screenshot != nil {
             .captured
         } else if includeScreenshot && !canCaptureScreenshot {
-            .failed("Screen Recording permission is required for Orca Computer Use; grant permission or pass --no-screenshot to inspect accessibility state only.")
+            .failed(ScreenRecordingGuidance.screenshotUnavailable(currentScreenRecordingSubject()))
         } else if includeScreenshot && visibility != .onScreen {
             .failed("the window \(visibility.reason), so it has no pixels to capture; the accessibility tree is still current. Pass --no-screenshot to skip the capture.")
         } else if includeScreenshot {
@@ -1167,6 +1171,12 @@ final class Provider {
         ]
         if let scope = snapshot.scope {
             snapshotPayload["rootElementIndex"] = scope.rootIndex
+        }
+        if !screenCaptureTrusted() {
+            snapshotPayload["degraded"] = [
+                "reason": "screen_recording_not_granted",
+                "message": ScreenRecordingGuidance.windowListDegraded(currentScreenRecordingSubject()),
+            ]
         }
         return [
             "snapshot": snapshotPayload,
@@ -1941,6 +1951,16 @@ private func accessibilityTrustedSettled() -> Bool {
 
 private func screenCaptureTrusted() -> Bool {
     CGPreflightScreenCaptureAccess()
+}
+
+// Why: macOS judges Screen Recording against the app that contains this helper, so hints must name that app.
+// Resolved once, on first use: it reads the app's signature, and snapshots taken without the grant ask for it each time.
+private enum CurrentScreenRecordingSubject {
+    static let value = ScreenRecordingSubject.resolve(helperURL: Bundle.main.bundleURL)
+}
+
+private func currentScreenRecordingSubject() -> ScreenRecordingSubject {
+    CurrentScreenRecordingSubject.value
 }
 
 private func screenCaptureTrustedSettled() -> Bool {
@@ -3743,10 +3763,12 @@ private struct WindowCapture {
 
     /// Off-screen windows include minimized, hidden and other-Space ones, but also closed windows apps keep; see `windowInventory`.
     static func candidates(pid: pid_t, includeOffScreen: Bool = false) -> [WindowCandidate] {
-        windowInfos(includeOffScreen: includeOffScreen)
+        // Why: one raw preflight per call; the settled probe polls up to 2 s and this runs several times per action.
+        let sharingStateTrusted = screenCaptureTrusted()
+        return windowInfos(includeOffScreen: includeOffScreen)
             .compactMap { info in
                 guard info[kCGWindowOwnerPID as String] as? pid_t == pid else { return nil }
-                return candidate(info, includeOffScreen: includeOffScreen)
+                return candidate(info, includeOffScreen: includeOffScreen, sharingStateTrusted: sharingStateTrusted)
             }
             .sorted { lhs, rhs in
                 lhs.score > rhs.score
@@ -3755,9 +3777,10 @@ private struct WindowCapture {
 
     /// Processes with an on-screen window at the normal level, the windows `list-windows` lists; leaves out the Dock, banners and overlays.
     static func ownersOfStandardWindows() -> Set<pid_t> {
-        Set(windowInfos(includeOffScreen: false).compactMap { info in
+        let sharingStateTrusted = screenCaptureTrusted()
+        return Set(windowInfos(includeOffScreen: false).compactMap { info in
             guard let owner = info[kCGWindowOwnerPID as String] as? pid_t,
-                  candidate(info, includeOffScreen: false)?.layer == 0
+                  candidate(info, includeOffScreen: false, sharingStateTrusted: sharingStateTrusted)?.layer == 0
             else { return nil }
             return owner
         })
@@ -3778,7 +3801,7 @@ private struct WindowCapture {
         return CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
     }
 
-    private static func candidate(_ info: [String: Any], includeOffScreen: Bool) -> WindowCandidate? {
+    private static func candidate(_ info: [String: Any], includeOffScreen: Bool, sharingStateTrusted: Bool) -> WindowCandidate? {
         guard let number = info[kCGWindowNumber as String] as? NSNumber,
               let layer = info[kCGWindowLayer as String] as? Int,
               let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary,
@@ -3791,7 +3814,7 @@ private struct WindowCapture {
         let alpha = info[kCGWindowAlpha as String] as? CGFloat ?? 1
         guard alpha > 0.01 else { return nil }
         let sharing = (info[kCGWindowSharingState as String] as? NSNumber).map { $0.intValue }
-        if sharing == 0 { return nil }
+        guard WindowSharingFilter.keeps(sharingState: sharing, screenCaptureGranted: sharingStateTrusted) else { return nil }
         // Why: CoreGraphics omits the key for off-screen windows, and every window of an on-screen-only list is on screen.
         let isOnScreen = (info[kCGWindowIsOnscreen as String] as? Bool) ?? !includeOffScreen
         return WindowCandidate(
@@ -4785,10 +4808,13 @@ private final class PermissionDragAssistantController: NSWindowController {
             onRefreshPermissions: onRefreshPermissions,
             onClose: onClose
         )
+        // Why: Screen Recording is checked against the app that contains this helper, so that app is what gets dragged.
+        let screenRecordingSubject = permission == .screenshots ? currentScreenRecordingSubject() : nil
         window.contentView = PermissionDragAssistantView(
             permission: permission,
             copy: copy,
-            appURL: Bundle.main.bundleURL
+            appURL: screenRecordingSubject?.appURL ?? Bundle.main.bundleURL,
+            appName: screenRecordingSubject?.name ?? "Orca Computer Use"
         ) { [weak self] in
             self?.dismissFromCloseButton()
         }
@@ -5065,17 +5091,20 @@ private final class PermissionDragAssistantView: NSView {
     private let permission: PermissionKind
     private let copy: PermissionWindowCopy
     private let appURL: URL
+    private let appName: String
     private let close: () -> Void
 
     init(
         permission: PermissionKind,
         copy: PermissionWindowCopy,
         appURL: URL,
+        appName: String,
         close: @escaping () -> Void
     ) {
         self.permission = permission
         self.copy = copy
         self.appURL = appURL
+        self.appName = appName
         self.close = close
         super.init(frame: .zero)
         wantsLayer = true
@@ -5112,7 +5141,7 @@ private final class PermissionDragAssistantView: NSView {
         instruction.textColor = PermissionPalette.primaryText
         instruction.maximumNumberOfLines = 2
 
-        let dragTile = DraggableAppTile(appURL: appURL)
+        let dragTile = DraggableAppTile(appURL: appURL, appName: appName)
         dragTile.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(closeButton)
@@ -5146,11 +5175,13 @@ private final class PermissionDragAssistantView: NSView {
 
 private final class DraggableAppTile: NSView, NSDraggingSource {
     private let appURL: URL
+    private let appName: String
 
     override var mouseDownCanMoveWindow: Bool { false }
 
-    init(appURL: URL) {
+    init(appURL: URL, appName: String) {
         self.appURL = appURL
+        self.appName = appName
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 12
@@ -5191,7 +5222,7 @@ private final class DraggableAppTile: NSView, NSDraggingSource {
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.translatesAutoresizingMaskIntoConstraints = false
 
-        let title = NSTextField(labelWithString: "Orca Computer Use")
+        let title = NSTextField(labelWithString: appName)
         title.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
         title.textColor = PermissionPalette.primaryText
         title.translatesAutoresizingMaskIntoConstraints = false
@@ -5635,7 +5666,8 @@ private func permissionStatusJSON() -> String {
     let accessibility = snapshot.accessibilityGranted ? "granted" : "not-granted"
     let screenshots = snapshot.screenshotsGranted ? "granted" : "not-granted"
     let sessionLocked = lockedBefore || SessionLockProbe.isLocked()
-    return #"{"accessibility":"\#(accessibility)","screenshots":"\#(screenshots)","sessionLocked":\#(sessionLocked)}"#
+    let subject = currentScreenRecordingSubject().statusJSON()
+    return #"{"accessibility":"\#(accessibility)","screenshots":"\#(screenshots)","sessionLocked":\#(sessionLocked),"screenCaptureSubject":\#(subject)}"#
 }
 
 private func printPermissionStatus() {

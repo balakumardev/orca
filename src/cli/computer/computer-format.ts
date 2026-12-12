@@ -40,6 +40,10 @@ export function formatGetAppState(result: ComputerSnapshotResult): string {
     `  Visible elements: ${result.snapshot.elementCount}  Focused: ${focused}  Coordinates: ${result.snapshot.coordinateSpace}`,
     truncation,
     `  ${formatComputerScreenshotStatus(result)}`,
+    // A failed screenshot already carries the same permission message.
+    ...(result.snapshot.degraded && result.screenshotStatus.state !== 'failed'
+      ? [`  Note: ${result.snapshot.degraded.message}`]
+      : []),
     '',
     result.snapshot.treeText
   ].join('\n')
