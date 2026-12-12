@@ -12,6 +12,7 @@ import { resolveMacOSComputerUseAppPath } from '../macos-native/macos-native-pro
 import { resolveComputerUseHelperUnavailableReason } from './macos-computer-use-permission-status'
 import { computerUsePermissionStatusGate } from './macos-computer-use-permission-status-gate'
 import { computerUsePermissionNextStep } from '../../../shared/computer/computer-use-permission-guidance'
+import { listComputerUseResetTargets } from './macos-computer-use-reset-targets'
 import type {
   ComputerUsePermissionId,
   ComputerUsePermissionResetResult,
@@ -288,11 +289,13 @@ async function resetComputerUsePermissionsAsync(): Promise<ComputerUsePermission
   }
 
   const bundleId = (await readMacosBundleId(helperAppPath)) ?? DEFAULT_COMPUTER_USE_BUNDLE_ID
+  const resetTargets = await listComputerUseResetTargets(helperAppPath, bundleId)
   await setupLaunchInFlight?.done.catch(() => {})
   await closeExistingPermissionHelpers()
   try {
-    await resetTccPermission('Accessibility', bundleId)
-    await resetTccPermission('ScreenCapture', bundleId)
+    for (const target of resetTargets) {
+      await resetTccPermission(target.service, target.bundleId)
+    }
   } finally {
     // Even a partial reset may have revoked grants; never serve the pre-reset snapshot again.
     computerUsePermissionStatusGate.invalidate()
@@ -322,7 +325,7 @@ async function closeExistingPermissionHelpers(): Promise<void> {
 }
 
 async function resetTccPermission(service: string, bundleId: string): Promise<void> {
-  // TCC grants survive uninstall; explicitly reset the helper's stable bundle identity.
+  // TCC grants survive uninstall; explicitly reset each stable bundle identity a grant can sit on.
   const result = await resetMacosTccPermission(service, bundleId)
   if (!result.ok) {
     throw new RuntimeClientError(
