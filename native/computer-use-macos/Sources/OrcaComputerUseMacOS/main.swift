@@ -1086,7 +1086,7 @@ final class Provider {
         let screenshotStatus: ScreenshotStatus = if screenshot != nil {
             .captured
         } else if includeScreenshot && !canCaptureScreenshot {
-            .failed("Screen Recording permission is required for Orca Computer Use; grant permission or pass --no-screenshot to inspect accessibility state only.")
+            .failed(ScreenRecordingGuidance.screenshotUnavailable(currentScreenRecordingSubject()))
         } else if includeScreenshot && visibility != .onScreen {
             .failed("the window \(visibility.reason), so it has no pixels to capture; the accessibility tree is still current. Pass --no-screenshot to skip the capture.")
         } else if includeScreenshot {
@@ -1941,6 +1941,11 @@ private func accessibilityTrustedSettled() -> Bool {
 
 private func screenCaptureTrusted() -> Bool {
     CGPreflightScreenCaptureAccess()
+}
+
+// Why: macOS judges Screen Recording against the app that contains this helper, so hints must name that app.
+private func currentScreenRecordingSubject() -> ScreenRecordingSubject {
+    ScreenRecordingSubject.resolve(helperURL: Bundle.main.bundleURL)
 }
 
 private func screenCaptureTrustedSettled() -> Bool {
@@ -4785,10 +4790,13 @@ private final class PermissionDragAssistantController: NSWindowController {
             onRefreshPermissions: onRefreshPermissions,
             onClose: onClose
         )
+        // Why: Screen Recording is checked against the app that contains this helper, so that app is what gets dragged.
+        let screenRecordingSubject = permission == .screenshots ? currentScreenRecordingSubject() : nil
         window.contentView = PermissionDragAssistantView(
             permission: permission,
             copy: copy,
-            appURL: Bundle.main.bundleURL
+            appURL: screenRecordingSubject?.appURL ?? Bundle.main.bundleURL,
+            appName: screenRecordingSubject?.name ?? "Orca Computer Use"
         ) { [weak self] in
             self?.dismissFromCloseButton()
         }
@@ -5065,17 +5073,20 @@ private final class PermissionDragAssistantView: NSView {
     private let permission: PermissionKind
     private let copy: PermissionWindowCopy
     private let appURL: URL
+    private let appName: String
     private let close: () -> Void
 
     init(
         permission: PermissionKind,
         copy: PermissionWindowCopy,
         appURL: URL,
+        appName: String,
         close: @escaping () -> Void
     ) {
         self.permission = permission
         self.copy = copy
         self.appURL = appURL
+        self.appName = appName
         self.close = close
         super.init(frame: .zero)
         wantsLayer = true
@@ -5112,7 +5123,7 @@ private final class PermissionDragAssistantView: NSView {
         instruction.textColor = PermissionPalette.primaryText
         instruction.maximumNumberOfLines = 2
 
-        let dragTile = DraggableAppTile(appURL: appURL)
+        let dragTile = DraggableAppTile(appURL: appURL, appName: appName)
         dragTile.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(closeButton)
@@ -5146,11 +5157,13 @@ private final class PermissionDragAssistantView: NSView {
 
 private final class DraggableAppTile: NSView, NSDraggingSource {
     private let appURL: URL
+    private let appName: String
 
     override var mouseDownCanMoveWindow: Bool { false }
 
-    init(appURL: URL) {
+    init(appURL: URL, appName: String) {
         self.appURL = appURL
+        self.appName = appName
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 12
@@ -5191,7 +5204,7 @@ private final class DraggableAppTile: NSView, NSDraggingSource {
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.translatesAutoresizingMaskIntoConstraints = false
 
-        let title = NSTextField(labelWithString: "Orca Computer Use")
+        let title = NSTextField(labelWithString: appName)
         title.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
         title.textColor = PermissionPalette.primaryText
         title.translatesAutoresizingMaskIntoConstraints = false
@@ -5635,7 +5648,8 @@ private func permissionStatusJSON() -> String {
     let accessibility = snapshot.accessibilityGranted ? "granted" : "not-granted"
     let screenshots = snapshot.screenshotsGranted ? "granted" : "not-granted"
     let sessionLocked = lockedBefore || SessionLockProbe.isLocked()
-    return #"{"accessibility":"\#(accessibility)","screenshots":"\#(screenshots)","sessionLocked":\#(sessionLocked)}"#
+    let subject = currentScreenRecordingSubject().statusJSON()
+    return #"{"accessibility":"\#(accessibility)","screenshots":"\#(screenshots)","sessionLocked":\#(sessionLocked),"screenCaptureSubject":\#(subject)}"#
 }
 
 private func printPermissionStatus() {

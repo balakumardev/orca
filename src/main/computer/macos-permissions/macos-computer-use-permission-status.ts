@@ -2,7 +2,8 @@ import { runProcess } from '@orca/process-host'
 import type {
   ComputerUsePermissionId,
   ComputerUsePermissionStatus,
-  ComputerUsePermissionStatusResult
+  ComputerUsePermissionStatusResult,
+  ComputerUseScreenCaptureSubject
 } from '../../../shared/computer/computer-use-permissions-types'
 import {
   resolveMacOSComputerUseAppPath,
@@ -14,7 +15,10 @@ import { RuntimeClientError } from '../runtime-client-error'
 const PERMISSION_STATUS_HELPER_TIMEOUT_MS = 10_000
 
 type HelperPermissionStatus = Partial<
-  Record<ComputerUsePermissionId, ComputerUsePermissionStatus> & { sessionLocked: boolean }
+  Record<ComputerUsePermissionId, ComputerUsePermissionStatus> & {
+    sessionLocked: boolean
+    screenCaptureSubject: ComputerUseScreenCaptureSubject
+  }
 >
 
 // onHelperSpawn fires when the helper actually starts, so launch budgets measure real spawns.
@@ -59,7 +63,8 @@ async function getComputerUsePermissionStatusAsync(
       { id: 'accessibility', status: raw.accessibility ?? 'not-granted' },
       { id: 'screenshots', status: raw.screenshots ?? 'not-granted' }
     ],
-    sessionLocked: raw.sessionLocked === true
+    sessionLocked: raw.sessionLocked === true,
+    ...(raw.screenCaptureSubject ? { screenCaptureSubject: raw.screenCaptureSubject } : {})
   }
 }
 

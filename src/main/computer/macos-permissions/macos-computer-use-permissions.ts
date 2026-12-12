@@ -11,11 +11,11 @@ import { readMacosBundleId, resetMacosTccPermission } from '../../macos-permissi
 import { resolveMacOSComputerUseAppPath } from '../macos-native/macos-native-provider-paths'
 import { resolveComputerUseHelperUnavailableReason } from './macos-computer-use-permission-status'
 import { computerUsePermissionStatusGate } from './macos-computer-use-permission-status-gate'
+import { computerUsePermissionNextStep } from '../../../shared/computer/computer-use-permission-guidance'
 import type {
   ComputerUsePermissionId,
   ComputerUsePermissionResetResult,
-  ComputerUsePermissionSetupResult,
-  ComputerUsePermissionStatusResult
+  ComputerUsePermissionSetupResult
 } from '../../../shared/computer/computer-use-permissions-types'
 
 const DEFAULT_COMPUTER_USE_BUNDLE_ID = 'com.stablyai.orca.computer-use'
@@ -196,7 +196,7 @@ async function openComputerUsePermissionsAsync(
   if (status.sessionLocked) {
     throw new RuntimeClientError(COMPUTER_ERROR_CODES.screen_locked, COMPUTER_SCREEN_LOCKED_MESSAGE)
   }
-  const nextStep = nextPermissionStep(status.permissions)
+  const nextStep = computerUsePermissionNextStep(status.permissions, status.screenCaptureSubject)
   if (generation !== setupGeneration || isHostShuttingDown()) {
     // An error rather than launchedHelper: false, which clients render as "setup complete".
     throw new RuntimeClientError(
@@ -330,14 +330,4 @@ async function resetTccPermission(service: string, bundleId: string): Promise<vo
       `Could not reset ${service}: ${result.detail}`
     )
   }
-}
-
-function nextPermissionStep(
-  permissions: ComputerUsePermissionStatusResult['permissions']
-): string | null {
-  const missing = permissions.find((permission) => permission.status !== 'granted')
-  if (!missing) {
-    return null
-  }
-  return `Grant ${missing.id === 'accessibility' ? 'Accessibility' : 'Screen Recording'} to Orca Computer Use, then retry get-app-state.`
 }
