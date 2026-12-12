@@ -63,10 +63,12 @@ function Palette(): React.JSX.Element {
     selectableItemIds: ids,
     showCreateAction: true
   })
+  // ids only changes with the query; the key keeps the dependency simple for the lint rule.
+  const idsKey = ids.join('|')
   const handleCommandSelectionChange = useCallback(
     (nextItemId: string) => setSelectedId(guard.guardCommandSelection(nextItemId, ids)),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- ids only changes with the query.
-    [guard, ids.join('|')]
+    [guard, idsKey]
   )
   useLayoutEffect(() => {
     setSelectedId(

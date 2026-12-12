@@ -154,8 +154,8 @@ export class SessionParseCacheDatabase {
     rows: readonly [string, PersistedSessionParseCacheEntry][],
     seenAt: number,
     keepExisting = false
-  ): void {
-    this.run(
+  ): boolean {
+    return this.run(
       (db) => {
         const insert = db.prepare(
           `INSERT OR ${keepExisting ? 'IGNORE' : 'REPLACE'} INTO rows(path, mtime_ms, size_bytes, platform, sidecar, session, skipped_records, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -175,6 +175,7 @@ export class SessionParseCacheDatabase {
             )
           }
           db.exec('COMMIT')
+          return true
         } catch (error) {
           if (db.isTransaction) {
             db.exec('ROLLBACK')
@@ -182,7 +183,7 @@ export class SessionParseCacheDatabase {
           throw error
         }
       },
-      undefined,
+      false,
       rows.length
     )
   }

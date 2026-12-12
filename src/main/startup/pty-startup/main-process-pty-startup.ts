@@ -1,4 +1,11 @@
-import { installProviderProcessHost } from '../../provider-process/provider-process-spawn'
+import {
+  installProviderOwnerScope,
+  installProviderProcessHost
+} from '../../provider-process/provider-process-spawn'
+import {
+  initializeAppProviderOwnerScope,
+  wrapProviderOwnerInTerminalScope
+} from '../../daemon/process-scopes/terminal-scopes-runtime'
 import { configureKeptToolGrants } from '../../bots/tool-relay/kept-tool-grants'
 import {
   adoptExistingLazyRelayClients,
@@ -33,10 +40,7 @@ import {
   reconcileCodexPaneAccountsWithLivePtys
 } from '../../codex/configuration/homes/codex-pane-account-registry'
 import type { CodexPaneHomeRoute } from '../../codex/configuration/homes/codex-pane-account-registry-types'
-import {
-  isAgentStatusHooksEnabled,
-  isAgentStatusHooksEnabledForAgent
-} from '../../../shared/agent-hook-listener/configuration/agent-status-hooks-setting'
+import { isAgentStatusHooksEnabledForAgent } from '../../../shared/agent-hook-listener/configuration/agent-status-hooks-setting'
 import { agentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import { createLocalTmuxManagedPtyResolver } from '../../agent-hooks/observations/local-tmux-managed-pty'
 import { installLocalHookRootEvidence } from '../../agent-hooks/observations/local-hook-root-evidence'
@@ -53,7 +57,7 @@ import { mainProcessState as state } from '../main-process-state'
 import { shortPluginBranchName } from '../../../shared/plugins/events/plugin-events'
 import { notifyWorkspaceCreatedPluginHook } from '../../plugins/hooks/workspace-create-plugin-hook'
 import { pluginListedWorkspaceId } from '../../plugins/workers/host-api/plugin-workspace-projection'
-import { isManagedSourceUpdateHost } from '../../updater/custom/source-update-host-mode'
+import { agentHookServerStartOptions } from './agent-hook-server-start-options'
 
 export function emitPluginWorktreeLifecycle(event: RuntimeWorktreeLifecycleEvent): void {
   const folder = parseWorkspaceKey(event.worktreeId)?.type === 'folder'
@@ -143,6 +147,9 @@ export function startTerminalRuntimeStartupServices(): WindowsDesktopStartupServ
         // Desktop and serve share one per-machine restore budget (D1 Q1).
         spawnAdmission: resolveTerminalSpawnAdmissionMode()
       })
+      if (process.platform === 'linux' && !state.isServeMode) {
+        void initializeAppProviderOwnerScope(getDaemonEndpointFacts()?.pidPath ?? null)
+      }
       const { restartLocalTerminalsAfterElevation } =
         await import('../../windows/windows-administrator-restart')
       await restartLocalTerminalsAfterElevation(signal)
@@ -189,18 +196,15 @@ export function startTerminalRuntimeStartupServices(): WindowsDesktopStartupServ
       agentHookServer.setTransportInterferenceListener((report) => {
         track('agent_hook_transport_blocked', { count: report.count })
       })
-      // Surviving agents retain the packaged profile's endpoint and session cache across source builds.
-      const managedSource = isManagedSourceUpdateHost({
-        isPackaged: app.isPackaged,
-        isServeMode: state.isServeMode
-      })
-      await agentHookServer.start({
-        statusHooksEnabled: isAgentStatusHooksEnabled(settings),
-        env: app.isPackaged || managedSource ? 'production' : 'development',
-        // Hooks read this file at invocation to reach the new process after restart; namespace dev worktrees sharing orca-dev.
-        userDataPath: app.getPath('userData'),
-        endpointNamespace: managedSource ? undefined : state.devAgentHookEndpointNamespace
-      })
+      await agentHookServer.start(
+        agentHookServerStartOptions({
+          isPackaged: app.isPackaged,
+          isServeMode: state.isServeMode,
+          settings,
+          userDataPath: app.getPath('userData'),
+          devAgentHookEndpointNamespace: state.devAgentHookEndpointNamespace
+        })
+      )
       logStartupMilestone('startup-service-done', { service: 'agent-hook-server' })
     },
     onDaemonError: (error) => {
@@ -261,6 +265,12 @@ export function bindTerminalRuntimeStartupServices(
           pidPath: getDaemonEndpointFacts()?.pidPath ?? null
         })
       }
+    )
+  }
+  if (process.platform === 'linux' && !state.isServeMode) {
+    // Agents this app launches itself join an unbound slice once the daemon's terminal slice exists.
+    installProviderOwnerScope((file, args, env) =>
+      wrapProviderOwnerInTerminalScope(file, args, env)
     )
   }
   // Chat agents run under the terminal daemon so they outlive a restart.
