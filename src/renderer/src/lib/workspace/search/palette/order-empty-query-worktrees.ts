@@ -3,6 +3,8 @@ import type { Worktree } from '../../../../../../shared/worktree/types'
 import { isPaletteCurrentWorktree } from '../palette-repo-resolution'
 import { compareWorktreeDisplayName } from '../../../../../../shared/worktree/display-name-order'
 import { getWorktreeVisitTimestamp } from '../../activation/worktree-visit-recency'
+import { orderVisitedByHabit } from './order-visited-by-habit'
+import type { PaletteHabit } from './palette-habit-credit'
 
 export type OrderEmptyQueryInputs = {
   visibleWorktrees: readonly Worktree[]
@@ -10,6 +12,8 @@ export type OrderEmptyQueryInputs = {
   /** Host of the active workspace. Omit to fall back to bare-id matching (STA-4343). */
   activeWorkspaceExecutionHostId?: ExecutionHostId | null
   lastVisitedAtByWorktreeId: Record<string, number>
+  /** Pick-history credit for the visited rows below the most recent one; omit for the plain visit order. */
+  habit?: PaletteHabit
 }
 
 export type OrderEmptyQueryResult = {
@@ -25,7 +29,8 @@ export function orderEmptyQueryWorktrees(inputs: OrderEmptyQueryInputs): OrderEm
     visibleWorktrees,
     activeWorktreeId,
     activeWorkspaceExecutionHostId,
-    lastVisitedAtByWorktreeId
+    lastVisitedAtByWorktreeId,
+    habit
   } = inputs
   // Same IDs repeat across hosts; bare-ID filtering would hide the other host’s selectable twin (STA-4343).
   const switchable = visibleWorktrees.filter(
@@ -50,6 +55,8 @@ export function orderEmptyQueryWorktrees(inputs: OrderEmptyQueryInputs): OrderEm
   })
   return {
     visibleWorktreesForState: visibleWorktrees,
-    switchableWorktreesForRows: sorted
+    switchableWorktreesForRows: habit
+      ? orderVisitedByHabit(sorted, lastVisitedAtByWorktreeId, habit)
+      : sorted
   }
 }

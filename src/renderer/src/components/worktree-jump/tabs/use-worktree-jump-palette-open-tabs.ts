@@ -64,6 +64,7 @@ export function useWorktreeJumpPaletteOpenTabs({
   paneForegroundAgentByPaneKey,
   deferredQuery,
   paletteSearchContext,
+  habit,
   hasQuery,
   worktreeMatches,
   hidesPaletteWorkspace,
@@ -227,9 +228,10 @@ export function useWorktreeJumpPaletteOpenTabs({
   const workspaceTabMatches = useMemo(
     () =>
       searchWorkspaceTabs(workspaceTabEntries, deferredQuery.trim(), {
-        context: paletteSearchContext
+        context: paletteSearchContext,
+        habitCreditMs: habit.worktreeCreditMs
       }),
-    [workspaceTabEntries, deferredQuery, paletteSearchContext]
+    [workspaceTabEntries, deferredQuery, paletteSearchContext, habit.worktreeCreditMs]
   )
   const worktreeItems = useMemo<WorktreePaletteItem[]>(() => {
     const items = worktreeMatches

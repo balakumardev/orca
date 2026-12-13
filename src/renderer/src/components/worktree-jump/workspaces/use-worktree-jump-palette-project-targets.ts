@@ -21,11 +21,12 @@ import type { WorktreeJumpPaletteFilter } from '../results/use-worktree-jump-pal
 import type { WorktreeJumpPaletteLocalState } from '../state/use-worktree-jump-palette-local-state'
 import type { WorktreeJumpPaletteStoreState } from '../state/use-worktree-jump-palette-store-state'
 import type { WorktreeJumpPaletteWorktrees } from './use-worktree-jump-palette-worktrees'
+import type { PaletteHabit } from '@/lib/workspace/search/palette/palette-habit-credit'
 
 type WorktreeJumpPaletteProjectTargetsInput = WorktreeJumpPaletteStoreState &
   WorktreeJumpPaletteFilter &
   Pick<WorktreeJumpPaletteLocalState, 'deferredQuery'> &
-  Pick<WorktreeJumpPaletteWorktrees, 'hasQuery'>
+  Pick<WorktreeJumpPaletteWorktrees, 'hasQuery'> & { habit: PaletteHabit }
 
 export function useWorktreeJumpPaletteProjectTargets({
   settingsSections,
@@ -45,7 +46,8 @@ export function useWorktreeJumpPaletteProjectTargets({
   deferredQuery,
   filterPredicate,
   groupHostIdByGroupId,
-  defaultHostId
+  defaultHostId,
+  habit
 }: WorktreeJumpPaletteProjectTargetsInput) {
   const floatingWorkspaceShortcutsActive = useAppStore(selectFloatingWorkspaceShortcutsActive)
   const groupingSettings = useAppStore((s) => getProjectGroupingSettings(s.settings))
@@ -117,7 +119,8 @@ export function useWorktreeJumpPaletteProjectTargets({
             projects,
             projectHostSetups,
             groupingSettings,
-            renderableRepoIds: renderableProjectRepoIds
+            renderableRepoIds: renderableProjectRepoIds,
+            habitTier: habit.projectTier
           })
             .filter((result) => {
               if (!filterPredicate) {
@@ -137,6 +140,7 @@ export function useWorktreeJumpPaletteProjectTargets({
       defaultHostId,
       filterPredicate,
       groupHostIdByGroupId,
+      habit.projectTier,
       hasQuery,
       projectGroups,
       projectHostSetups,

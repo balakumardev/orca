@@ -26,6 +26,8 @@ import {
 } from '../../../../../../shared/palette-match/palette-ranking'
 import type { TerminalAgent } from '../../../../../../shared/agent-status/identity/terminal-agent'
 import { getUnifiedTabPaletteExecutionHostId } from '../../ownership/unified-tab-host-ownership'
+import { creditedActivity } from '../palette/palette-habit-credit'
+import type { Worktree } from '../../../../../../shared/worktree/types'
 import type { SearchableWorkspaceTab, WorkspaceTabContentType } from './workspace-tab-search-types'
 
 const NO_RANGES: readonly MatchRange[] = []
@@ -100,12 +102,22 @@ function resolveWorkspaceTabLastActiveAt(entry: SearchableWorkspaceTab): number 
   ])
 }
 
+type HabitCreditMs = (worktree: Worktree) => number
+
 function baseResult(
   entry: SearchableWorkspaceTab,
-  context: PaletteSearchContext
+  context: PaletteSearchContext,
+  habitCreditMs?: HabitCreditMs
 ): WorkspaceTabPaletteSearchResult {
   const executionHostId = getUnifiedTabPaletteExecutionHostId(entry.tab, entry.worktree)
-  const activity = preparePaletteActivity(resolveWorkspaceTabLastActiveAt(entry), context)
+  const activity = preparePaletteActivity(
+    creditedActivity(
+      resolveWorkspaceTabLastActiveAt(entry),
+      habitCreditMs?.(entry.worktree) ?? 0,
+      context.nowMs
+    ),
+    context
+  )
   return {
     ...(executionHostId ? { executionHostId } : {}),
     paletteIdentity: encodePaletteIdentity([
@@ -147,7 +159,8 @@ function matchEntry(
   entry: SearchableWorkspaceTab,
   query: NonNullable<ReturnType<typeof preparePaletteTabQuery>>,
   context: PaletteSearchContext,
-  fieldMode: 'all' | 'omnibox'
+  fieldMode: 'all' | 'omnibox',
+  habitCreditMs?: HabitCreditMs
 ): WorkspaceTabPaletteSearchResult | null {
   const unrestrictedMatch = matchPaletteTabDocument(entry.document, query)
   if (!unrestrictedMatch) {
@@ -157,7 +170,7 @@ function matchEntry(
       return null
     }
     return {
-      ...baseResult(entry, context),
+      ...baseResult(entry, context, habitCreditMs),
       secondaryText: snippet.text,
       secondaryRanges: snippet.ranges,
       qualityClass: 'fuzzy-evidence',
@@ -184,7 +197,7 @@ function matchEntry(
     match.typeAlias !== null ? (entry.typeSearchAliases ?? [])[match.typeAlias.index] : undefined
 
   return {
-    ...baseResult(entry, context),
+    ...baseResult(entry, context, habitCreditMs),
     secondaryText,
     secondaryMatches: match.secondaryMatches.map((secondary) => ({
       text: entry.secondarySearchTexts[secondary.index] ?? '',
@@ -212,6 +225,8 @@ export function searchWorkspaceTabs(
   options: {
     context?: PaletteSearchContext
     fieldMode?: 'all' | 'omnibox'
+    /** Pick-history credit of the tab's workspace, moved onto the tab's last-active time. */
+    habitCreditMs?: HabitCreditMs
   } = {}
 ): WorkspaceTabPaletteSearchResult[] {
   const context = options.context ?? createPaletteSearchContext(Date.now())
@@ -220,12 +235,20 @@ export function searchWorkspaceTabs(
   }
   const prepared = preparePaletteTabQuery(query)
   if (!prepared) {
-    return entries.map((entry) => baseResult(entry, context)).sort(compareEmptyQueryResults)
+    return entries
+      .map((entry) => baseResult(entry, context, options.habitCreditMs))
+      .sort(compareEmptyQueryResults)
   }
 
   const results: WorkspaceTabPaletteSearchResult[] = []
   for (const entry of entries) {
-    const result = matchEntry(entry, prepared, context, options.fieldMode ?? 'all')
+    const result = matchEntry(
+      entry,
+      prepared,
+      context,
+      options.fieldMode ?? 'all',
+      options.habitCreditMs
+    )
     if (result) {
       results.push(result)
     }

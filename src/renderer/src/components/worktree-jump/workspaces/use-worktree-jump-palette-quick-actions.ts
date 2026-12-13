@@ -24,6 +24,7 @@ import type { WorktreeJumpPaletteProjectTargets } from './use-worktree-jump-pale
 import type { WorktreeJumpPaletteStoreState } from '../state/use-worktree-jump-palette-store-state'
 import type { WorktreeJumpPaletteWorktrees } from './use-worktree-jump-palette-worktrees'
 import { recomputeOn } from '@/lib/recompute-on'
+import type { PaletteHabit } from '@/lib/workspace/search/palette/palette-habit-credit'
 
 /** Prefetch the repo New workspace will seed, mapping a per-workspace VM repo to its visible checkout. */
 function getComposerPrefetchRepoId(
@@ -48,7 +49,7 @@ type WorktreeJumpPaletteQuickActionsInput = WorktreeJumpPaletteStoreState &
   Pick<WorktreeJumpPaletteLocalState, 'activeGroupSnapshotRef' | 'deferredQuery'> &
   WorktreeJumpPaletteProjectTargets &
   Pick<WorktreeJumpPaletteWorktrees, 'isLoading'> &
-  Pick<WorktreeJumpPaletteOpenTabs, never>
+  Pick<WorktreeJumpPaletteOpenTabs, never> & { habit: PaletteHabit }
 
 export function useWorktreeJumpPaletteQuickActions({
   openModal,
@@ -71,7 +72,8 @@ export function useWorktreeJumpPaletteQuickActions({
   settings,
   runtimeStatusByEnvironmentId,
   deferredQuery,
-  settingsResults
+  settingsResults,
+  habit
 }: WorktreeJumpPaletteQuickActionsInput) {
   const graphScope = useGitGraphScope(activeWorktreeId ?? '')
   const graphOwner = JSON.stringify([activeWorktreeId, graphScope?.route])
@@ -232,7 +234,8 @@ export function useWorktreeJumpPaletteQuickActions({
     const results = rankCmdJMiddleResults({
       query: deferredQuery,
       settingsResults,
-      actionResults: availableActions.actionResults
+      actionResults: availableActions.actionResults,
+      habitTier: habit.middleTier
     })
     const navigationAction = buildCmdJBrowserNavigationAction(deferredQuery)
     if (navigationAction?.isAvailable(availableActions.context).available) {
@@ -243,7 +246,7 @@ export function useWorktreeJumpPaletteQuickActions({
         ? { id: result.id, type: 'settings' as const, result }
         : { id: `quick-action:${result.id}`, type: 'quick-action' as const, result }
     )
-  }, [availableActions, deferredQuery, settingsResults])
+  }, [availableActions, deferredQuery, habit.middleTier, settingsResults])
   return { prefetchCreateWorkspaceBaseForComposer, buildQuickActionContext, middleItems }
 }
 

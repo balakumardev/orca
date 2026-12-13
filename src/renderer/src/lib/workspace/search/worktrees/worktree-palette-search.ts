@@ -25,6 +25,7 @@ import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../../../shared/worktree/types'
 import { getWorkspaceLastActiveAt } from '../../../../../../shared/workspace-cleanup/workspace-last-active'
 import { getWorktreeVisitTimestamp } from '../../activation/worktree-visit-recency'
+import { creditedActivity } from '../palette/palette-habit-credit'
 import {
   getPaletteWorktreeExecutionHostId,
   getPaletteWorktreeIdentity,
@@ -199,15 +200,21 @@ export type WorktreePaletteSearchArgs = {
   context?: PaletteSearchContext
   /** Visits count as activity once terminals stop stamping Recent (see workspace-last-active). */
   lastVisitedAtByWorktreeId?: Readonly<Record<string, number>>
+  /** Pick-history credit, in ms, moved onto a workspace's last-active time; absent or 0 changes nothing. */
+  habitCreditMsByWorktree?: (worktree: Worktree) => number
 }
 
 /** Matches prepared documents; callers memoize `documents` across keystrokes. */
 export function searchWorktreeDocuments(args: WorktreePaletteSearchArgs): PaletteSearchResult[] {
   const context = args.context ?? createPaletteSearchContext(Date.now())
   const lastActiveAt = (worktree: Worktree): number =>
-    getWorkspaceLastActiveAt(
-      worktree.lastActivityAt,
-      getWorktreeVisitTimestamp(args.lastVisitedAtByWorktreeId, worktree)
+    creditedActivity(
+      getWorkspaceLastActiveAt(
+        worktree.lastActivityAt,
+        getWorktreeVisitTimestamp(args.lastVisitedAtByWorktreeId, worktree)
+      ),
+      args.habitCreditMsByWorktree?.(worktree) ?? 0,
+      context.nowMs
     )
   const prepared = preparePaletteQuery(args.query)
   if (prepared.state === 'invalid') {
