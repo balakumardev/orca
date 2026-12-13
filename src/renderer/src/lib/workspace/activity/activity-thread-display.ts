@@ -7,7 +7,7 @@ import {
   getAgentRowConversationName,
   type ConversationNameTab
 } from '../../../../../shared/agent-status/presentation/agent-row-conversation-name'
-import { withNamedSessionTitleOnly } from '../../../../../shared/agent-status/presentation/named-session-title-only'
+import { withNamedSessionOverTabName } from '../../../../../shared/agent-status/presentation/named-session-over-tab-name'
 import type { Worktree } from '../../../../../shared/worktree/types'
 import {
   getAgentRowPrimaryText,
@@ -96,7 +96,12 @@ export function getActivityThreadTaskTitle(args: {
   /** This row's own pane title in a split tab (`null` when unresolved); `undefined` for a single-pane tab. */
   paneLiveTitle?: string | null
 }): string {
-  const customTitle = args.tab.customTitle?.trim()
+  const tab = withNamedSessionOverTabName(
+    args.tab,
+    args.entry.agentType,
+    args.entry.providerSession?.id
+  )
+  const customTitle = tab.customTitle?.trim()
   if (customTitle) {
     return customTitle
   }
@@ -108,7 +113,7 @@ export function getActivityThreadTaskTitle(args: {
 
   // Why: the agent's session name outranks the last prompt like the sidebar, and keeps the tabAutoGenerateTitle gate.
   const conversationName = getAgentRowConversationName(
-    withNamedSessionTitleOnly(args.tab),
+    tab,
     args.entry.agentType,
     args.generatedTitlesEnabled,
     args.paneLiveTitle,

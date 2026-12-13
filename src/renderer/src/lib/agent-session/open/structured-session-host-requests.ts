@@ -8,6 +8,7 @@ import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../../workspace/ownership
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { runtimeEnvironmentSupportsCapability } from '@/runtime/rpc/compatibility/runtime-capability-proof'
 import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-client-target'
+import { answersAsTeammateDevice } from '@/runtime/hosts/teammate-views/teammate-view-environment'
 import { toRuntimeWorktreeSelector } from '@/runtime/rpc/targets/runtime-worktree-selector'
 import { refreshLocalStructuredSessionWorktreeTabs } from '@/runtime/local-structured-session-tabs-sync/inventory-refresh'
 import { STRUCTURED_AGENT_SESSION_REVEAL_RUNTIME_CAPABILITY } from '../../../../../shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
@@ -67,7 +68,11 @@ export async function revealStructuredSession(target: {
       callRuntimeRpc<AgentSessionRevealReply>(
         host,
         'agentSession.reveal',
-        { sessionId: target.sessionId },
+        // A shared agent's host moves only the asking window, never its owner's.
+        {
+          sessionId: target.sessionId,
+          ...(answersAsTeammateDevice(host) && { navigation: 'caller' })
+        },
         {
           timeoutMs: STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
           // A capability probe cannot authorize a queued reveal on a replacement runtime.

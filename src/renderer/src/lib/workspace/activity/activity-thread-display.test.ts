@@ -92,6 +92,32 @@ describe('getActivityThreadTaskTitle', () => {
     ).toBe('wait - check the keychain thing')
   })
 
+  it("shows the row's own named session over a tab name, and keeps the tab name otherwise", () => {
+    const entry = {
+      prompt: 'Fix the relay',
+      stateHistory: [],
+      agentType: 'claude' as const,
+      providerSession: { key: 'session_id' as const, id: 'session-1' }
+    }
+    const withSession = (kind: 'named' | 'fallback', sessionId = 'session-1') => ({
+      ...tab,
+      customTitle: 'Setup',
+      aiVaultTitle: {
+        agent: 'claude' as const,
+        sessionId,
+        title: 'Mobile relay vs local network',
+        kind
+      }
+    })
+    const titleOf = (stamped: Parameters<typeof getActivityThreadTaskTitle>[0]['tab']) =>
+      getActivityThreadTaskTitle({ entry, tab: stamped, generatedTitlesEnabled: false })
+
+    expect(titleOf(withSession('named'))).toBe('Mobile relay vs local network')
+    expect(titleOf(withSession('fallback'))).toBe('Setup')
+    expect(titleOf(withSession('named', 'session-2'))).toBe('Setup')
+    expect(titleOf({ ...tab, customTitle: 'Setup' })).toBe('Setup')
+  })
+
   it("does not fall back to a sibling pane's tab title for an unresolved split pane", () => {
     const splitTab = { ...tab, title: 'Build docs site' }
     expect(

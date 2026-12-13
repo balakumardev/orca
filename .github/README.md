@@ -91,6 +91,8 @@ A finished agent turn shows green Done until you open that tab, then it reads Id
 
 An Activity card is titled with the agent session name instead of the last prompt you typed. When the session has no real name yet, the card keeps showing the prompt. In a split tab, each card uses the title of its own pane. This is a port of an upstream change (stablyai/orca#31802).
 
+A named session also beats the tab's own name on Activity cards, sidebar rows and dashboard cards. Orca puts labels of its own in that slot, such as "Setup" on a worktree's setup-script tab, so an agent that ran in such a tab used to show "Setup" instead of its name. Orca cannot tell those labels from a name you typed, so a name you typed loses the same way while the session has a name; the tab strip still shows it. A tab with no named session keeps its tab name. A worker started by an orchestration run can still show its task label.
+
 ### Cmd+J across computers (`remote-cmdj`)
 
 The desktop palette searches this computer and connected paired Orca servers. Folder and session results show their computer's name, and host filters narrow the search. Machines managed through SSH use their paired Orca server.

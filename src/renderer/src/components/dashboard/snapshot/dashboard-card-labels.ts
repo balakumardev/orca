@@ -1,5 +1,5 @@
 import { getAgentRowConversationName } from '../../../../../shared/agent-status/presentation/agent-row-conversation-name'
-import { withNamedSessionTitleOnly } from '../../../../../shared/agent-status/presentation/named-session-title-only'
+import { withNamedSessionOverTabName } from '../../../../../shared/agent-status/presentation/named-session-over-tab-name'
 import { readLiveTerminalTabTitle } from '@/store/keyed-subscriptions/live-tab-title-store'
 import { DASHBOARD_MAX_LABEL_LENGTH } from '../../../../../shared/agent-status/presentation/dashboard-snapshot'
 import { parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
@@ -63,7 +63,7 @@ export function rowConversationName(
   const effectiveTab = liveTitle !== row.tab.title ? { ...row.tab, title: liveTitle } : row.tab
   return (
     getAgentRowConversationName(
-      withNamedSessionTitleOnly(effectiveTab),
+      withNamedSessionOverTabName(effectiveTab, row.agentType, row.entry.providerSession?.id),
       row.agentType,
       generatedTitlesEnabled,
       paneLiveTitle,
