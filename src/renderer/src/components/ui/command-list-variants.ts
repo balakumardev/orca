@@ -33,11 +33,11 @@ export const commandItemVariants = cva('', {
       // Title + subtitle rows in a field-anchored picker: 40px with the check column 6px in from a p-1 list.
       picker: 'min-h-10 gap-2 rounded-md py-1 pr-1 pl-1.5'
     },
-    // Cmd+J's workspace row box: titles share one column across row kinds.
+    // Cmd+J's workspace row box: titles share one column across row kinds; the before: rail takes a kind color from the row (palette-kind-tones.ts).
     shape: {
       default: '',
       'palette-row':
-        'group mx-0.5 flex cursor-pointer items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] data-[selected=true]:border-border data-[selected=true]:bg-accent data-[selected=true]:text-foreground'
+        'group mx-0.5 flex cursor-pointer items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] data-[selected=true]:border-border data-[selected=true]:bg-accent data-[selected=true]:text-foreground before:pointer-events-none before:absolute before:inset-y-2.5 before:left-[3px] before:w-[3px] before:rounded-full'
     },
     emphasis: { default: '', pinned: 'bg-muted/35' }
   },

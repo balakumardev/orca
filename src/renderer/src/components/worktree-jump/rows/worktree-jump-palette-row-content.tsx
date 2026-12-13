@@ -2,13 +2,11 @@ import React from 'react'
 import { ShortcutKeyCombo } from '@/components/ui/ShortcutKeyCombo'
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
-import type { PaletteHostBadge } from '@/components/cmd-j/palette-host-badge'
 import type { MatchRange } from '../../../../../shared/palette-match/normalized-text'
 import type { PaletteSearchResult } from '@/lib/workspace/search/worktrees/worktree-palette-search'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { splitPathHeadForElision } from '@/lib/path-display/path-head-elision'
 import { RepoBadgeMark } from '@/components/repo/RepoBadgeLabel'
-import { useWslHostDistro, WslHostMark } from '@/components/wsl-host-mark/WslHostMark'
 import { cn } from '@/lib/class-names'
 
 const NO_SECONDARY_MATCHES: readonly { text: string; ranges: readonly MatchRange[] }[] = []
@@ -317,30 +315,7 @@ export function FooterKey({
   )
 }
 
-export function PaletteHostBadgeChip({
-  badge
-}: {
-  badge: PaletteHostBadge | null
-}): React.JSX.Element | null {
-  const t = useTranslate()
-  const wslDistro = useWslHostDistro(badge?.hostId)
-  if (!badge) {
-    return null
-  }
-  if (wslDistro) {
-    return <WslHostMark distro={wslDistro} />
-  }
-  return (
-    <span
-      aria-label={t('auto.components.WorktreeJumpPalette.paletteHostBadge', 'Host: {{value0}}', {
-        value0: badge.label
-      })}
-      className="max-w-[140px] truncate rounded-[6px] border border-border/60 bg-background px-1.5 py-px text-[9px] font-medium leading-normal text-muted-foreground/88"
-    >
-      {badge.label}
-    </span>
-  )
-}
+export { PaletteHostBadgeChip } from '@/components/cmd-j/palette-host-chip'
 
 export function getPaletteSupportingTextLabel(
   labelKind: NonNullable<PaletteSearchResult['supportingText']>['labelKind'],

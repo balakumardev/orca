@@ -2,6 +2,7 @@ import type React from 'react'
 import { FileText, MessageSquare, SquareTerminal } from 'lucide-react'
 import { AgentIcon } from '@/components/agent/icons/AgentIcon'
 import { CommandItem } from '@/components/ui/command'
+import { paletteKindIconClass, paletteKindItemProps } from '@/components/cmd-j/palette-kind-tones'
 import { PaletteRecentTabStatusDot } from '@/components/cmd-j/palette-live-status'
 import { getPaletteHostBadge } from '@/components/cmd-j/palette-host-badge'
 import { useTranslate } from '@/i18n/use-translate'
@@ -50,11 +51,11 @@ export function WorktreeJumpPaletteWorkspaceTabRow({
       <AgentIcon agent={result.occupantAgent} size={14} />
     </span>
   ) : result.contentType === 'terminal' ? (
-    <SquareTerminal className="size-3.5" aria-hidden="true" />
+    <SquareTerminal className={`size-3.5 ${paletteKindIconClass('tab')}`} aria-hidden="true" />
   ) : result.contentType === 'agent-session' ? (
-    <MessageSquare className="size-3.5" aria-hidden="true" />
+    <MessageSquare className={`size-3.5 ${paletteKindIconClass('tab')}`} aria-hidden="true" />
   ) : (
-    <FileText className="size-3.5" aria-hidden="true" />
+    <FileText className={`size-3.5 ${paletteKindIconClass('tab')}`} aria-hidden="true" />
   )
   const sessionAge = formatPaletteSessionAge(
     result.lastActiveAt ?? null,
@@ -67,6 +68,7 @@ export function WorktreeJumpPaletteWorkspaceTabRow({
       value={renderKey}
       onSelect={() => controller.handleSelectItem(entry)}
       shape="palette-row"
+      {...paletteKindItemProps('tab')}
     >
       <div className="flex h-5 w-4 shrink-0 items-center justify-center self-start text-muted-foreground/85">
         <PaletteRecentTabStatusDot row={recentRow} fallback={fallback} />

@@ -1,6 +1,7 @@
 import type React from 'react'
 import { Smartphone } from 'lucide-react'
 import { CommandItem } from '@/components/ui/command'
+import { paletteKindIconClass, paletteKindItemProps } from '@/components/cmd-j/palette-kind-tones'
 import { getPaletteHostBadge } from '@/components/cmd-j/palette-host-badge'
 import { useTranslate } from '@/i18n/use-translate'
 import type { BrowserPaletteItem, SimulatorPaletteItem } from '../worktree-jump-palette-model'
@@ -52,9 +53,10 @@ export function WorktreeJumpPaletteSimulatorRow({
       value={renderKey}
       onSelect={() => controller.handleSelectItem(entry)}
       shape="palette-row"
+      {...paletteKindItemProps('tab')}
     >
       <div className="flex h-5 w-4 shrink-0 items-center justify-center self-start text-muted-foreground/85">
-        <Smartphone className="size-3.5" aria-hidden="true" />
+        <Smartphone className={`size-3.5 ${paletteKindIconClass('tab')}`} aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1 overflow-hidden">
         <div className="flex items-center justify-between gap-2.5">
@@ -143,6 +145,7 @@ export function WorktreeJumpPaletteBrowserRow({
       value={renderKey}
       onSelect={() => controller.handleSelectItem(entry)}
       shape="palette-row"
+      {...paletteKindItemProps('tab')}
     >
       <div className="flex h-5 w-4 shrink-0 items-center justify-center self-start text-muted-foreground/85">
         <BrowserFavicon faviconUrl={result.faviconUrl} className="size-3.5" />
