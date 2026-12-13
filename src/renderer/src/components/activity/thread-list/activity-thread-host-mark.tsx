@@ -11,19 +11,35 @@ import {
   wslHostRunsOnLabel
 } from '@/components/wsl-host-mark/WslHostMark'
 import {
-  getSettingsFocusedExecutionHostId,
-  getWorktreeExecutionHostId,
-  parseRoutableExecutionHostId,
+  isUnresolvedOwnerHostId,
+  parseExecutionHostId,
+  toRuntimeExecutionHostId,
+  toSshExecutionHostId,
   type ExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
 
-type ActivityHostMarkKind = 'ssh' | 'remote'
+type ActivityThreadHost = { kind: 'ssh' | 'remote'; hostId: ExecutionHostId }
 
-// A local row gets no mark: it is the common case, and the row is already crowded.
-function activityHostMarkKind(hostId: ExecutionHostId): ActivityHostMarkKind | null {
-  const kind = parseRoutableExecutionHostId(hostId)?.kind
-  return kind === 'ssh' ? 'ssh' : kind === 'runtime' ? 'remote' : null
+/**
+ * The sidebar workspace card's host rule (`use-worktree-card-foundation.ts`): an SSH project, or a
+ * paired server named by the worktree's runtime owner or the project's own host. Never the focused
+ * host: a row that names no host is this machine's, so a focused server must not mark local rows.
+ */
+export function activityThreadHost(thread: AgentPaneThread): ActivityThreadHost | null {
+  const { worktree, repo } = thread
+  if (repo?.connectionId) {
+    return { kind: 'ssh', hostId: toSshExecutionHostId(repo.connectionId) }
+  }
+  const repoHost = parseExecutionHostId(repo?.executionHostId)
+  const environmentId =
+    worktree.runtimeOwnerEnvironmentId ??
+    (repoHost?.kind === 'runtime' ? repoHost.environmentId : null)
+  if (!environmentId) {
+    return null
+  }
+  const hostId = toRuntimeExecutionHostId(environmentId)
+  return isUnresolvedOwnerHostId(hostId) ? null : { kind: 'remote', hostId }
 }
 
 /** A tiny server (or WSL penguin) icon beside the workspace name; its tooltip names the host. Nothing for a local row. */
@@ -34,25 +50,18 @@ export function ActivityThreadHostMark({
 }): React.JSX.Element | null {
   const t = useTranslate()
   const worktreeId = thread.worktree.id
-  // Same owner the row's click and Jump route to, including the focused-host fallback for hostless rows.
-  const hostId = useAppStore((state) =>
-    getWorktreeExecutionHostId(
-      thread.worktree,
-      thread.repo ?? undefined,
-      getSettingsFocusedExecutionHostId(state.settings)
-    )
-  )
-  const kind = activityHostMarkKind(hostId)
+  const host = activityThreadHost(thread)
+  const hostId = host?.hostId ?? null
   const hostLabel = useAppStore((state) =>
-    kind
-      ? selectExecutionHostDisplayLabel(state, hostId, {
+    host
+      ? selectExecutionHostDisplayLabel(state, host.hostId, {
           sshEnvironmentId:
-            kind === 'ssh' ? runtimeEnvironmentIdUnlessTwin(state, worktreeId) : null
+            host.kind === 'ssh' ? runtimeEnvironmentIdUnlessTwin(state, worktreeId) : null
         })
       : ''
   )
-  const wslDistro = useWslHostDistro(kind === 'remote' ? hostId : null)
-  if (!kind) {
+  const wslDistro = useWslHostDistro(host?.kind === 'remote' ? hostId : null)
+  if (!host) {
     return null
   }
   if (wslDistro) {
@@ -69,5 +78,7 @@ export function ActivityThreadHostMark({
       </Tooltip>
     )
   }
-  return <DashboardHostBadge hostKind={kind} executionHostId={hostId} hostLabel={hostLabel} />
+  return (
+    <DashboardHostBadge hostKind={host.kind} executionHostId={host.hostId} hostLabel={hostLabel} />
+  )
 }

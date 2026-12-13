@@ -53,7 +53,16 @@ function thread(minutesAgo: number, unread: boolean, project: Repo | null): Agen
   }
 }
 
-const FIXTURE_HOST_IDS = ['ssh:devbox', 'runtime:botbox', undefined] as const
+// An SSH project, a row owned by a paired server, and a local row (no host mark).
+function withFixtureHost(entry: AgentPaneThread, index: number): AgentPaneThread {
+  if (index === 0 && entry.repo) {
+    return { ...entry, repo: { ...entry.repo, connectionId: 'devbox' } }
+  }
+  if (index === 1) {
+    return { ...entry, worktree: { ...entry.worktree, runtimeOwnerEnvironmentId: 'botbox' } }
+  }
+  return entry
+}
 
 function ActivityCards({
   compactMode = false,
@@ -77,7 +86,7 @@ function ActivityCards({
             idle
               ? { ...entry, currentAgentState: 'idle', unread: false }
               : remote
-                ? { ...entry, worktree: { ...entry.worktree, hostId: FIXTURE_HOST_IDS[index] } }
+                ? withFixtureHost(entry, index)
                 : entry
           }
           selected={index === 1}
@@ -105,7 +114,6 @@ export const narrowCompact = defineFixture({
   render: () => <ActivityCards compactMode />
 })
 
-// An SSH host, a paired Orca server and a local row (no host mark), as the host mark shows them.
 export const remoteHosts = defineFixture({
   width: 320,
   render: () => <ActivityCards remote />
