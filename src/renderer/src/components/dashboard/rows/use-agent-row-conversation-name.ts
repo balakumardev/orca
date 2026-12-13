@@ -4,7 +4,7 @@ import {
   useLiveTerminalTabTitle
 } from '@/store/keyed-subscriptions/use-keyed-store-hooks'
 import { getAgentRowConversationName } from '../../../../../shared/agent-status/presentation/agent-row-conversation-name'
-import { withNamedSessionTitleOnly } from '../../../../../shared/agent-status/presentation/named-session-title-only'
+import { withNamedSessionOverTabName } from '../../../../../shared/agent-status/presentation/named-session-over-tab-name'
 import { parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
 import { structuredChatDisplayName } from '../../../../../shared/agent-session/view/structured-chat-row-name'
 import { resolveAgentRowPaneLiveTitle } from './agent-row-pane-live-title'
@@ -114,7 +114,7 @@ export function useAgentRowConversationNaming(agent: DashboardAgentRow): {
   const effectiveTab =
     liveTerminalTitle !== baseTab.title ? { ...baseTab, title: liveTerminalTitle } : baseTab
   const name = getAgentRowConversationName(
-    withNamedSessionTitleOnly(effectiveTab),
+    withNamedSessionOverTabName(effectiveTab, agent.agentType, agent.entry.providerSession?.id),
     agent.agentType,
     generatedTitlesEnabled,
     paneLiveTitle,
