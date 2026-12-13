@@ -53,12 +53,25 @@ function thread(minutesAgo: number, unread: boolean, project: Repo | null): Agen
   }
 }
 
+// An SSH project, a row owned by a paired server, and a local row (no host mark).
+function withFixtureHost(entry: AgentPaneThread, index: number): AgentPaneThread {
+  if (index === 0 && entry.repo) {
+    return { ...entry, repo: { ...entry.repo, connectionId: 'devbox' } }
+  }
+  if (index === 1) {
+    return { ...entry, worktree: { ...entry.worktree, runtimeOwnerEnvironmentId: 'botbox' } }
+  }
+  return entry
+}
+
 function ActivityCards({
   compactMode = false,
-  idle = false
+  idle = false,
+  remote = false
 }: {
   compactMode?: boolean
   idle?: boolean
+  remote?: boolean
 }) {
   return (
     <div className="space-y-2 bg-background p-2 text-foreground">
@@ -69,7 +82,13 @@ function ActivityCards({
       ].map((entry, index) => (
         <ActivityThreadRow
           key={entry.paneKey}
-          thread={idle ? { ...entry, currentAgentState: 'idle', unread: false } : entry}
+          thread={
+            idle
+              ? { ...entry, currentAgentState: 'idle', unread: false }
+              : remote
+                ? withFixtureHost(entry, index)
+                : entry
+          }
           selected={index === 1}
           compactMode={compactMode}
           canJump
@@ -93,6 +112,16 @@ export const full = defineFixture({
 export const narrowCompact = defineFixture({
   width: 240,
   render: () => <ActivityCards compactMode />
+})
+
+export const remoteHosts = defineFixture({
+  width: 320,
+  render: () => <ActivityCards remote />
+})
+
+export const remoteHostsNarrowCompact = defineFixture({
+  width: 240,
+  render: () => <ActivityCards remote compactMode />
 })
 
 export const idlePresence = defineFixture({

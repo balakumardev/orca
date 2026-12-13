@@ -18,6 +18,7 @@ import { chatPaneKeySessionId } from '../../../../../shared/agent-session/view/c
 import { findKnownWorktreeById } from '@/store/slices/worktrees/listing/detected-worktree-meta'
 import type { AppState } from '@/store/types'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
+import { keepFoldedProjectsClosed } from './activity-keep-projects-folded'
 
 // Use the scope filter’s focused-host fallback; local would misroute hostless runtime-owned workspaces.
 function getActivityThreadExecutionHostId(
@@ -99,6 +100,7 @@ export function createActivityThreadActions({
       activateAndRevealWorkspace(thread.worktree.id, {
         executionHostId,
         clearSidebarFilters: false,
+        ...keepFoldedProjectsClosed(useAppStore.getState()),
         // A chat row's surface is its chat: a terminal seeded into an empty workspace would supersede its open.
         ...(chatSessionId ? { providesInitialSurface: true } : {})
       }) === false

@@ -19,6 +19,7 @@ import {
   activityThreadStatusId
 } from '../threads/activity-thread-presentation'
 import { ActivityThreadStatusAccent } from './activity-thread-status-accent'
+import { ActivityThreadHostMark } from './activity-thread-host-mark'
 import { ProjectChip } from '@/components/repo/project-chip'
 import type { ActivityGroupBy } from '../../../../../shared/agent-status/presentation/agents-view-thread-filters'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
@@ -202,6 +203,7 @@ export const ActivityThreadRow = React.memo(function ActivityThreadRow({
                     {workspaceLabel}
                   </span>
                 ) : null}
+                <ActivityThreadHostMark thread={thread} />
               </span>
               <TooltipProvider delayDuration={800} skipDelayDuration={0}>
                 {canJump && showJumpAction ? (
