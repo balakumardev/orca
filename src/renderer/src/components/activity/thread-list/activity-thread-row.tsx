@@ -15,8 +15,10 @@ import { ActivityThreadHoverCard } from '../thread-preview/activity-thread-hover
 import { useActivityDescriptionVisible } from '../activity-description-visibility'
 import {
   activityThreadRowCopy,
-  activityThreadRowIdentity
+  activityThreadRowIdentity,
+  activityThreadStatusId
 } from '../threads/activity-thread-presentation'
+import { ActivityThreadStatusAccent } from './activity-thread-status-accent'
 import { ProjectChip } from '@/components/repo/project-chip'
 import type { ActivityGroupBy } from '../../../../../shared/agent-status/presentation/agents-view-thread-filters'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
@@ -119,8 +121,13 @@ export const ActivityThreadRow = React.memo(function ActivityThreadRow({
         role="listitem"
         aria-label={taskTitle}
         aria-current={selected ? 'true' : undefined}
-        className="group relative flex w-full cursor-pointer flex-col gap-1 rounded-lg border border-transparent px-1.5 py-1.5 text-left outline-none select-none worktree-sidebar-card-hover focus-visible:ring-1 focus-visible:ring-ring"
+        className="group group/activity-row relative isolate flex w-full cursor-pointer flex-col gap-1 rounded-lg border border-transparent px-1.5 py-1.5 text-left outline-none select-none worktree-sidebar-card-hover focus-visible:ring-1 focus-visible:ring-ring"
       >
+        {/* Status colour coding; `isolate` keeps its -z-10 tint inside the row: under the text, over the sidebar. */}
+        <ActivityThreadStatusAccent
+          state={activityThreadStatusId(thread)}
+          quiet={selected || multiSelected}
+        />
         <div className="flex min-w-0 items-start gap-1.5">
           <span className="mt-0.5 inline-flex shrink-0">
             <ThreadAgentStateIndicator thread={thread} />
