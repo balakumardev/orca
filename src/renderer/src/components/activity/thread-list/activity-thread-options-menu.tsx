@@ -26,6 +26,8 @@ import {
   ActivityScopeFilterMenuItems,
   useActivityScopeFilterCount
 } from './activity-scope-filter-controls'
+import { ActivityOnlyMineFilterItem } from './activity-only-mine-filter-item'
+import { useActivityOnlyMineFilterCount } from './activity-only-mine-filter'
 import type { ActivityGroupBy } from '../../../../../shared/agent-status/presentation/agents-view-thread-filters'
 
 const GROUP_BY_OPTIONS = [
@@ -86,7 +88,10 @@ export function ActivityThreadOptionsMenu({
   const showDescription = useActivityDescriptionVisible()
   const skipCloseAutoFocusRef = React.useRef(false)
   const activeFilterCount =
-    useActivityScopeFilterCount() + (onUnreadOnlyChange && unreadOnly ? 1 : 0)
+    useActivityScopeFilterCount() +
+    // The only-mine filter hides rows like the scope filters, so the button counts it too.
+    useActivityOnlyMineFilterCount() +
+    (onUnreadOnlyChange && unreadOnly ? 1 : 0)
   const optionsLabel =
     activeFilterCount > 0
       ? t(
@@ -161,6 +166,8 @@ export function ActivityThreadOptionsMenu({
             )}
           </DropdownMenuCheckboxItem>
         ) : null}
+        {/* Next to Show child agents: both decide whether workers are listed, and this one wins. */}
+        <ActivityOnlyMineFilterItem />
         <ActivityScopeFilterMenuItems />
         <DropdownMenuSeparator />
         <DropdownMenuLabel>

@@ -45,7 +45,8 @@ export function ActivityScopeFilterMenuItems(): React.JSX.Element {
       >
         {t(
           'auto.components.activity.ActivityScopeFilterControls.hideAutomationCreated',
-          'Hide automation-created'
+          // Says "workspaces": it tests the workspace's origin, not who started the agent.
+          'Hide automation-created workspaces'
         )}
       </DropdownMenuCheckboxItem>
       <DropdownMenuCheckboxItem
@@ -55,7 +56,7 @@ export function ActivityScopeFilterMenuItems(): React.JSX.Element {
       >
         {t(
           'auto.components.activity.ActivityScopeFilterControls.hideCliCreated',
-          'Hide CLI-created'
+          'Hide CLI-created workspaces'
         )}
       </DropdownMenuCheckboxItem>
       {showOtherClientFilter ? (

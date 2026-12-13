@@ -28,6 +28,7 @@ import {
   filterThreadsByActivityScope,
   resolveActivityScopeRepoIds
 } from '../thread-list/activity-scope-filter'
+import { useThreadsStartedByMe } from '../thread-list/activity-only-mine-filter'
 import {
   createActivityThreadSearchMatcher,
   buildActivityThreadGroups,
@@ -217,6 +218,8 @@ export function useAgentPaneThreads(args: {
       effectiveSelectedPaneKey
     ]
   )
+  // "Show only agents I started" drops rows another party started; unlike scope, the open row is not exempt.
+  const ownVisibleThreads = useThreadsStartedByMe(scopeVisibleThreads)
 
   // Classify children over all threads so scoped-out parents do not orphan workers; skip when children are shown.
   const hiddenChildAgentPaneKeys = useMemo(
@@ -233,7 +236,7 @@ export function useAgentPaneThreads(args: {
       : deferredQuery.trim().toLowerCase()
     const matchesSearchQuery =
       normalizedQuery === null ? null : createActivityThreadSearchMatcher(normalizedQuery)
-    return scopeVisibleThreads.filter((thread) => {
+    return ownVisibleThreads.filter((thread) => {
       // Keep live agents and the selected row visible after marking read; migration blocks are unavailable.
       if (
         readFilter === 'unread' &&
@@ -255,7 +258,7 @@ export function useAgentPaneThreads(args: {
       return matchesSearchQuery !== null && matchesSearchQuery(thread)
     })
   }, [
-    scopeVisibleThreads,
+    ownVisibleThreads,
     readFilter,
     deferredQuery,
     effectiveSelectedPaneKey,
