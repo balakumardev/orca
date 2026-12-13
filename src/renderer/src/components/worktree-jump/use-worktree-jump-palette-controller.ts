@@ -13,6 +13,8 @@ import { useWorktreeJumpPaletteSelectionLifecycle } from './selection/use-worktr
 import { useWorktreeJumpPaletteSelectionActions } from './selection/use-worktree-jump-palette-selection-actions'
 import { useWorktreeJumpPaletteCreateAction } from './workspaces/use-worktree-jump-palette-create-action'
 import { useWorktreeJumpPaletteNameStepSelection } from './use-worktree-jump-palette-name-step-selection'
+import { useWorktreeJumpPalettePickRecorder } from './use-worktree-jump-palette-pick-recorder'
+import { usePaletteHabit } from '@/components/cmd-j/palette-pick-history'
 import { useWorktreeJumpPaletteTaskSearch } from './tasks/use-worktree-jump-palette-task-search'
 import { useWorktreeJumpPaletteTaskUrl } from './tasks/use-worktree-jump-palette-task-url'
 import { useWorktreeJumpPaletteBotScope } from './use-worktree-jump-palette-bot-scope'
@@ -73,7 +75,8 @@ export function useWorktreeJumpPaletteController({
     ]
   )
   const paletteSearchContext = usePaletteSearchEvaluationContext(paletteEvaluationSnapshot)
-  const evaluation = { paletteSearchContext }
+  const habit = usePaletteHabit(visible)
+  const evaluation = { paletteSearchContext, habit }
   const taskUrl = useWorktreeJumpPaletteTaskUrl({
     visible,
     createWorktreeName: othersLocal.createWorktreeName,
@@ -120,14 +123,16 @@ export function useWorktreeJumpPaletteController({
     ...storeState,
     ...othersLocal,
     ...filter,
-    ...worktrees
+    ...worktrees,
+    habit
   })
   const quickActions = useWorktreeJumpPaletteQuickActions({
     ...storeState,
     ...othersLocal,
     ...worktrees,
     ...openTabs,
-    ...projectTargets
+    ...projectTargets,
+    habit
   })
   const sections = useWorktreeJumpPaletteSections({
     ...localState,
@@ -184,8 +189,9 @@ export function useWorktreeJumpPaletteController({
     ...selectionLifecycle,
     botScope
   })
-  const handleSelectItem = useWorktreeJumpPaletteNameStepSelection(
-    selectionActions.handleSelectItem
+  const handleSelectItem = useWorktreeJumpPalettePickRecorder(
+    useWorktreeJumpPaletteNameStepSelection(selectionActions.handleSelectItem),
+    worktrees.resolveWorktree
   )
   const emojiInput = useWorkspaceEmojiShortcodeInput({
     inputRef: localState.inputRef,

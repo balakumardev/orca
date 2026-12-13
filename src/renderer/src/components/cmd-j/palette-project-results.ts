@@ -1,4 +1,4 @@
-import { isCmdJPaletteQueryTooLarge } from './palette-results'
+import { isCmdJPaletteQueryTooLarge, type CmdJPaletteHabitTier } from './palette-results'
 import type { ProjectGroupingSettings } from '../../../../shared/project/grouping/project-grouping-settings'
 import {
   cmdJPaletteTokenScore,
@@ -218,12 +218,20 @@ function projectRankingForCandidate(
   return score > 0 ? { result: candidate, rule: 5, score } : null
 }
 
-function compareProjectRanked(a: RankedProjectResult, b: RankedProjectResult): number {
+function compareProjectRanked(
+  a: RankedProjectResult,
+  b: RankedProjectResult,
+  habitTier?: CmdJPaletteHabitTier<CmdJProjectSearchResult>
+): number {
   if (a.rule !== b.rule) {
     return a.rule - b.rule
   }
   if (a.score !== b.score) {
     return b.score - a.score
+  }
+  const habitDifference = habitTier ? habitTier(b.result) - habitTier(a.result) : 0
+  if (habitDifference !== 0) {
+    return habitDifference
   }
   if (a.result.order !== b.result.order) {
     return a.result.order - b.result.order
@@ -239,7 +247,8 @@ export function searchCmdJProjectResults(
     projects,
     projectHostSetups,
     groupingSettings,
-    renderableRepoIds
+    renderableRepoIds,
+    habitTier
   }: {
     query: string
     projectGroups: readonly ProjectGroup[]
@@ -248,6 +257,7 @@ export function searchCmdJProjectResults(
     projectHostSetups: readonly ProjectHostSetup[]
     groupingSettings?: ProjectGroupingSettings
     renderableRepoIds?: ReadonlySet<string>
+    habitTier?: CmdJPaletteHabitTier<CmdJProjectSearchResult>
   },
   t?: Translate
 ): CmdJRankedProjectSearchResult[] {
@@ -279,7 +289,7 @@ export function searchCmdJProjectResults(
   return keepCmdJPaletteTitleStartCandidates(normalizedQuery, candidates)
     .map((candidate) => projectRankingForCandidate(normalizedQuery, queryTokens, candidate))
     .filter((entry): entry is RankedProjectResult => entry !== null)
-    .sort(compareProjectRanked)
+    .sort((a, b) => compareProjectRanked(a, b, habitTier))
     .map((entry) => ({
       ...entry.result,
       qualityClass: isSingleCharacter ? 'partial-evidence' : projectRuleQualityClass(entry.rule)

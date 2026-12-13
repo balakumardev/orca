@@ -243,12 +243,23 @@ function rankingForCandidate(
   return { result: candidate, rule: 6, score }
 }
 
-function compareRanked(a: RankedResult, b: RankedResult): number {
+/** 0 to 3, how often a result was picked lately; used only between results the rules and score leave tied. */
+export type CmdJPaletteHabitTier<T> = (result: T) => number
+
+function compareRanked(
+  a: RankedResult,
+  b: RankedResult,
+  habitTier?: CmdJPaletteHabitTier<CmdJMiddleResult>
+): number {
   if (a.rule !== b.rule) {
     return a.rule - b.rule
   }
   if (a.rule === 6 && a.score !== b.score) {
     return b.score - a.score
+  }
+  const habitDifference = habitTier ? habitTier(b.result) - habitTier(a.result) : 0
+  if (habitDifference !== 0) {
+    return habitDifference
   }
   if (a.result.kind !== b.result.kind) {
     return a.result.kind === 'settings' ? -1 : 1
@@ -262,11 +273,13 @@ function compareRanked(a: RankedResult, b: RankedResult): number {
 export function rankCmdJMiddleResults({
   query,
   settingsResults,
-  actionResults
+  actionResults,
+  habitTier
 }: {
   query: string
   settingsResults: readonly CmdJSettingsResult[]
   actionResults: readonly CmdJActionResult[]
+  habitTier?: CmdJPaletteHabitTier<CmdJMiddleResult>
 }): CmdJRankedMiddleResult[] {
   if (isCmdJPaletteQueryTooLarge(query)) {
     return []
@@ -296,7 +309,7 @@ export function rankCmdJMiddleResults({
       )
     )
     .filter((entry): entry is RankedResult => entry !== null)
-    .sort(compareRanked)
+    .sort((a, b) => compareRanked(a, b, habitTier))
     .map((entry) => ({
       ...entry.result,
       qualityClass: isSingleCharacter ? 'partial-evidence' : middleRuleQualityClass(entry.rule)

@@ -4,6 +4,8 @@ import { LayoutTemplate, Search } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import { CommandItem } from '@/components/ui/command'
 import { cn } from '@/lib/class-names'
+import { paletteKindDotClass } from '@/components/cmd-j/palette-kind-tones'
+import { paletteSectionKind } from '@/components/cmd-j/palette-section-kind'
 import { PaletteCreateWorktreeRow } from '@/components/cmd-j/PaletteCreateWorktreeRow'
 import type { PaletteListEntry } from '../worktree-jump-palette-model'
 import type { WorktreeJumpPaletteController } from '../use-worktree-jump-palette-controller'
@@ -31,9 +33,18 @@ export function WorktreeJumpPaletteEntry({
 }): React.JSX.Element {
   const t = useTranslate()
   if (entry.type === 'section-header') {
+    const sectionKind = paletteSectionKind(entry.id)
+    const dotClass = sectionKind ? paletteKindDotClass(sectionKind) : null
     return (
-      <div className="mx-0.5 mt-2.5 mb-1 h-4 truncate px-3 text-[11px] font-medium leading-4 uppercase tracking-wider text-muted-foreground/70 first:mt-0.5">
-        {entry.label}
+      <div className="mx-0.5 mt-2.5 mb-1 flex h-4 items-center gap-1.5 px-3 text-[11px] font-medium leading-4 uppercase tracking-wider text-muted-foreground/70 first:mt-0.5">
+        {dotClass ? (
+          <span
+            aria-hidden="true"
+            data-palette-section-kind={sectionKind}
+            className={cn('size-1.5 shrink-0 rounded-full', dotClass)}
+          />
+        ) : null}
+        <span className="truncate">{entry.label}</span>
       </div>
     )
   }

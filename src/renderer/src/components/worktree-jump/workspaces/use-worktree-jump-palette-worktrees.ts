@@ -32,6 +32,7 @@ import type { WorktreeJumpPaletteWorktreesInput } from './worktree-jump-palette-
 export function useWorktreeJumpPaletteWorktrees({
   paletteSearchQuery,
   paletteSearchContext,
+  habit,
   repos,
   worktreesByRepo,
   agentStatusByPaneKey,
@@ -151,13 +152,15 @@ export function useWorktreeJumpPaletteWorktrees({
         visibleWorktrees: emptyQueryVisibleWorktrees,
         activeWorktreeId,
         activeWorkspaceExecutionHostId,
-        lastVisitedAtByWorktreeId
+        lastVisitedAtByWorktreeId,
+        habit
       }),
     [
       emptyQueryVisibleWorktrees,
       activeWorktreeId,
       activeWorkspaceExecutionHostId,
-      lastVisitedAtByWorktreeId
+      lastVisitedAtByWorktreeId,
+      habit
     ]
   )
   const searchScopeWorktrees = useMemo(() => {
@@ -269,9 +272,11 @@ export function useWorktreeJumpPaletteWorktrees({
         repoMapByHostIdentity: repoByHostIdentity,
         checksReviewByWorktree,
         context: paletteSearchContext,
-        lastVisitedAtByWorktreeId
+        lastVisitedAtByWorktreeId,
+        habitCreditMsByWorktree: habit.worktreeCreditMs
       }),
     [
+      habit.worktreeCreditMs,
       checksReviewByWorktree,
       lastVisitedAtByWorktreeId,
       paletteSearchQuery,

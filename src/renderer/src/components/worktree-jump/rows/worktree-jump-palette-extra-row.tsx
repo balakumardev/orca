@@ -1,5 +1,7 @@
 import type React from 'react'
 import { CommandItem } from '@/components/ui/command'
+import { paletteKindItemProps } from '@/components/cmd-j/palette-kind-tones'
+import { paletteExtraSourceKind } from '@/components/cmd-j/palette-section-kind'
 import { formatPaletteSessionAge } from '@/components/cmd-j/palette-session-age'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
@@ -21,12 +23,14 @@ export function WorktreeJumpPaletteExtraRow({
   const t = useTranslate()
   const { result } = entry
   const sessionAge = formatPaletteSessionAge(result.lastActiveAt, controller.paletteNowMs, t)
+  const kind = paletteExtraSourceKind(entry.sourceId)
   return (
     <CommandItem
       value={renderKey}
       disabled={result.inert}
       onSelect={() => controller.handleSelectItem(entry)}
       shape="palette-row"
+      {...(kind ? paletteKindItemProps(kind) : undefined)}
     >
       <div
         className={cn(

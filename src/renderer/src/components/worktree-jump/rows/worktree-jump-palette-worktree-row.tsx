@@ -1,6 +1,8 @@
 import type React from 'react'
-import { Server, ServerOff } from 'lucide-react'
+import { Folder } from 'lucide-react'
 import { CommandItem } from '@/components/ui/command'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { paletteKindIconClass, paletteKindItemProps } from '@/components/cmd-j/palette-kind-tones'
 import { PaletteWorktreeStatusDot } from '@/components/cmd-j/palette-live-status'
 import { RepoBadgeMark } from '@/components/repo/RepoBadgeLabel'
 import { RepoMark } from '@/components/repo/RepoMark'
@@ -12,8 +14,11 @@ import {
 import { useTranslate } from '@/i18n/use-translate'
 import {
   getRepoExecutionHostId,
-  isRuntimeOwnedSshTargetId
+  isRuntimeOwnedSshTargetId,
+  toSshExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
+import { isFolderRepo } from '../../../../../shared/repository/repo-kind'
+import { projectGroupIdFromRepoId } from '../../../../../shared/folder-workspaces/folder-workspace-worktree'
 import {
   isPaletteCurrentWorktree,
   getPaletteWorktreeExecutionHostId,
@@ -41,14 +46,7 @@ export function WorktreeJumpPaletteWorktreeRow({
   controller: WorktreeJumpPaletteController
 }): React.JSX.Element {
   const t = useTranslate()
-  const {
-    repoMap,
-    activeWorktreeId,
-    sshConnectionStates,
-    hostOptions,
-    hostFilterActive,
-    handleSelectItem
-  } = controller
+  const { repoMap, activeWorktreeId, hostOptions, hostFilterActive, handleSelectItem } = controller
   const worktree = entry.worktree
   const repo = resolvePaletteRepoForWorktree(worktree, repoMap, controller.repoByHostIdentity)
   const repoName = repo?.displayName ?? ''
@@ -71,10 +69,8 @@ export function WorktreeJumpPaletteWorktreeRow({
   )
   const sshConnectionId =
     repo?.connectionId && !isRuntimeOwnedSshTargetId(repo.connectionId) ? repo.connectionId : null
-  const sshStatus = sshConnectionId
-    ? (sshConnectionStates.get(sshConnectionId)?.status ?? 'disconnected')
-    : null
-  const isSshDisconnected = sshStatus != null && sshStatus !== 'connected'
+  const isFolderWorkspace =
+    projectGroupIdFromRepoId(worktree.repoId) !== null || (repo ? isFolderRepo(repo) : false)
   const hostBadge = getPaletteHostBadge(
     getPaletteWorktreeExecutionHostId(worktree) ?? (repo && getRepoExecutionHostId(repo)),
     hostOptions,
@@ -87,6 +83,7 @@ export function WorktreeJumpPaletteWorktreeRow({
       onSelect={() => handleSelectItem(entry)}
       data-current={isCurrentWorktree ? 'true' : undefined}
       shape="palette-row"
+      {...paletteKindItemProps(isFolderWorkspace ? 'folder-workspace' : 'worktree')}
     >
       <div className="flex h-5 w-4 shrink-0 items-center justify-center self-start">
         <PaletteWorktreeStatusDot worktree={worktree} />
@@ -95,22 +92,31 @@ export function WorktreeJumpPaletteWorktreeRow({
         <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
-              {sshConnectionId && (
-                <span
-                  aria-label={
-                    isSshDisconnected
-                      ? t('auto.components.WorktreeJumpPalette.63c2be1914', 'SSH disconnected')
-                      : t('auto.components.WorktreeJumpPalette.34c8fbb46e', 'SSH remote')
-                  }
-                  className="shrink-0 inline-flex items-center"
-                >
-                  {isSshDisconnected ? (
-                    <ServerOff className="size-3.5 text-red-400" aria-hidden="true" />
-                  ) : (
-                    <Server className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                  )}
-                </span>
-              )}
+              {!hostBadge && sshConnectionId ? (
+                <PaletteHostBadgeChip
+                  badge={{ hostId: toSshExecutionHostId(sshConnectionId), label: sshConnectionId }}
+                  iconOnly
+                />
+              ) : null}
+              {isFolderWorkspace ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      aria-label={t('settings.project.members.badgeFolder', 'Folder')}
+                      data-workspace-kind="folder"
+                      className="inline-flex shrink-0 items-center"
+                    >
+                      <Folder
+                        className={`size-3 ${paletteKindIconClass('folder-workspace')}`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={4}>
+                    {t('settings.project.members.badgeFolder', 'Folder')}
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
               <span className="truncate text-[14px] font-semibold text-foreground">
                 <HighlightedText text={worktreeLabel} matchRanges={entry.match.displayNameRanges} />
               </span>
