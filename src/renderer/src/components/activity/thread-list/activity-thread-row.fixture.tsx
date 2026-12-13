@@ -53,12 +53,16 @@ function thread(minutesAgo: number, unread: boolean, project: Repo | null): Agen
   }
 }
 
+const FIXTURE_HOST_IDS = ['ssh:devbox', 'runtime:botbox', undefined] as const
+
 function ActivityCards({
   compactMode = false,
-  idle = false
+  idle = false,
+  remote = false
 }: {
   compactMode?: boolean
   idle?: boolean
+  remote?: boolean
 }) {
   return (
     <div className="space-y-2 bg-background p-2 text-foreground">
@@ -69,7 +73,13 @@ function ActivityCards({
       ].map((entry, index) => (
         <ActivityThreadRow
           key={entry.paneKey}
-          thread={idle ? { ...entry, currentAgentState: 'idle', unread: false } : entry}
+          thread={
+            idle
+              ? { ...entry, currentAgentState: 'idle', unread: false }
+              : remote
+                ? { ...entry, worktree: { ...entry.worktree, hostId: FIXTURE_HOST_IDS[index] } }
+                : entry
+          }
           selected={index === 1}
           compactMode={compactMode}
           canJump
@@ -93,6 +103,17 @@ export const full = defineFixture({
 export const narrowCompact = defineFixture({
   width: 240,
   render: () => <ActivityCards compactMode />
+})
+
+// An SSH host, a paired Orca server and a local row (no host mark), as the host mark shows them.
+export const remoteHosts = defineFixture({
+  width: 320,
+  render: () => <ActivityCards remote />
+})
+
+export const remoteHostsNarrowCompact = defineFixture({
+  width: 240,
+  render: () => <ActivityCards remote compactMode />
 })
 
 export const idlePresence = defineFixture({
