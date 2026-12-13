@@ -21557,8 +21557,8 @@
         },
         "ActivityScopeFilterControls": {
           "resetScope": "Show all hosts and projects",
-          "hideAutomationCreated": "Hide automation-created",
-          "hideCliCreated": "Hide CLI-created",
+          "hideAutomationCreated": "Hide automation-created workspaces",
+          "hideCliCreated": "Hide CLI-created workspaces",
           "hideOtherClientsAria": "Hide agents in workspaces created from other Orca clients on shared remote servers",
           "hideOtherClients": "Hide other-client agents"
         },
@@ -21586,6 +21586,9 @@
           "clearMany": "Clear {{count}} Agents from List",
           "markManyRead": "Mark {{count}} Agents Read",
           "markManyUnread": "Mark {{count}} Agents Unread"
+        },
+        "ActivityOnlyMineFilterItem": {
+          "showOnlyMine": "Show only agents I started"
         }
       },
       "confirmation": {
