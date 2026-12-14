@@ -2,6 +2,10 @@ import type { AgentHookSource } from '../../../../shared/agent-hook-listener/tra
 import { ORCA_HOOK_RAW_JSON_TRANSPORT } from '../../../../shared/agent-hook-listener/configuration/agent-hook-types'
 import { AGENT_HOOK_METADATA_CACHE_DIR } from '../../../../shared/agent-hook-listener/transport/agent-hook-spool'
 import {
+  CLAUDE_JOB_ENVELOPE_FIELD,
+  CLAUDE_JOB_HEADER
+} from '../../../../shared/agent-hook-listener/claude-job-marker'
+import {
   escapeCurlConfigValueLines,
   posixCurlCommand,
   resolveCurlFdLine,
@@ -88,6 +92,8 @@ type PosixAgentHookPostOptions = {
   cachedMetadata?: boolean
   /** Convert -K config paths via wslpath when curlCommand may resolve to Windows curl.exe under WSL. */
   windowsCurlFallback?: boolean
+  /** Name a Claude daemon job's directory (`orca_claude_job`, set by its guard) in the post. */
+  claudeJobMarker?: boolean
 }
 
 export function buildPosixAgentHookPostCommand(
@@ -99,6 +105,7 @@ export function buildPosixAgentHookPostCommand(
   const indent = options.indent ?? '  '
   // Only Claude's and Codex's scripts capture this; the host checks the attachment before trusting it.
   const tmux = source === 'claude' || source === 'codex'
+  const jobMarker = options.claudeJobMarker === true && source === 'claude'
   // Names the decision format the script prints; absent, Orca never waits on plugins.
   const decisionLine = options.decisionHeaderVar
     ? `-H "X-Orca-Hook-Decision: \${${options.decisionHeaderVar}:-}" \\`
@@ -122,6 +129,9 @@ export function buildPosixAgentHookPostCommand(
     `${lineIndent}${indent}-H "X-Orca-Agent-Hook-Meta-Encoding: base64" \\`,
     `${lineIndent}${indent}-H "X-Orca-Agent-Process: \${orca_agent_process:-}" \\`,
     ...(tmux ? [`${lineIndent}${indent}-H "X-Orca-Tmux-Pane: \${orca_tmux_pane:-}" \\`] : []),
+    ...(jobMarker
+      ? [`${lineIndent}${indent}-H "${CLAUDE_JOB_HEADER}: \${orca_claude_job:-}" \\`]
+      : []),
     ...(decisionLine ? [`${lineIndent}${indent}${decisionLine}`] : []),
     `${lineIndent}${indent}--data-binary @-${suffix}`
   ]
@@ -145,6 +155,11 @@ export function buildPosixAgentHookPostCommand(
     `${lineIndent}${indent}--data-urlencode "version=\${ORCA_AGENT_HOOK_VERSION}" \\`,
     `${lineIndent}${indent}--data-urlencode "agentProcess=\${orca_agent_process:-}" \\`,
     ...(tmux ? [`${lineIndent}${indent}--data-urlencode "tmuxPane=\${orca_tmux_pane:-}" \\`] : []),
+    ...(jobMarker
+      ? [
+          `${lineIndent}${indent}--data-urlencode "${CLAUDE_JOB_ENVELOPE_FIELD}=\${orca_claude_job:-}" \\`
+        ]
+      : []),
     `${lineIndent}${indent}--data-urlencode "payload@-"${suffix}`
   ]
 

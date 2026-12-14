@@ -17,7 +17,13 @@ vi.mock('../../../claude/agent-view/agent-view-service', () => ({
 }))
 
 function createHeadlessSettingsHarness() {
-  let stored: GlobalSettings = getDefaultSettings('/home/user')
+  // The fork's opinionated defaults override these three; this suite tests settings.get/update, not defaults.
+  let stored: GlobalSettings = {
+    ...getDefaultSettings('/home/user'),
+    terminalThemeDark: DEFAULT_TERMINAL_THEME_DARK,
+    terminalThemeLight: DEFAULT_TERMINAL_THEME_LIGHT,
+    terminalUseSeparateLightTheme: true
+  }
   const listeners = new Set<(updates: Partial<GlobalSettings>, settings: GlobalSettings) => void>()
   const store = {
     getSettings: () => stored,
