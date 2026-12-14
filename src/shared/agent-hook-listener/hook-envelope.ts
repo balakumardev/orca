@@ -9,6 +9,7 @@ import { parseAgentHookJson } from './request-body'
 import { readFirstString } from './interactive-tool'
 import { readString } from './tool-input-preview'
 import { ANTIGRAVITY_TUI_CONVERSATION_EVENT } from './providers/antigravity/antigravity-event-rules'
+import { CLAUDE_JOB_ENVELOPE_FIELD, CLAUDE_JOB_HEADER } from './claude-job-marker'
 
 // Known process-exit reasons end the agent's presence; /clear, /resume and unknown reasons do not.
 // 'other' is a signal's end (a host power-off's SIGTERM, #9827) and `claude -p` finishing alike.
@@ -126,6 +127,7 @@ export function mergeAgentHookRequestHeaders(body: unknown, headers: IncomingHtt
     ...metadata,
     agentProcess: readHookHeader(headers, 'x-orca-agent-process'),
     tmuxPane: readHookHeader(headers, 'x-orca-tmux-pane'),
+    [CLAUDE_JOB_ENVELOPE_FIELD]: readHookHeader(headers, CLAUDE_JOB_HEADER.toLowerCase()),
     payload: body
   }
 }

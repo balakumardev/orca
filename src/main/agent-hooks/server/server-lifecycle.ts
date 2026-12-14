@@ -21,13 +21,13 @@ import { isMatchingAgentHookToken } from '../../../shared/agent-hook-listener/tr
 import { isHookRequestTruncatedError } from '../../../shared/agent-hook-listener/transport/agent-hook-transport-interference'
 import { clearAllListenerCaches } from '../../../shared/agent-hook-listener/listener-state'
 import { trackEmptyPaneKeyHook } from './server-transport-rules'
-import { AgentHookServerClaudeStatusLineModel } from './server-claude-statusline-model'
+import { AgentHookServerClaudeJobGate } from './server-claude-job-gate'
 import { OPENCODE_STARTUP_PROMPT_CLAIM_PATH } from '../../../shared/agent-launch/startup/opencode-startup-prompt'
 import { CLAUDE_AGENT_VIEW_PATH } from '../../../shared/agent-hook-listener/providers/claude/view/claude-agent-view'
 
 import type { HookServerStartOptions, NormalizedLocalHook } from './server-types'
 
-export abstract class AgentHookServerLifecycle extends AgentHookServerClaudeStatusLineModel {
+export abstract class AgentHookServerLifecycle extends AgentHookServerClaudeJobGate {
   private readonly startup = new AgentHookStartup()
 
   start(options?: HookServerStartOptions): Promise<void> {

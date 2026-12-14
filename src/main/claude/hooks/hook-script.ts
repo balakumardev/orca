@@ -43,6 +43,8 @@ export function getManagedScript(
     skipWhenCursorImportsClaude?: boolean
     // Only Claude Code itself reads PreToolUse decisions; compatible CLIs keep print-then-post.
     decidesPreToolUse?: boolean
+    // Claude Code itself, on the local host only: its listener gates a daemon job's hooks (SSH and WSL do not).
+    admitClaudeJobHooks?: boolean
   } = {}
 ): string {
   const source = options.source ?? 'claude'
@@ -75,6 +77,7 @@ export function getManagedScript(
   }
 
   const decides = options.decidesPreToolUse === true
+  const admitJob = options.admitClaudeJobHooks === true && source === 'claude' && target === 'local'
   return [
     '#!/bin/sh',
     // Permission hooks fail closed on empty stdout, including skip paths.
@@ -94,7 +97,7 @@ export function getManagedScript(
           'fi'
         ]
       : []),
-    ...buildPosixClaudeBackgroundJobGuardLines(),
+    ...buildPosixClaudeBackgroundJobGuardLines({ admitMarkedJob: admitJob }),
     ...buildPosixHookMetadataCacheLines(),
     ...(source === 'claude' ? buildHookProcessCapture({ reuseOnToolEvents: decides }) : []),
     // Surviving PTYs need fresh endpoint coordinates; suppress errors and survive outer set -e.
@@ -111,10 +114,14 @@ export function getManagedScript(
       ? wrapPosixClaudeDecisionPost(
           buildPosixAgentHookPostCommand(source, {
             decisionHeaderVar: 'orca_hook_decides',
-            cachedMetadata: true
+            cachedMetadata: true,
+            claudeJobMarker: admitJob
           })
         )
-      : buildPosixAgentHookPostCommand(source, { cachedMetadata: true }).map((line, index, lines) =>
+      : buildPosixAgentHookPostCommand(source, {
+          cachedMetadata: true,
+          claudeJobMarker: admitJob
+        }).map((line, index, lines) =>
           index === lines.length - 1 ? `${line} >/dev/null 2>&1 || spool_hook_event` : line
         )),
     'exit 0',
