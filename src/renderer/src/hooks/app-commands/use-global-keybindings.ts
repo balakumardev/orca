@@ -20,7 +20,12 @@ import type {
   KeybindingActionId,
   PhysicalModifierToken
 } from '../../../../shared/keybindings/types'
-import { PLUGIN_COMMAND_ALIAS_ACTION_IDS } from '../../../../shared/plugins/contributions/plugin-command-actions'
+import {
+  DEFERRED_APP_ACTIONS_NO_PLUGINS,
+  DEFERRED_APP_ACTIONS_WITH_PLUGINS,
+  createBareOrShiftOnlyKeybindingMatcher,
+  dispatchLazyAppActions
+} from './global-keybinding-fast-path'
 import {
   ModifierDoubleTapDetector,
   toModifierDoubleTapEvent
@@ -40,9 +45,6 @@ import { textInputOwnsComposition } from '../../../../shared/keybindings/text-in
 import { selectFloatingWorkspaceShortcutsActive } from '@/store/slices/keybindings/floating-workspace-shortcuts-selector'
 import { isAgentTerminalPreviewTarget } from '../../components/dashboard/terminal-preview/agent-terminal-preview-target'
 import { isModalBackdropShown } from '@/lib/overlay-interaction/visible-overlay'
-
-/** Sidebar panel toggles claim their chord before the generic app shortcuts below. */
-const SIDEBAR_TOGGLES = ['sidebar.childWorkspaces.toggle', 'sidebar.activity.toggle'] as const
 
 /** Register window listeners once; each key event reads the latest committed shortcut state through a ref. */
 export function useGlobalKeybindings(args: {
@@ -78,6 +80,7 @@ export function useGlobalKeybindings(args: {
 
   useEffect(() => {
     const doubleTapDetector = new ModifierDoubleTapDetector()
+    const canSkipPlainKeystroke = createBareOrShiftOnlyKeybindingMatcher(shortcutPlatform)
 
     // The active worktree is read at dispatch: App deliberately does not re-render on workspace switches.
     const readShortcutState = (): AppShortcutState => ({
@@ -113,7 +116,12 @@ export function useGlobalKeybindings(args: {
       } = state
 
       // Other routed owners may run first; never act twice on prevented input.
-      if (input.defaultPrevented || input.isComposing || input.key === 'Process') {
+      if (
+        input.defaultPrevented ||
+        input.isComposing ||
+        input.key === 'Process' ||
+        canSkipPlainKeystroke(input, keybindings, pluginCommands)
+      ) {
         return
       }
       // Let the focused Settings recorder capture shortcuts without executing them.
@@ -231,23 +239,14 @@ export function useGlobalKeybindings(args: {
         }
       }
 
-      const handlers = createAppCommandHandlers(state, input, context)
-      for (const actionId of SIDEBAR_TOGGLES) {
-        if (matchAppShortcut(actionId) && handlers.get(actionId)?.()) {
-          return
-        }
-      }
+      const deferredActions =
+        input.key !== 'Dead' ? DEFERRED_APP_ACTIONS_WITH_PLUGINS : DEFERRED_APP_ACTIONS_NO_PLUGINS
       if (
-        input.key !== 'Dead' &&
-        matchAppShortcut('view.plugins') &&
-        handlers.get('view.plugins')?.()
+        dispatchLazyAppActions(deferredActions, matchAppShortcut, () =>
+          createAppCommandHandlers(state, input, context)
+        )
       ) {
         return
-      }
-      for (const actionId of PLUGIN_COMMAND_ALIAS_ACTION_IDS) {
-        if (matchAppShortcut(actionId) && handlers.get(actionId)?.()) {
-          return
-        }
       }
 
       // Run this unbound alias after built-ins; claim it only when unsent review notes exist.

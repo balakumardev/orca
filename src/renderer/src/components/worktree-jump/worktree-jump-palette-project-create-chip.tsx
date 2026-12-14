@@ -14,6 +14,17 @@ type ChipRowProps = {
   controller: WorktreeJumpPaletteController
 }
 
+type PartialChipRowProps = {
+  entry: PaletteListEntry
+  renderKey: string
+  controller: Partial<
+    Pick<
+      WorktreeJumpPaletteController,
+      'commandSelectedItemId' | 'repos' | 'taskSourceUrl' | 'workspaces'
+    >
+  >
+}
+
 /**
  * The key hint on the highlighted row. On a worktree or project row it sits at the free end of the title line; on
  * a workspace-tab row it is the first item of the right-hand meta box, so that box can take width from the
@@ -48,12 +59,18 @@ export function WorktreeJumpPaletteProjectChip({
   entry,
   renderKey,
   controller
-}: ChipRowProps): React.JSX.Element | null {
+}: PartialChipRowProps): React.JSX.Element | null {
   const t = useTranslate()
   const { commandSelectedItemId, repos, taskSourceUrl, workspaces } = controller
   if (
     commandSelectedItemId !== renderKey ||
-    !getPaletteEntryNewWorktreeRepoId(entry, { workspaces, repos, taskSourceUrl })
+    !repos ||
+    !workspaces ||
+    !getPaletteEntryNewWorktreeRepoId(entry, {
+      workspaces,
+      repos,
+      taskSourceUrl: taskSourceUrl ?? null
+    })
   ) {
     return null
   }

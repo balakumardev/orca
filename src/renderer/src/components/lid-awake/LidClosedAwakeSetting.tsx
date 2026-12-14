@@ -16,6 +16,7 @@ import {
   SettingsSwitchRow
 } from '../settings/form-controls/SettingsFormControls'
 import { SearchableSetting } from '../settings/section-layout/SearchableSetting'
+import { searchKeywords } from '../settings/search/settings-search-keywords'
 import { LidAwakeSetupDialog } from './LidAwakeSetupDialog'
 import { useLidAwakeState } from './use-lid-awake-state'
 
@@ -77,7 +78,18 @@ export function LidClosedAwakeSetting(): React.JSX.Element | null {
     <SearchableSetting
       title={title}
       description={description}
-      keywords={['awake', 'sleep', 'lid', 'closed', 'battery', 'clamshell', 'caffeinate']}
+      keywords={searchKeywords(
+        [
+          { key: 'lidAwake.keywordAwake', fallback: 'awake' },
+          { key: 'lidAwake.keywordSleep', fallback: 'sleep' },
+          { key: 'lidAwake.keywordLid', fallback: 'lid' },
+          { key: 'lidAwake.keywordClosed', fallback: 'closed' },
+          { key: 'lidAwake.keywordBattery', fallback: 'battery' },
+          { key: 'lidAwake.keywordClamshell', fallback: 'clamshell' },
+          { key: 'lidAwake.keywordCaffeinate', fallback: 'caffeinate' }
+        ],
+        t
+      )}
     >
       <SettingsSwitchRow
         label={title}

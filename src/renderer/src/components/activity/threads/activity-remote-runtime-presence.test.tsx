@@ -29,7 +29,12 @@ import {
 
 vi.mock('@/store', async () => {
   const { createTestStore } = await import('@/store/testing/app-store-test-fixture')
-  return { useAppStore: createTestStore() }
+  const useAppStore = createTestStore()
+  const subscribeKeys = (
+    _keys: readonly PropertyKey[],
+    listener: (state: unknown, previous: unknown) => void
+  ) => useAppStore.subscribe(listener)
+  return { useAppStore: Object.assign(useAppStore, { subscribeKeys }) }
 })
 vi.mock('@/runtime/native-chat/requests/structured-agent-session-subscriptions', () => ({
   subscribeStructuredAgentSessionStatus: async () => ({ unsubscribe: () => undefined })

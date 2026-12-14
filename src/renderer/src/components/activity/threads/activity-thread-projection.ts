@@ -1,4 +1,4 @@
-import { shallow } from 'zustand/shallow'
+import { shallow } from '@/store/shallow'
 import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import { subscribeTranslationResourceVersion } from '@/i18n/translation-resource-version'
@@ -7,7 +7,7 @@ import {
   subscribeStructuredChatTabNames
 } from '@/runtime/native-chat/naming/structured-chat-name-observation'
 import type { StructuredChatTabNames } from '@/runtime/native-chat/naming/structured-chat-tab-name'
-import { buildActivityEvents } from '../events/activity-event-builder'
+import type { buildActivityEvents } from '../events/activity-event-builder'
 import { hasFreshActivityLiveAgent } from '../events/activity-event-state'
 import {
   createActivityEventBuildCache,
@@ -18,12 +18,13 @@ import { buildAgentPaneThreads, createAgentPaneThreadReuseCache } from './activi
 import type { AgentPaneThread } from './activity-thread-types'
 import { publishActivityThreadChanges } from './activity-thread-change-feed'
 import { attachActivityPresence } from './activity-presence-inputs'
+import { buildActivityEventsWithPresence } from './activity-presence-projection'
 import {
   releaseInboxOverflowThreads,
   withInboxOverflowThreads
 } from './activity-inbox-overflow-threads'
 import {
-  activityEventsArgsFromStoreData,
+  activityProjectionKeys,
   releaseActivityTabProjection,
   sameActivityProjectionStoreInputs,
   selectAllAgentPaneThreadStoreData,
@@ -132,7 +133,7 @@ function releaseAll(): void {
 function attach(): () => void {
   chatNames = getStructuredChatTabNames()
   const stops = [
-    useAppStore.subscribe((next, prev) => {
+    useAppStore.subscribeKeys(activityProjectionKeys, (next, prev) => {
       if (!sameActivityProjectionStoreInputs(prev, next)) {
         notify()
       }
@@ -230,14 +231,7 @@ function projectActivityEvents(inputs: ActivityThreadInputs): ActivityEventsBuil
     return eventsProjection.build
   }
   // Global history caps affect live-thread unread and search state; agentStatusEpoch rebuilds on freshness expiry.
-  const build = buildActivityEvents(
-    {
-      ...activityEventsArgsFromStoreData(inputs.storeData, inputs.chatNames, Date.now()),
-      // Presence outranks a restored status only through the builder's own presence pass.
-      ...inputs.storeData.presence
-    },
-    eventBuildCache
-  )
+  const build = buildActivityEventsWithPresence(inputs.storeData, inputs.chatNames, eventBuildCache)
   eventsProjection = { inputs, build }
   return build
 }

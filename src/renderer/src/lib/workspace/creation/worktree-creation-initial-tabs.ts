@@ -12,7 +12,7 @@ import { ensureWorktreeHasInitialTerminal } from '../activation/initial-surface/
 import { isInstantFolderWorktreeCreation } from './worktree-creation-surface'
 import { ensureWebRuntimeWorktreeTerminalAfterWake } from '@/runtime/hosted-terminals/restoration/web-runtime-worktree-terminal-after-wake'
 
-type CreationHostOptions = Pick<
+export type CreationHostOptions = Pick<
   WorktreeActivationOptions,
   'executionHostId' | 'runtimeEnvironmentId' | 'targetGuard'
 >

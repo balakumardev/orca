@@ -11,6 +11,7 @@ import { isDevParentShutdownRequested } from '../../startup/configure-process'
 import { mainProcessState as state } from '../../startup/main-process-state'
 import { quitProcess } from '../../startup/quit/process-quit-request'
 import { prepareRendererForUpdate } from '../../window/renderer-relays/native-unload-coordinator'
+import { mainWindow } from '../../window/app-window-registry'
 import { configureSourceUpdateHandoff, SourceUpdateHandoff } from './source-update-handoff'
 import { holdSourceUpdateSessionStarts } from './source-update-session-admission'
 import { isManagedSourceUpdateHost } from './source-update-host-mode'
@@ -52,7 +53,7 @@ export function installSourceUpdateHandoff(): void {
         )
       },
       prepareCheckpoint: async () => {
-        const window = state.mainWindow
+        const window = mainWindow()
         if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
           return null
         }

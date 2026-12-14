@@ -9,6 +9,7 @@ import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '../../ui/button'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
+import { searchKeywords } from '../search/settings-search-keywords'
 import { GENERAL_SETTING_ANCHORS } from './general-setting-anchors'
 
 type FolderSearchLocationsSettingProps = {
@@ -79,7 +80,17 @@ export function FolderSearchLocationsSetting({
       id={GENERAL_SETTING_ANCHORS.folderSearch}
       title={title}
       description={description}
-      keywords={['folder', 'search', 'locations', 'home', 'palette', 'roots']}
+      keywords={searchKeywords(
+        [
+          { key: 'settings.folderSearch.keywordFolder', fallback: 'folder' },
+          { key: 'settings.folderSearch.keywordSearch', fallback: 'search' },
+          { key: 'settings.folderSearch.keywordLocations', fallback: 'locations' },
+          { key: 'settings.folderSearch.keywordHome', fallback: 'home' },
+          { key: 'settings.folderSearch.keywordPalette', fallback: 'palette' },
+          { key: 'settings.folderSearch.keywordRoots', fallback: 'roots' }
+        ],
+        t
+      )}
       className="space-y-2 py-3"
     >
       <div className="text-sm font-medium">{title}</div>

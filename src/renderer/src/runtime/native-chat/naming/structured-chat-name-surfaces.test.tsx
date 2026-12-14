@@ -42,9 +42,14 @@ vi.mock(
     sendStructuredAgentSessionMessage: mock.send
   })
 )
-vi.mock('@/store/index', async () => ({
-  useAppStore: (await import('@/store/testing/app-store-test-fixture')).createTestStore()
-}))
+vi.mock('@/store/index', async () => {
+  const useAppStore = (await import('@/store/testing/app-store-test-fixture')).createTestStore()
+  const subscribeKeys = (
+    _keys: readonly PropertyKey[],
+    listener: (state: unknown, previous: unknown) => void
+  ) => useAppStore.subscribe(listener)
+  return { useAppStore: Object.assign(useAppStore, { subscribeKeys }) }
+})
 vi.mock('../../rpc/calls/runtime-rpc-call', () => ({
   callRuntimeRpc: mock.rpc
 }))

@@ -1,10 +1,11 @@
 import { openDesktopStructuredSessionInteraction } from './open-existing-structured-session'
 import type { StructuredSessionOpenAdapterDeps } from './open-existing-structured-session'
 import {
-  presentDesktopStructuredSession,
+  presentDesktopStructuredSession as presentDesktopStructuredSessionCore,
   structuredSessionOpenFeedback,
-  type StructuredSessionOpenFeedback
+  type StructuredSessionOpenFeedback as PresentStructuredSessionOpenFeedback
 } from './present-structured-session-open'
+import { toast } from 'sonner'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
@@ -28,13 +29,16 @@ import {
 } from './open-bot-group-member-room'
 import { openingPairedHostId } from './structured-session-open-host'
 import { focusOpenSessionInTwinRow } from './twin-row-session-focus'
+import { structuredSessionOpenFeedbackText } from './structured-session-open-feedback-text'
 import { ipcOrRuntimeTargetForHostId } from '@/runtime/rpc/targets/runtime-client-target'
 
-export {
-  structuredSessionOpenFeedback,
-  structuredSessionOpenFeedbackText,
-  type StructuredSessionOpenFeedback
-} from './present-structured-session-open'
+export { structuredSessionOpenFeedback, structuredSessionOpenFeedbackText }
+
+/** `ended` replaces every "nothing to open" answer (not found, chat removed, terminal exited)
+ *  for an agent the caller knows has ended, so it can say how the agent ended instead. */
+export type StructuredSessionOpenFeedback = PresentStructuredSessionOpenFeedback & {
+  ended?: (agent?: string) => void
+}
 
 type StructuredSessionActivationDeps = StructuredSessionOpenAdapterDeps &
   StructuredSessionOpenFeedback
@@ -149,6 +153,7 @@ export async function activateAiVaultStructuredSession(
 
 type DesktopStructuredSessionOpenOptions = {
   target?: RuntimeClientTarget
+  pairedServer?: string
   deps?: StructuredSessionActivationDeps
   locate?: StructuredSessionOpenDeps['locate']
   feedback?: StructuredSessionOpenFeedback
@@ -202,7 +207,7 @@ async function openDesktopStructuredSessionWhileCurrent(
       if (groupMember) {
         return
       }
-      pairedServer = pairedServerToAsk(answer, owner)
+      pairedServer = pairedServerToAsk(answer, owner, options.pairedServer)
       if (!pairedServer) {
         presentDesktopStructuredSession(
           answer,
@@ -237,8 +242,34 @@ async function openDesktopStructuredSessionWhileCurrent(
   return openOnPairedServer(pairedServer, agent, base, (host, onServer) =>
     openDesktopStructuredSessionWhileCurrent(
       source,
-      { ...options, locate: undefined, target: host, feedback: onServer },
+      { ...options, pairedServer: undefined, locate: undefined, target: host, feedback: onServer },
       current
     )
   )
+}
+
+function presentDesktopStructuredSession(
+  result: StructuredSessionOpenResult,
+  source: StructuredSessionOpenSource,
+  deps: StructuredSessionOpenFeedback,
+  pairedHostId: ExecutionHostId | null,
+  opening: { owner: RuntimeClientTarget; retry?: () => Promise<unknown> },
+  targetGuard?: RuntimeTargetGuard
+): void {
+  if (result.kind === 'failed') {
+    const agent = source.kind === 'sender' ? (source.displayName ?? '') : (source.agent ?? '')
+    if (
+      deps.ended &&
+      (result.failure.reason === 'gone' ||
+        (result.failure.reason === 'unknown' && source.kind === 'sender'))
+    ) {
+      deps.ended(agent)
+      return
+    }
+    if (result.failure.reason === 'unsupported' && result.failure.code === 'forbidden') {
+      toast.error(structuredSessionOpenFeedbackText.permissionDenied())
+      return
+    }
+  }
+  presentDesktopStructuredSessionCore(result, source, deps, pairedHostId, opening, targetGuard)
 }

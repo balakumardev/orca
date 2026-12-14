@@ -73,6 +73,8 @@ vi.mock('../window/renderer-relays/native-unload-coordinator', () => ({
   prepareRendererForUpdate: vi.fn(async () => () => {})
 }))
 vi.mock('./lifecycle/updater-installer-session-release', () => ({
+  freezeWindowListForInstaller: () => {},
+  resumeWindowListAfterInstallerAbort: () => {},
   releaseSessionsForInstaller: () => 0
 }))
 vi.mock('../cli/appimage/appimage-copy-pre-extraction', () => ({
@@ -325,7 +327,15 @@ describe('updater hooks for the self-updater patch', () => {
 
         updater.checkForUpdatesFromMenu()
         updater.checkForUpdates()
+        // Upstream admission only admits a manual restart for a downloaded offer.
+        autoUpdaterMock.emit('checking-for-update')
+        autoUpdaterMock.emit('update-available', { version: '1.4.259', files: [] })
+        await vi.advanceTimersByTimeAsync(0)
+        autoUpdaterMock.downloadUpdate.mockResolvedValue(null)
         updater.downloadUpdate()
+        await vi.advanceTimersByTimeAsync(0)
+        autoUpdaterMock.emit('update-downloaded', { version: '1.4.259', files: [] })
+        await vi.advanceTimersByTimeAsync(0)
         updater.quitAndInstall('manual')
         await vi.advanceTimersByTimeAsync(2000)
 
