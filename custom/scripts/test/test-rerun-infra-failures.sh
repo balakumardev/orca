@@ -8,7 +8,7 @@
 # the evidence case (a pull-request gate run whose e2e job was "not acquired" and whose derived `result` job failed) is re-run; every
 # infrastructure annotation of the list triggers it; a real failure anywhere, a timeout cancellation, a human cancellation, a run
 # cancelled by a newer run, an unreadable annotation, a fork's run, a run of another workflow (custom-release.yml among them), a
-# run older than 6 hours or in its 4th attempt, and (custom-sync only) an infrastructure fault in a job whose re-run would also
+# run older than 24 hours or in its 4th attempt, and (custom-sync only) an infrastructure fault in a job whose re-run would also
 # re-run paid agent rounds are NOT re-run; a job cancelled because a sibling failed does not block; a dry run sends nothing.
 set -euo pipefail
 
@@ -164,10 +164,10 @@ reset; addrun 20 "$PRG" failure 3 1; addjob 20 "gates / e2e" cancelled "$NOT_ACQ
 go; expect_rerun "attempt 3 is still re-run (a 4th attempt is allowed)" 20
 reset; addrun 21 "$PRG" failure 4 1; addjob 21 "gates / e2e" cancelled "$NOT_ACQUIRED"
 go; expect_none "attempt 4 is not re-run: a persistent outage ends"
-reset; addrun 22 "$PRG" failure 1 5; addjob 22 "gates / e2e" cancelled "$NOT_ACQUIRED"
-go; expect_rerun "a run that finished 5 hours ago is re-run" 22
-reset; addrun 23 "$PRG" failure 1 7; addjob 23 "gates / e2e" cancelled "$NOT_ACQUIRED"
-go; expect_none "a run that finished 7 hours ago is left alone"
+reset; addrun 22 "$PRG" failure 1 12; addjob 22 "gates / e2e" cancelled "$NOT_ACQUIRED"
+go; expect_rerun "a run that finished 12 hours ago is re-run (the default lookback is 24 hours)" 22
+reset; addrun 23 "$PRG" failure 1 25; addjob 23 "gates / e2e" cancelled "$NOT_ACQUIRED"
+go; expect_none "a run that finished 25 hours ago is left alone"
 reset; addrun 24 "$PRG" success 1 1; addjob 24 "gates / e2e" success
 go; expect_none "a successful run is not a candidate"
 

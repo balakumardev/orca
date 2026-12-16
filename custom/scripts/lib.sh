@@ -382,20 +382,55 @@ allowed_edit_tsv() {
   } | awk -F'\t' '!seen[$2]++' | LC_ALL=C sort -t "$(printf '\t')" -k2,2
 }
 
+# gate_pair LIST KEY: the value of KEY in a "0=x 1=y" list (empty when the key is absent).
+gate_pair() {
+  local pair
+  for pair in $1; do
+    if [ "${pair%%=*}" = "$2" ]; then printf '%s' "${pair#*=}"; return 0; fi
+  done
+  return 0
+}
+
 # round_score ALL_DIR N: print how bad round N's candidate is (lower wins); return 1 when the round left no candidate (no
 # sync-facts.json or no merge.bundle, e.g. its job crashed). ALL_DIR holds the downloaded round-N/ and gates-N-*/ directories.
 # Resolved merge: the number of failed gates; 1000 when its gates never reported. Unresolved merge: 1000 plus the number of files
 # still carrying conflict markers (at least 1), so a candidate that resolved more of them wins and any candidate that really
 # passed or failed its gates beats every unresolved one. 100000 when the round's output contained the API key (its edits were
 # discarded): it loses to everything, even to a candidate with every file unresolved.
+# With GATES_RESULT/GATES_FAILED (the job results and `failed` outputs of the gates jobs, "0=x 1=y", set by the workflow): a
+# resolved round whose gate job result is not `success` or whose `failed` output is not a number (round abandoned, cancelled,
+# timed out or crashed) scores 1000, like gates that never reported: any candidate whose gates really finished and reported a
+# count (green 0, or red N > 0) beats it, and pick-repair-base.sh does not use it as a base. A `skipped` gate job keeps the old
+# rule (its round did not run gates; files are normally absent, so it already scores 1000). A reported round scores the larger
+# of its gates.json failed count and the job's `failed` output, so a crashed gate job counted by custom-gates' result job
+# cannot read as green. When GATES_RESULT is unset or empty the score is exactly as before.
 round_score() {
-  local all="$1" n="$2" d score=1000 g
+  local all="$1" n="$2" d score=1000 g result failed_out failed_count="" has_files=false
   local -a files=()
   d="$all/round-$n"
   [ -s "$d/sync-facts.json" ] && [ -s "$d/merge.bundle" ] || return 1
   if [ "$(jq -r '.unresolved' "$d/sync-facts.json")" != true ]; then
     for g in "$all"/gates-"$n"-*/gates.json; do if [ -s "$g" ]; then files+=("$g"); fi; done
-    if [ "${#files[@]}" -gt 0 ]; then score="$(jq -s '[.[].gates[] | select(.status == "fail")] | length' "${files[@]}")"; fi
+    if [ "${#files[@]}" -gt 0 ]; then
+      has_files=true
+      failed_count="$(jq -s '[.[].gates[] | select(.status == "fail")] | length' "${files[@]}")"
+      score="$failed_count"
+    fi
+    if [ -n "${GATES_RESULT:-}" ]; then
+      result="$(gate_pair "$GATES_RESULT" "$n")"
+      failed_out="$(gate_pair "${GATES_FAILED:-}" "$n")"
+      if [ "$result" != skipped ]; then
+        if [ "$result" != success ] || ! [[ "$failed_out" =~ ^[0-9]+$ ]]; then
+          score=1000
+        elif [ "$has_files" = true ]; then
+          if [ "$failed_out" -gt "$failed_count" ]; then score="$failed_out"; fi
+        elif [ "$failed_out" -gt 0 ]; then
+          score="$failed_out"
+        else
+          score=1000
+        fi
+      fi
+    fi
   else
     score=$((1000 + $(jq -r '[((.unresolved_files // []) | length), 1] | max' "$d/sync-facts.json")))
   fi

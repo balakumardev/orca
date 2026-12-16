@@ -9,7 +9,7 @@
 # unlanded until a person clicked "re-run".
 #
 # WHAT IS RE-RUN: a completed run of custom-pr-gates.yml or custom-sync.yml (custom-agent.yml and custom-gates.yml are called by those
-# two and are part of their runs) that failed or was cancelled, finished in the last LOOKBACK_HOURS (6), is in attempt 3 or lower
+# two and are part of their runs) that failed or was cancelled, finished in the last LOOKBACK_HOURS (24), is in attempt 3 or lower
 # (`run_attempt < MAX_ATTEMPTS`, 4: a persistent outage ends after the fourth attempt), comes from this repository (a fork's run is
 # not ours to re-run), and passes ALL of these:
 #   - At least one failed job has an infrastructure annotation OF ITS OWN (INFRA_RE below). A run is never re-run on a hunch.
@@ -44,6 +44,9 @@
 #
 # The runs are listed PER WORKFLOW (`actions/workflows/<file>/runs`, paginated), not repository-wide: the repository-wide list is
 # newest first and capped, and this workflow's own runs (every 15 minutes) and every other workflow would push ours out of it.
+# The lookback is 24 hours, not 6: a real schedule was throttled (gaps of 5 to 21 hours between runs), so a failure that finished
+# 6 to 24 hours ago is still ours to pick up. The guards (person cancel, newer sync run, PR open at the same head, attempt cap 4,
+# allowed jobs) are what keep an old failure safe to re-run.
 #
 # Env: GH_TOKEN, REPO (owner/name). Optional: DRY_RUN=true (decide and print, re-run nothing), LOOKBACK_HOURS, MAX_ATTEMPTS,
 #      NOW_EPOCH (tests), GITHUB_STEP_SUMMARY. Exit 0 whatever it decided; non-zero only when the run list cannot be read.
@@ -52,7 +55,7 @@
 
 : "${GH_TOKEN:?}" "${REPO:?}"
 DRY_RUN="${DRY_RUN:-false}"
-LOOKBACK_HOURS="${LOOKBACK_HOURS:-6}"
+LOOKBACK_HOURS="${LOOKBACK_HOURS:-24}"
 MAX_ATTEMPTS="${MAX_ATTEMPTS:-4}"
 RUN_WINDOW_HOURS=48 # how far back runs are LISTED (a sync run can be created hours before it finishes); LOOKBACK_HOURS judges the finish
 NOW_EPOCH="${NOW_EPOCH:-$(date +%s)}"

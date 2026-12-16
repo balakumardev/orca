@@ -5,7 +5,8 @@
 # Env: FACTS (sync-facts.json of the chosen round), OUR_FILES (our-files.txt), PR_OUT (output dir, created),
 #      GATES_DIRS (space-separated directories that each hold a gates.json; may be empty), AGENT_ROUNDS (optional JSON file),
 #      PR_TITLE, RELEASE_URL, RUN_URL, REPO, FULL_DIFF_ARTIFACT, AGENT_RESULTS, AGENT_KEY_LEAKS, ROUNDS_DIR (the downloaded round-N/
-#      directories; passed through to the renderer).
+#      directories), ROUND (chosen round), GATES_RESULT/GATES_FAILED ("0=x 1=y": job results and failed outputs of the gates jobs;
+#      passed through to the renderer, which treats a round whose gate job did not finish green as failed gates).
 # Output in PR_OUT: pr-body.md, pr-title.txt, pr-meta.json, full-remerge-diff.patch, raw/*.
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"

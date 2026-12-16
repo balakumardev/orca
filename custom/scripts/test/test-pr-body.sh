@@ -303,4 +303,34 @@ jq '[.[] | .stop_hook = {installed: true, blocks: 2, calls: 3, spent_s: 40, outc
 FACTS_FILE="$tmp/facts-repaired.json" ROUNDS_FILE="$tmp/rounds-stop-e2e.json" render stope2e "$tmp/dispatch-only.yml"
 has "$body" 'round 2: 2 block(s) (typecheck, e2e)' && ok "the stop check's Playwright group is named" || bad "e2e group: $(grep -F 'Stop check' "$body" | cut -c1-300)"
 
+# ---- the chosen round's gate JOB result (GATES_RESULT/GATES_FAILED): a gate job that never finished green is not green ----
+cat > "$tmp/gates-green.json" <<'JSON'
+{"schema":1,"mode":"sync","gates":[{"id":"e2e","name":"Playwright e2e specs in scope","status":"pass","exit_code":0,"seconds":1,"note":"","warnings":[],"output_tail":""}]}
+JSON
+render_green() { # NAME ENV_ASSIGNMENTS...  -> writes $tmp/out-<name>/ (one green gates.json, no agent rounds)
+  local name="$1"; shift
+  mkdir -p "$tmp/out-$name"
+  env RELEASE_WORKFLOW="$tmp/dispatch-only.yml" REPO=balakumardev/orca RUN_URL=https://example.invalid/run/1 PR_TITLE="Sync upstream v9.9.9" "$@" \
+    node "$script" --facts "$tmp/facts.json" --raw "$tmp/raw" --out "$tmp/out-$name" \
+      --gates "$tmp/gates-green.json" --agent-rounds "$tmp/no-rounds.json" > /dev/null 2>&1
+  body="$tmp/out-$name/pr-body.md"
+}
+render_green gateold
+jq -e '.draft == false and .title == "Sync upstream v9.9.9" and .gates_status == "success"' "$tmp/out-gateold/pr-meta.json" > /dev/null \
+  && ! has "$body" 'did not finish green' && ok "gate job env missing: a green gates.json is still a ready PR (old behaviour)" || bad "old gate behaviour: $(cat "$tmp/out-gateold/pr-meta.json")"
+render_green gateok ROUND=2 GATES_RESULT="2=success" GATES_FAILED="2=0"
+jq -e '.draft == false and .title == "Sync upstream v9.9.9" and .gates_status == "success"' "$tmp/out-gateok/pr-meta.json" > /dev/null \
+  && ! has "$body" 'did not finish green' && ok "ROUND=2 with job result success and failed=0: unchanged ready PR" || bad "green gate job: $(cat "$tmp/out-gateok/pr-meta.json")"
+render_green gatecancel ROUND=2 GATES_RESULT="0=skipped 2=cancelled" GATES_FAILED="0= 2=0"
+jq -e '.draft == true and (.title | startswith("[gates failed] ")) and .gates_status == "failure"' "$tmp/out-gatecancel/pr-meta.json" > /dev/null \
+  && has "$body" "The gates of round 2 did not finish green: job result 'cancelled', failed gates '0'" \
+  && has "$body" "The gates job of round 2 did not finish green" \
+  && ok "a cancelled gate job with 0 failed gates in gates.json is a [gates failed] draft with a caveat" || bad "cancelled gate: $(cat "$tmp/out-gatecancel/pr-meta.json") caveat=[$(grep -F 'did not finish' "$body" | cut -c1-200)]"
+render_green gatefail1 ROUND=2 GATES_RESULT="2=success" GATES_FAILED="2=1"
+jq -e '.draft == true and (.title | startswith("[gates failed] ")) and .gates_status == "failure"' "$tmp/out-gatefail1/pr-meta.json" > /dev/null \
+  && has "$body" "job result 'success', failed gates '1'" && ok "a job that succeeded but reported failed=1 (gate job crashed) is a draft" || bad "failed=1 gate: $(cat "$tmp/out-gatefail1/pr-meta.json")"
+render_green gateempty ROUND=2 GATES_RESULT="2=success" GATES_FAILED="2="
+jq -e '.draft == true and .gates_status == "failure"' "$tmp/out-gateempty/pr-meta.json" > /dev/null \
+  && has "$body" "failed gates 'none'" && ok "a successful job with no failed count is not green either" || bad "empty failed count: $(cat "$tmp/out-gateempty/pr-meta.json")"
+
 exit "$([ "$fails" -eq 0 ] && echo 0 || echo 1)"

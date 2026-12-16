@@ -148,6 +148,24 @@ text="$(bash "$scripts/pick-round.sh" "$a" 2>/dev/null)"
 if [ "$(jq -r 'map(.round) | join(",")' "$a/agent-rounds.json")" = "1,2,3" ]; then ok "agent-rounds.json still unions every round's record"; else bad "agent-rounds.json: $(cat "$a/agent-rounds.json")"; fi
 if grep -q "^OUTPUT gates_dirs=.*gates-3-e2e" <<<"$text"; then ok "the chosen round's gate directories are passed on"; else bad "gates_dirs: $text"; fi
 
+# ---- gate JOB results (GATES_RESULT/GATES_FAILED): a round whose gate job did not finish green is not green ----------------
+pick_env_case() { # NAME ALL_DIR WANT_ROUND ENV_ASSIGNMENTS...
+  local name="$1" all="$2" want="$3" text; shift 3
+  text="$(env "$@" bash "$scripts/pick-round.sh" "$all" 2>/dev/null)"
+  if [ "$(out "$text" round)" = "$want" ]; then ok "gate job result: $name -> round $want"; else bad "gate job result: $name: got round [$(out "$text" round)], want $want"; fi
+}
+# Round 3's e2e job never ran (cancelled for want of a runner): only its static gates.json exists and reports zero failed gates.
+# With GATES_RESULT unset that looked green; with the real job results it loses to round 1, which reported all green.
+a="$tmp/g1"; mk "$a" 1 false 0; mk "$a" 3 false 0; rm -rf "$a/gates-3-e2e"
+pick_env_case "a cancelled round 3 (static-only, 0 failed gates in files) loses to a fully reported green round 1" "$a" 1 GATES_RESULT="1=success 3=cancelled" GATES_FAILED="1=0 3=0"
+pick_env_case "GATES_RESULT unset: the same round 3 still scores green (old behaviour)" "$a" 3
+pick_env_case "a round 3 whose job succeeded but reported failed=1 (a gate job crashed) loses to green round 1" "$a" 1 GATES_RESULT="1=success 3=success" GATES_FAILED="1=0 3=1"
+pick_env_case "a round 3 whose job succeeded with failed=0 stays the candidate" "$a" 3 GATES_RESULT="1=success 3=success" GATES_FAILED="1=0 3=0"
+a="$tmp/g2"; mk "$a" 1 false 2; mk "$a" 3 false 0; rm -rf "$a/gates-3-e2e"
+pick_env_case "a reported red round 1 (2 failed gates) beats a round 3 whose gate job never finished" "$a" 1 GATES_RESULT="1=success 3=abandoned" GATES_FAILED="1=2 3="
+a="$tmp/g3"; mk "$a" 0 false 0
+pick_env_case "a skipped gate job (round 0 on the conflict path) does not change the scoring" "$a" 0 GATES_RESULT="0=skipped" GATES_FAILED="0="
+
 # ---- what the model cost this run: one line in the log and on the run's summary page ---------------------------------------
 cost_of() { jq --argjson c "$3" '.agent.rounds[0].estimated_cost_usd = $c' "$1/round-$2/sync-facts.json" > "$1/f.tmp" && mv "$1/f.tmp" "$1/round-$2/sync-facts.json"; }
 a="$tmp/pc"; mk "$a" 1 false 2; mk "$a" 2 false 1; mk "$a" 3 false 0
