@@ -28,7 +28,11 @@ import { DEFAULT_USAGE_PERCENTAGE_DISPLAY } from '../agent-usage/display/usage-p
 import { DEFAULT_STATUS_BAR_USAGE_MODE } from '../status-bar/status-bar-usage-mode'
 import { DEFAULT_STATUS_BAR_USAGE_FORMAT } from '../status-bar/status-bar-usage-format'
 import { buildDefaultSettings } from '../settings/default-global-settings'
-import { applyForkDefaultSettings, applyForkDefaultUIState } from './fork-default-overrides'
+import {
+  applyForkDefaultSettings,
+  applyForkDefaultUIState,
+  applyForkTerminalThemeDefaults
+} from './fork-default-overrides'
 import { DEFAULT_BROWSER_PAGE_ZOOM_LEVEL } from '../browser/site-settings/browser-page-zoom'
 import { getDefaultNotificationSettings } from '../notifications/notification-settings-defaults'
 import { getDefaultOnboardingState } from '../onboarding/onboarding-defaults'
@@ -50,6 +54,11 @@ export function getDefaultWorkspaceDir(homeDir: string): string {
 
 export function getDefaultSettings(homedir: string): GlobalSettings {
   return applyForkDefaultSettings(getUpstreamDefaultSettings(homedir))
+}
+
+/** A fresh profile's settings: the fork's overrides plus its custom terminal theme. */
+export function getDefaultProfileSettings(homedir: string): GlobalSettings {
+  return applyForkTerminalThemeDefaults(getDefaultSettings(homedir))
 }
 
 function getUpstreamDefaultSettings(homedir: string): GlobalSettings {
@@ -104,7 +113,7 @@ export function getDefaultPersistedState(homedir: string): PersistedState {
     worktreeMeta: {},
     worktreeLineageById: {},
     workspaceLineageByChildKey: {},
-    settings: getDefaultSettings(homedir),
+    settings: getDefaultProfileSettings(homedir),
     ui: getDefaultUIState(),
     githubCache: { pr: {}, issue: {} },
     workspaceSession: getDefaultWorkspaceSession(),
@@ -158,6 +167,7 @@ function getUpstreamDefaultUIState(): PersistedUIState {
     hideCliCreatedWorkspaces: false,
     hideDetachedHeadWorkspaces: false,
     hideWorkspacesFromOtherDevices: false,
+    hidePoppedOutWorkspaces: false,
     alwaysShowDefaultBranchWorkspace: true,
     _explorerDisplayRootMigrated: true,
     explorerDisplayRootByWorktree: {},

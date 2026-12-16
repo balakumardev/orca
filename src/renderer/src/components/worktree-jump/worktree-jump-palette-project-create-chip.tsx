@@ -11,7 +11,12 @@ import {
 type ChipRowProps = {
   entry: PaletteListEntry
   renderKey: string
-  controller: WorktreeJumpPaletteController
+  controller: Partial<
+    Pick<
+      WorktreeJumpPaletteController,
+      'commandSelectedItemId' | 'repos' | 'taskSourceUrl' | 'workspaces'
+    >
+  >
 }
 
 /**
@@ -53,7 +58,11 @@ export function WorktreeJumpPaletteProjectChip({
   const { commandSelectedItemId, repos, taskSourceUrl, workspaces } = controller
   if (
     commandSelectedItemId !== renderKey ||
-    !getPaletteEntryNewWorktreeRepoId(entry, { workspaces, repos, taskSourceUrl })
+    !getPaletteEntryNewWorktreeRepoId(entry, {
+      workspaces: workspaces ?? [],
+      repos: repos ?? [],
+      taskSourceUrl: taskSourceUrl ?? null
+    })
   ) {
     return null
   }
@@ -71,7 +80,7 @@ export function WorktreeJumpPaletteFolderAddChip({
   const t = useTranslate()
   if (
     controller.commandSelectedItemId !== renderKey ||
-    !getPaletteEntryFolderNewWorktree(entry, controller.taskSourceUrl)
+    !getPaletteEntryFolderNewWorktree(entry, controller.taskSourceUrl ?? null)
   ) {
     return null
   }

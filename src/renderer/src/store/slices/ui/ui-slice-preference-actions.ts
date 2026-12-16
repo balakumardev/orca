@@ -3,6 +3,7 @@ import {
   normalizeStatusBarUsageFormat
 } from '../../../../../shared/status-bar/status-bar-usage-format'
 import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
+import { normalizeUsageMachine } from '../../../../../shared/agent-usage/display/usage-machine'
 import { workspaceHostScopeForVisibleHosts } from '../../../../../shared/workspace-view/workspace-host-visibility'
 import { createAgentsViewPreferenceActions } from './ui-slice-agents-view-preference-actions'
 import {
@@ -42,6 +43,7 @@ import {
 } from '../../../../../shared/workspace/status/workspace-statuses'
 import { createHostWorkspaceStatusActions } from './ui-slice-host-workspace-statuses'
 import { createUiBotPreferenceActions } from './ui-slice-bot-preference-actions'
+import { createActivityPanePreferenceActions } from './ui-slice-activity-pane-actions'
 import { toggleCollapsedGroupSet } from './collapsed-group-toggle'
 import { scheduleRemoteAntigravityUsageToggleSync } from './remote-antigravity-usage-toggle-sync'
 
@@ -49,16 +51,7 @@ import { scheduleRemoteAntigravityUsageToggleSync } from './remote-antigravity-u
 export function createUiPreferenceActions(set: UISliceSet, get: UISliceGet): Partial<UISlice> {
   return {
     gitGraphFiltersByWorktree: {},
-    sidebarBody: 'workspaces',
-    setSidebarBody: (body) => set({ sidebarBody: body }),
-    activityPaneOpen: true,
-    setActivityPaneOpen: (open) => set({ activityPaneOpen: open }),
-    toggleActivityPane: () =>
-      set((s) =>
-        s.sidebarOpen
-          ? { activityPaneOpen: !s.activityPaneOpen }
-          : { sidebarOpen: true, activityPaneOpen: true }
-      ),
+    ...createActivityPanePreferenceActions(set),
 
     groupBy: 'repo',
     // Why: group keys are mode-specific, so clear collapsed state on mode switch — stale keys are meaningless and accumulate.
@@ -120,6 +113,8 @@ export function createUiPreferenceActions(set: UISliceSet, get: UISliceGet): Par
     setHideDetachedHeadWorkspaces: (v) => set({ hideDetachedHeadWorkspaces: v }),
     hideWorkspacesFromOtherDevices: false,
     setHideWorkspacesFromOtherDevices: (v) => set({ hideWorkspacesFromOtherDevices: v }),
+    hidePoppedOutWorkspaces: false,
+    setHidePoppedOutWorkspaces: (v) => set({ hidePoppedOutWorkspaces: v }),
     alwaysShowDefaultBranchWorkspace: true,
     setAlwaysShowDefaultBranchWorkspace: (v) => set({ alwaysShowDefaultBranchWorkspace: v }),
     ...createUiBotPreferenceActions(set, get),
@@ -309,6 +304,12 @@ export function createUiPreferenceActions(set: UISliceSet, get: UISliceGet): Par
       const normalized = normalizeStatusBarUsageFormat(format)
       window.api.ui.set({ statusBarUsageFormat: normalized }).catch(console.error)
       set({ statusBarUsageFormat: normalized })
+    },
+    usageMachine: null,
+    setUsageMachine: (machine) => {
+      const usageMachine = normalizeUsageMachine(machine)
+      window.api.ui.set({ usageMachine }).catch(console.error)
+      set({ usageMachine })
     },
     statusBarUsageMode: DEFAULT_STATUS_BAR_USAGE_MODE,
     setStatusBarUsageMode: (mode) => {

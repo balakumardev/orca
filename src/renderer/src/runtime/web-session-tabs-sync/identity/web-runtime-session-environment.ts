@@ -1,6 +1,8 @@
 import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import { getRuntimeEnvironmentRevision } from '../../rpc/environment-revisions/runtime-environment-revision'
 import type { WebSessionIntentOwner } from './web-session-intent-owner'
+import { parseRelayedWslHostEnvironmentId } from '../../../../../shared/remote-runtime/relay/relayed-wsl-host-id'
+import { hasRecentUserGestureFor } from '../../rpc/calls/runtime-rpc-background-read'
 
 export function isWebRuntimeSessionActive(
   activeRuntimeEnvironmentId: string | null | undefined
@@ -19,6 +21,13 @@ export function captureRuntimeEnvironmentCall(
   params?: unknown
   timeoutMs?: number
 }) => Promise<RuntimeRpcResponse<unknown>> {
+  // Its callers mix a person's acts (a tab move, a reopen, a terminal) with automatic reads, so it
+  // decides as every other window call does: a click or key on this host as the act begins (when
+  // it captures the call) is a person's. Only a relayed WSL host needs it said: main sends an
+  // unmarked call to one its machine listed idle idle-passive.
+  const person =
+    parseRelayedWslHostEnvironmentId(environmentId) !== null &&
+    hasRecentUserGestureFor(environmentId)
   return (args) => {
     if (isCurrent?.() === false) {
       throw new Error('session_search_host_changed')
@@ -28,7 +37,8 @@ export function captureRuntimeEnvironmentCall(
       ...args,
       expectedEnvironmentPairingRevision,
       // Search callers retain the selected runtime through preparation and main-process queuing.
-      ...(expectedEnvironmentRuntimeId ? { expectedEnvironmentRuntimeId } : {})
+      ...(expectedEnvironmentRuntimeId ? { expectedEnvironmentRuntimeId } : {}),
+      ...(person ? { wake: true } : {})
     })
   }
 }

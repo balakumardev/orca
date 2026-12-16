@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import type React from 'react'
 import { X } from 'lucide-react'
 import { CommandDialog, CommandEmpty, CommandInput, CommandList } from '@/components/ui/command'
+import { nonLatinCmdkVimLetter } from '@/components/ui/command-vim-keys'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import PaletteFilterMenu, {
   type PaletteFilterMenuHandle
@@ -87,6 +88,7 @@ export function WorktreeJumpPaletteSurface({
             )
       }
       surface="palette"
+      skipOpenAnimation={controller.wasColdLoaded}
       contentClassName="@container/palette top-[min(10%,4rem)] w-[900px] max-w-[96vw] max-h-[min(90vh,calc(100vh-1.5rem))] overflow-hidden"
       commandProps={{
         loop: true,
@@ -116,10 +118,17 @@ export function WorktreeJumpPaletteSurface({
           if (projectCreate.handleKeyDown(event)) {
             return
           }
+          const isVimListNav =
+            event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            (['n', 'j', 'p', 'k'].includes(event.key.toLowerCase()) ||
+              nonLatinCmdkVimLetter(event) !== null)
           if (
             controller.selectionMovedByUserRef &&
-            ['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(event.key) &&
-            !(event.target instanceof HTMLInputElement && isCommandInputCaretKey(event))
+            (isVimListNav ||
+              (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(event.key) &&
+                !(event.target instanceof HTMLInputElement && isCommandInputCaretKey(event))))
           ) {
             controller.selectionMovedByUserRef.current = true
           }

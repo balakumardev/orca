@@ -1,6 +1,8 @@
+import { ownerInputs } from '@/components/native-chat/session/status/structured-agent-session-tab-owner-cache'
 import { useAppViewExternalStore } from '@/store/retained-views/app-state-view'
 import { useMemo } from 'react'
-import { shallow } from 'zustand/shallow'
+import { shallow } from '@/store/shallow'
+import type { AppState } from '@/store/types'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { useAppStore } from '@/store/index'
 import { getStructuredAgentSessionTabs } from '@/components/native-chat/session/status/structured-agent-session-tabs'
@@ -120,14 +122,18 @@ function observe(): () => void {
     }
     notice()
   }
-  const stopStore = useAppStore.subscribe((state, previous) => {
+  const onStoreChange = (state: AppState, previous: AppState): void => {
     if (
       state.unifiedTabsByWorktree !== previous.unifiedTabsByWorktree ||
       !sameStructuredAgentSessionOwnerInputs(state, previous)
     ) {
       reconcile()
     }
-  })
+  }
+  const stopStore =
+    typeof useAppStore.subscribeKeys === 'function'
+      ? useAppStore.subscribeKeys(ownerInputs, onStoreChange)
+      : useAppStore.subscribe(onStoreChange)
   reconcile()
   return () => {
     stopStore()

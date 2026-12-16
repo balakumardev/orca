@@ -8,12 +8,14 @@ import type {
 import type { RequestDelivery } from './connector-deliveries'
 import { ThreadMuteUnconfirmedError } from './connector-thread-mute-saves'
 import { refused, type Delivery } from '../external-conversations/external-conversation-types'
+import { parseBotItemAskChoice } from '../bots/bot-item-question-origin-card'
+import { slackThreadOfLink } from '../external-conversations/external-conversation-leave-eligibility'
 
 /** What a request to a bot's thread does: a muted thread silences a known-unmentioned request; a
  *  current explicit mention unmutes and goes on. */
 export type ThreadMuteStep = 'silence' | 'unmute_and_send' | 'send'
 
-type MuteFacts = Pick<RequestDelivery, 'bareMention' | 'mentioned'> & {
+type MuteFacts = Pick<RequestDelivery, 'bareMention' | 'mentioned' | 'choice'> & {
   kind?: RequestDelivery['kind']
   resume?: unknown
   asker?: { app?: true; via?: unknown }
@@ -26,9 +28,8 @@ export function byPerson(delivery: Pick<MuteFacts, 'asker'>): boolean {
 }
 
 export function threadMuteStep(muted: boolean, delivery: MuteFacts): ThreadMuteStep {
-  // Resume is pressed on the bot's own failed turn: it goes on, and may still be refused, so it
-  // leaves the mute as it was.
-  if ('resume' in delivery && delivery.resume) {
+  // Resume or item-ask choice press goes on without changing the thread's mute state.
+  if (('resume' in delivery && delivery.resume) || parseBotItemAskChoice(delivery.choice)) {
     return 'send'
   }
   if (!muted) {
@@ -42,15 +43,6 @@ export function threadMuteStep(muted: boolean, delivery: MuteFacts): ThreadMuteS
   return explicitMention && (startWithoutAsker || byPerson(delivery))
     ? 'unmute_and_send'
     : 'silence'
-}
-
-/** The bot's Slack user from a thread id (`T:C:ts:UBOT`); null for a DM (`T:D…`), which has no
- *  thread to mute. */
-export function slackThreadBotUser(externalId: string): string | null {
-  const [, channel, thread, userId] = externalId.split(':')
-  return channel && !channel.startsWith('D') && thread && /^\d+(?:\.\d+)?$/.test(thread) && userId
-    ? userId
-    : null
 }
 
 /** A request the thread's mute handled starts no turn, and so none of its automations: the cloud is told
@@ -68,6 +60,8 @@ const NOT_SAVED = refused('thread_mute_not_saved')
 export type ThreadMuteDeps = {
   /** The thread's bot and whether it is muted; `not_bot` for another chat's link, null for none. */
   read: (key: ConnectorConversation) => { botId: string; muted: boolean } | 'not_bot' | null
+  /** The Slack thread its link answers, when its id names none. */
+  thread?: (key: ConnectorConversation) => string | null
   /** Settles once the mute is on disk, and rejects with the previous value kept when it can't be,
    *  so a mute is never confirmed and then lost to a crash. */
   write: (key: ConnectorConversation, muted: boolean) => Promise<void>
@@ -106,8 +100,8 @@ export function handleThreadMute(
   carriedBefore?: Promise<boolean>
 ): ThreadMuteOutcome | null {
   const key = delivery.conversation
-  const userId = key.source === 'slack' ? slackThreadBotUser(key.externalId) : null
-  if (!userId) {
+  // A run's `trigger:` conversation names no thread in its id: its link records the one it answers.
+  if (key.source !== 'slack' || (!slackThreadOfLink(key) && !deps.thread?.(key))) {
     return null
   }
   const id = JSON.stringify([key.source, key.externalId])

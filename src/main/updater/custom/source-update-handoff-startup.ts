@@ -52,7 +52,7 @@ export function installSourceUpdateHandoff(): void {
         )
       },
       prepareCheckpoint: async () => {
-        const window = state.mainWindow
+        const window = state.desktopWindow
         if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
           return null
         }

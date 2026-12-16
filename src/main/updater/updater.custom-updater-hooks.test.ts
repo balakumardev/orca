@@ -73,7 +73,9 @@ vi.mock('../window/renderer-relays/native-unload-coordinator', () => ({
   prepareRendererForUpdate: vi.fn(async () => () => {})
 }))
 vi.mock('./lifecycle/updater-installer-session-release', () => ({
-  releaseSessionsForInstaller: () => 0
+  releaseSessionsForInstaller: () => 0,
+  freezeWindowListForInstaller: vi.fn(),
+  resumeWindowListAfterInstallerAbort: vi.fn()
 }))
 vi.mock('../cli/appimage/appimage-copy-pre-extraction', () => ({
   preExtractDownloadedAppImageUpdate: async () => false
@@ -321,11 +323,20 @@ describe('updater hooks for the self-updater patch', () => {
       'never starts or consults the module for %s',
       async (version) => {
         const fake = fakeCustomUpdater(true)
+        autoUpdaterMock.checkForUpdates.mockImplementation(() => {
+          autoUpdaterMock.emit('checking-for-update')
+          queueMicrotask(() => autoUpdaterMock.emit('update-available', { version: '1.4.259' }))
+          return Promise.resolve(undefined)
+        })
         const { updater } = await setup(version, fake)
 
         updater.checkForUpdatesFromMenu()
         updater.checkForUpdates()
+        await vi.advanceTimersByTimeAsync(0)
+        autoUpdaterMock.downloadUpdate.mockResolvedValue(undefined)
         updater.downloadUpdate()
+        await vi.advanceTimersByTimeAsync(0)
+        autoUpdaterMock.emit('update-downloaded', { version: '1.4.259', files: [] })
         updater.quitAndInstall('manual')
         await vi.advanceTimersByTimeAsync(2000)
 

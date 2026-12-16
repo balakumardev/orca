@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useSyncExternalStore } from 'react'
-import { useAppStore } from '@/store'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import type { AppState } from '@/store/types'
 import type { RuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
 import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
@@ -44,15 +44,6 @@ const EMPTY_PANE_KEYS: ReadonlySet<string> = new Set()
 const EMPTY_THREADS: AgentPaneThread[] = []
 const EMPTY_GROUPS: ActivityThreadGroup[] = []
 
-const selectAgentsVisibleHostIds = (s: AppState) => s.agentsVisibleHostIds
-const selectAgentsFilterRepoIds = (s: AppState) => s.agentsFilterRepoIds
-const selectHideWorkspacesFromOtherDevices = (s: AppState) => s.agentsHideWorkspacesFromOtherDevices
-const selectHideAutomationGeneratedWorkspaces = (s: AppState) =>
-  s.agentsHideAutomationGeneratedWorkspaces
-const selectHideCliCreatedWorkspaces = (s: AppState) => s.agentsHideCliCreatedWorkspaces
-// Why gated selectors: runtime status churns, and only the other-device filter reads it.
-const selectRuntimeEnvironmentsIfFiltered = (s: AppState) =>
-  s.agentsHideWorkspacesFromOtherDevices ? s.runtimeEnvironments : null
 const selectPairedHostStatusesIfFiltered = (s: AppState, statuses: RuntimeStatuses) =>
   s.agentsHideWorkspacesFromOtherDevices ? statuses : null
 
@@ -78,8 +69,8 @@ export function useAllAgentPaneThreads({
     ? readActivityInboxThreadSnapshot(inputs)
     : readActivityThreadSnapshot(mode, inputs)
   // Why: selected outside the shared build so a pane title change retitles the rows instead of rebuilding events.
-  const terminalLayoutsByTabId = useAppStore((s) => s.terminalLayoutsByTabId)
-  const runtimePaneTitlesByTabId = useAppStore((s) => s.runtimePaneTitlesByTabId)
+  const terminalLayoutsByTabId = useAppStoreKey('terminalLayoutsByTabId')
+  const runtimePaneTitlesByTabId = useAppStoreKey('runtimePaneTitlesByTabId')
   const allThreads = useMemo(
     () =>
       withPaneLiveTitles(snapshot.allThreads, snapshot.storeData.generatedTitlesEnabled, {
@@ -163,12 +154,17 @@ export function useAgentPaneThreads(args: {
     showChildAgents = false,
     badgeOnly = false
   } = args
-  const agentsVisibleHostIds = useAppStore(selectAgentsVisibleHostIds)
-  const agentsFilterRepoIds = useAppStore(selectAgentsFilterRepoIds)
-  const hideWorkspacesFromOtherDevices = useAppStore(selectHideWorkspacesFromOtherDevices)
-  const hideAutomationGeneratedWorkspaces = useAppStore(selectHideAutomationGeneratedWorkspaces)
-  const hideCliCreatedWorkspaces = useAppStore(selectHideCliCreatedWorkspaces)
-  const runtimeEnvironments = useAppStore(selectRuntimeEnvironmentsIfFiltered)
+  const agentsVisibleHostIds = useAppStoreKey('agentsVisibleHostIds')
+  const agentsFilterRepoIds = useAppStoreKey('agentsFilterRepoIds')
+  const hideWorkspacesFromOtherDevices = useAppStoreKey('agentsHideWorkspacesFromOtherDevices')
+  const hideAutomationGeneratedWorkspaces = useAppStoreKey(
+    'agentsHideAutomationGeneratedWorkspaces'
+  )
+  const hideCliCreatedWorkspaces = useAppStoreKey('agentsHideCliCreatedWorkspaces')
+  const runtimeEnvironments = useAppStoreFields(
+    ['agentsHideWorkspacesFromOtherDevices', 'runtimeEnvironments'],
+    (s) => (s.agentsHideWorkspacesFromOtherDevices ? s.runtimeEnvironments : null)
+  )
   const pairedHostStatuses = useAppStoreWithHostStatuses(selectPairedHostStatusesIfFiltered)
   const pairedDeviceIdsByEnvironment = useMemo(
     () =>
