@@ -5,7 +5,10 @@
 // An unresolved merge is a [needs manual merge] draft already, so the check does not apply to it.
 import { roundPairs } from './pr-body-key-leaks.mjs'
 
-const word = (v) => String(v).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40) || 'none'
+const word = (v) =>
+  String(v)
+    .replace(/[^A-Za-z0-9_.-]/g, '')
+    .slice(0, 40) || 'none'
 
 export function gateJobReport(env, { unresolved, failedGates }) {
   const round = (env.ROUND || '').trim()
