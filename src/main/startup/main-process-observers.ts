@@ -44,6 +44,7 @@ import { getCanonicalUserDataPath } from '../persistence/loading-store/user-data
 import { mainProcessState as state } from './main-process-state'
 import { runAfterFirstWindowShown } from './main-window/first-window-deferral'
 import { installSourceUpdateHandoff } from '../updater/custom/source-update-handoff-startup'
+import { initializeSyntheticTitleRuntime } from './main-window/synthetic-title-runtime'
 
 const TELEMETRY_CLIENT_START_FALLBACK_MS = 15_000
 
@@ -110,6 +111,7 @@ export function initializeMainProcessObservers(store: Store): void {
   state.agentAwakeService.setStatuses([])
   startLidClosedAwake(state.agentAwakeService, { isServeMode: state.isServeMode })
   const unsubscribeHookStatus = bindAgentAwakeToHookStatus(agentHookServer, state.agentAwakeService)
+  initializeSyntheticTitleRuntime()
   const unsubscribeKeepAwakePolicy = onTeamFeatureBlockChanged(
     ORCA_CLOUD_TEAM_POLICY_FLAGS.keepAwake,
     (blocked) => state.agentAwakeService?.setBlockedByTeam(blocked)

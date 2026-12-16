@@ -13,6 +13,7 @@ import {
   type PaletteSearchContext
 } from '../../../../../shared/palette-match/palette-ranking'
 import type { ExtraPaletteItem } from '../worktree-jump-palette-model'
+import type { WorktreeJumpPaletteFilter } from './use-worktree-jump-palette-filter'
 import type { WorktreeJumpPaletteLocalState } from '../state/use-worktree-jump-palette-local-state'
 
 const FILTER_AWARE_SOURCE_IDS: ReadonlySet<string> = new Set([
@@ -31,13 +32,14 @@ export function useWorktreeJumpPaletteExtraResults({
   filterActive,
   taskSourceUrl,
   scoped
-}: Pick<WorktreeJumpPaletteLocalState, 'paletteSearchQuery' | 'taskSourceUrl' | 'filter'> & {
-  paletteSearchContext: PaletteSearchContext
-  visible: boolean
-  filterActive: boolean
-  /** Showing only bots: filters are paused and only the Bots source lists. */
-  scoped: boolean
-}) {
+}: Pick<WorktreeJumpPaletteLocalState, 'paletteSearchQuery' | 'taskSourceUrl'> &
+  Pick<WorktreeJumpPaletteFilter, 'filter'> & {
+    paletteSearchContext: PaletteSearchContext
+    visible: boolean
+    filterActive: boolean
+    /** Showing only bots: filters are paused and only the Bots source lists. */
+    scoped: boolean
+  }) {
   // Scope before fetching: a URL is a task action; host and repository filters belong to each source.
   const { sources: allSources, hidesWorkspace: hidesPaletteWorkspace } = usePaletteExtraSources({
     query: paletteSearchQuery,

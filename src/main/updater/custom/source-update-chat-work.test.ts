@@ -116,7 +116,8 @@ it('fences reused routers and retains acquisition ownership until release is ack
   expect(pending()).toBe(true)
   acquisition.resolve({
     process: { hostId: 'local', pid: 4242, processStartTimeMs: 1000, spawnToken: 'start' },
-    acquisitionGeneration: 'generation'
+    acquisitionGeneration: 'generation',
+    launchAccount: { kind: 'kept' as const }
   })
   await starting
   expect(pending()).toBe(false)

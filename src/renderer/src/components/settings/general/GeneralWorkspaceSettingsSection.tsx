@@ -63,7 +63,11 @@ export function GeneralWorkspaceSettingsSection({
     <SettingsGroup>
       {page === 'folder' ? (
         <div>
-          <WorkspaceDirectorySetting settings={settings} updateSettings={updateSettings} />
+          <WorkspaceDirectorySetting
+            settings={settings}
+            updateSettings={updateSettings}
+            hostScope={hostScope}
+          />
           <SearchableSetting
             id={GENERAL_SETTING_ANCHORS.nesting}
             title={t('settings.general.folder.perProject', 'Folder per project')}
