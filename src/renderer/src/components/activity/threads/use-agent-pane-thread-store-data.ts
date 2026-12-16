@@ -106,8 +106,16 @@ export const activityProjectionKeys: readonly (keyof AppState)[] = [
   'activityClearedAtByPaneKey',
   'acknowledgeAgents',
   'unacknowledgeAgents',
-  ...workspaceOwnerKeys,
-  // fork `activity-presence`: the projection subscribes by key, so presence inputs must be listed here to wake it.
+  ...workspaceOwnerKeys
+]
+
+/**
+ * The keys the projection subscribes to: its own inputs plus the presence inputs. Presence only counts panes whose
+ * process names an agent, so a decorative title must wake the projection (for `selectActivityPresenceInputs` to
+ * decide) without by itself meaning the inputs changed; `sameActivityProjectionStoreInputs` keeps that narrowing.
+ */
+export const activityProjectionSubscriptionKeys: readonly (keyof AppState)[] = [
+  ...activityProjectionKeys,
   ...activityPresenceStoreKeys
 ]
 
