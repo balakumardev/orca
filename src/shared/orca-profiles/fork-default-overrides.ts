@@ -82,9 +82,13 @@ export function applyForkDefaultSettings(upstream: GlobalSettings): GlobalSettin
   return {
     ...upstream,
     ...FORK_SETTINGS_OVERRIDES,
-    notifications: { ...upstream.notifications, ...FORK_NOTIFICATION_OVERRIDES },
-    terminalCustomThemes: structuredClone([...FORK_TERMINAL_CUSTOM_THEMES])
+    notifications: { ...upstream.notifications, ...FORK_NOTIFICATION_OVERRIDES }
   }
+}
+
+/** Profile defaults carry the fork's custom terminal theme; bare settings defaults stay upstream-shaped. */
+export function applyForkTerminalThemeDefaults(settings: GlobalSettings): GlobalSettings {
+  return { ...settings, terminalCustomThemes: structuredClone([...FORK_TERMINAL_CUSTOM_THEMES]) }
 }
 
 export function applyForkDefaultUIState(upstream: PersistedUIState): PersistedUIState {

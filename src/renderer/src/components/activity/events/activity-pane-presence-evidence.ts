@@ -47,7 +47,6 @@ function processReadForeground(pane: LivePane): AgentType | null {
       : (paneTitle ?? pane.tab.title)
   return resolveTitleDerivedPaneAgent({
     title,
-    defaultTitle: paneTitle === null ? undefined : pane.tab.defaultTitle,
     titleShowsActivity: false,
     titleAgentType: null,
     launchAgentType:

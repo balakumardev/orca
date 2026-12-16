@@ -79,7 +79,14 @@ export function FolderSearchLocationsSetting({
       id={GENERAL_SETTING_ANCHORS.folderSearch}
       title={title}
       description={description}
-      keywords={['folder', 'search', 'locations', 'home', 'palette', 'roots']}
+      keywords={[
+        t('settings.folderSearch.keywordFolder', 'folder'),
+        t('settings.folderSearch.keywordSearch', 'search'),
+        t('settings.folderSearch.keywordLocations', 'locations'),
+        t('settings.folderSearch.keywordHome', 'home'),
+        t('settings.folderSearch.keywordPalette', 'palette'),
+        t('settings.folderSearch.keywordRoots', 'roots')
+      ]}
       className="space-y-2 py-3"
     >
       <div className="text-sm font-medium">{title}</div>

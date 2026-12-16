@@ -22,6 +22,7 @@ import { installOrcaServerSignIn } from '../../orca-profiles/orca-server-sign-in
 import { installGoogleConnect } from '../../google/google-connect-slot'
 import { setBotToolSignInBrowser } from '../../bots/tool-oauth/bot-tool-sign-in-browser-slot'
 import { installProjectAgentAccounts } from '../../project-agent-accounts/project-agent-accounts-startup'
+import { createDesktopStatusBarVisibilitySource } from '../../window/window-list/window-status-bar-visibility'
 
 export type DesktopAccountServiceDeps = {
   store: Store
@@ -46,6 +47,7 @@ export async function initializeMainProcessAccountServices(
     codexAccountLifecycle: { onHostSystemDefaultSelected: core.codexSessionMigration.requestRun },
     setClaudeStatusLineListener: (listener) =>
       agentHookServer.setClaudeStatusLineListener(listener),
+    statusBarVisibility: createDesktopStatusBarVisibilitySource(),
     readingsFilePath: join(getCanonicalUserDataPath(), 'orca-usage-readings.json')
   })
   core.rateLimits = services.rateLimits

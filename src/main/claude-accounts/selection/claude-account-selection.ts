@@ -14,6 +14,7 @@ import { invalidateClaudeLoginRenewalChecks } from '../runtime-auth/claude-login
 import { savedWslClaudeAccountHome } from '../profiles/wsl/claude-profile-wsl-paths'
 import type { ClaudeRuntimeAuthService } from '../runtime-auth-service'
 import { forgetProjectAgentAccount } from '../../project-agent-accounts/project-agent-account-cleanup'
+import { claudeUsageAccountId, refreshClaudeAccountUsage } from './claude-account-usage-refresh'
 import {
   getClaudeSelectionTargetForAccount,
   getClaudeWslSelectionKey,
@@ -25,7 +26,7 @@ import {
   setSelectedClaudeAccountIdForTarget,
   type ClaudeAccountSelectionTarget
 } from './runtime-selection'
-import { hostSystemDefaultUsageId } from '../../../shared/agent-accounts/host-system-default-usage'
+import { CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE } from '../../../shared/agent-accounts/claude/claude-sign-in-link'
 import {
   accountHoldsNoLogin,
   claudeSelectionApplier,
@@ -35,9 +36,6 @@ import {
   observedClaudeManagedLogin,
   savedClaudeManagedAccountSummary
 } from './observed-claude-managed-login'
-
-export const CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE =
-  'Sign in to this Claude account again before selecting it.'
 
 export const CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE =
   "Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again."
@@ -204,9 +202,16 @@ export class ClaudeAccountSelection {
     })
     await this.runtimeAuth.syncForCurrentSelection(target)
     this.rateLimits.evictInactiveClaudeCache(accountId)
-    this.refreshUsage(wasSelected ? accountId : undefined, target)
+    refreshClaudeAccountUsage(this.rateLimits, wasSelected ? accountId : undefined, target)
     this.rateLimits.deleteAccountReadings?.('claude', accountId)
     return this.list()
+  }
+
+  refreshUsage(
+    outgoingAccountId: string | null | undefined,
+    target: ClaudeAccountSelectionTarget | undefined
+  ): void {
+    refreshClaudeAccountUsage(this.rateLimits, outgoingAccountId, target)
   }
 
   /** Names only; the account's record, sign-in and selection stay untouched. */
@@ -263,22 +268,13 @@ export class ClaudeAccountSelection {
       activeClaudeManagedAccountIdsByRuntime: nextSelection
     })
     this.selectionApplied('moved')
-    // Keep System default's last reading on its row, as an outgoing saved account's is kept.
-    const usageAccountId = outgoingAccountId ?? hostSystemDefaultUsageId('claude', effectiveTarget)
-    this.refreshUsage(usageAccountId, effectiveTarget)
+    refreshClaudeAccountUsage(
+      this.rateLimits,
+      claudeUsageAccountId(outgoingAccountId, effectiveTarget),
+      effectiveTarget,
+      beforeCommit ? { skipFetch: true } : undefined
+    )
     return this.list()
-  }
-
-  /** Usage failures must not undo account changes. */
-  refreshUsage(
-    outgoingAccountId: string | null | undefined,
-    target: ClaudeAccountSelectionTarget | undefined
-  ): void {
-    void this.rateLimits
-      .refreshForClaudeAccountChange(outgoingAccountId ?? undefined, target)
-      .catch((error: unknown) =>
-        console.warn('[claude-accounts] Usage unavailable after account change:', error)
-      )
   }
 
   findAccount(accountId: string): ClaudeManagedAccount | undefined {

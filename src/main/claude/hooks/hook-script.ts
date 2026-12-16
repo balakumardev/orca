@@ -45,6 +45,8 @@ export function getManagedScript(
     decidesPreToolUse?: boolean
     // Claude Code itself, on the local host only: its listener gates a daemon job's hooks (SSH and WSL do not).
     admitClaudeJobHooks?: boolean
+    /** Spool tool events only for the WSL guest relay hand-over path. */
+    spoolToolEvents?: boolean
   } = {}
 ): string {
   const source = options.source ?? 'claude'
@@ -88,7 +90,9 @@ export function getManagedScript(
     ...(decides ? buildPosixClaudeDecisionModeLines() : []),
     ...(options.skipWhenGrokImportsClaude ? buildPosixGrokReplayGuardLines() : []),
     ...(options.skipWhenCursorImportsClaude ? buildPosixCursorReplayGuardLines() : []),
-    ...buildPosixHookSpoolLines(source),
+    ...buildPosixHookSpoolLines(source, undefined, {
+      spoolToolEvents: options.spoolToolEvents === true
+    }),
     ...(options.skipWhenDevinImportsClaude
       ? [
           // Devin imports Claude hooks; skip duplicate posts to preserve Devin attribution.

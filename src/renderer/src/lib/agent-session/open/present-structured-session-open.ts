@@ -30,6 +30,7 @@ export type StructuredSessionOpenFeedback = {
   unavailable: (agent?: string, context?: ChatOpenUnavailable) => void
   gone: (agent?: string) => void
   hostCannotOpen: (agent?: string) => void
+  ended?: (agent?: string) => void
   terminalGone?: () => void
   notLocated?: (agent?: string) => void
 }
@@ -46,6 +47,8 @@ export const structuredSessionOpenFeedbackText = {
       'auto.lib.activateAiVaultStructuredSession.hostCannotOpen',
       "This chat can't be reopened until Orca is updated."
     ),
+  permissionDenied: () =>
+    translate('auto.lib.activateAiVaultStructuredSession.permissionDenied', 'Permission denied.'),
   notLocated: (agent?: string) =>
     agent
       ? translate(
@@ -125,6 +128,12 @@ export function presentDesktopStructuredSession(
                 'The worktree was deleted.'
               )
       )
+    } else if (
+      deps.ended &&
+      (result.failure.reason === 'gone' ||
+        (result.failure.reason === 'unknown' && source.kind === 'sender'))
+    ) {
+      deps.ended(agent)
     } else if (result.failure.reason === 'gone') {
       if (result.failure.surface === 'terminal') {
         const terminalGone = deps.terminalGone ?? showAgentPaneUnavailable
@@ -133,7 +142,11 @@ export function presentDesktopStructuredSession(
         deps.gone(agent)
       }
     } else if (result.failure.reason === 'unsupported') {
-      deps.hostCannotOpen(agent)
+      if (result.failure.code === 'forbidden') {
+        toast.error(structuredSessionOpenFeedbackText.permissionDenied())
+      } else {
+        deps.hostCannotOpen(agent)
+      }
     } else if (result.failure.reason === 'unknown' && source.kind === 'sender') {
       // The host answered and found no chat or terminal for this agent: no session is pending.
       if (deps.notLocated) {

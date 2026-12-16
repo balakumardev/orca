@@ -77,7 +77,15 @@ export function LidClosedAwakeSetting(): React.JSX.Element | null {
     <SearchableSetting
       title={title}
       description={description}
-      keywords={['awake', 'sleep', 'lid', 'closed', 'battery', 'clamshell', 'caffeinate']}
+      keywords={[
+        t('lidAwake.keywordAwake', 'awake'),
+        t('lidAwake.keywordSleep', 'sleep'),
+        t('lidAwake.keywordLid', 'lid'),
+        t('lidAwake.keywordClosed', 'closed'),
+        t('lidAwake.keywordBattery', 'battery'),
+        t('lidAwake.keywordClamshell', 'clamshell'),
+        t('lidAwake.keywordCaffeinate', 'caffeinate')
+      ]}
     >
       <SettingsSwitchRow
         label={title}

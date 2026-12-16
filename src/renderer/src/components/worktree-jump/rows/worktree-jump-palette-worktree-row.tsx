@@ -1,5 +1,5 @@
 import type React from 'react'
-import { Folder } from 'lucide-react'
+import { Folder, Server, ServerOff } from 'lucide-react'
 import { CommandItem } from '@/components/ui/command'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { paletteKindIconClass, paletteKindItemProps } from '@/components/cmd-j/palette-kind-tones'
@@ -12,13 +12,10 @@ import {
   resolveWorktreeDisplayName
 } from '@/lib/workspace/display/worktree-default-display-name'
 import { useTranslate } from '@/i18n/use-translate'
-import {
-  getRepoExecutionHostId,
-  isRuntimeOwnedSshTargetId,
-  toSshExecutionHostId
-} from '../../../../../shared/execution-host/execution-host'
+import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { isFolderRepo } from '../../../../../shared/repository/repo-kind'
 import { projectGroupIdFromRepoId } from '../../../../../shared/folder-workspaces/folder-workspace-worktree'
+import { useWorktreeHostConnection } from '@/lib/workspace/ownership/worktree-host-connection-phase'
 import {
   isPaletteCurrentWorktree,
   getPaletteWorktreeExecutionHostId,
@@ -35,6 +32,11 @@ import {
   HighlightedText,
   PaletteHostBadgeChip
 } from './worktree-jump-palette-row-content'
+import { WindowMarkerBadge } from '@/components/window-ownership/WindowMarkerBadge'
+import {
+  getWorkspaceMarkerWindowKey,
+  useWindowOwnershipIndex
+} from '@/lib/workspace/ownership/window-ownership-index'
 
 export function WorktreeJumpPaletteWorktreeRow({
   entry,
@@ -43,7 +45,25 @@ export function WorktreeJumpPaletteWorktreeRow({
 }: {
   entry: WorktreePaletteItem
   renderKey: string
-  controller: WorktreeJumpPaletteController
+  controller: Pick<
+    WorktreeJumpPaletteController,
+    | 'repoMap'
+    | 'repoByHostIdentity'
+    | 'activeWorktreeId'
+    | 'activeWorkspaceExecutionHostId'
+    | 'hostOptions'
+    | 'hostFilterActive'
+    | 'hasQuery'
+    | 'lastVisitedAtByWorktreeId'
+    | 'paletteNowMs'
+    | 'handleSelectItem'
+  > &
+    Partial<
+      Pick<
+        WorktreeJumpPaletteController,
+        'commandSelectedItemId' | 'repos' | 'taskSourceUrl' | 'workspaces'
+      >
+    >
 }): React.JSX.Element {
   const t = useTranslate()
   const { repoMap, activeWorktreeId, hostOptions, hostFilterActive, handleSelectItem } = controller
@@ -67,15 +87,15 @@ export function WorktreeJumpPaletteWorktreeRow({
     controller.paletteNowMs,
     t
   )
-  const sshConnectionId =
-    repo?.connectionId && !isRuntimeOwnedSshTargetId(repo.connectionId) ? repo.connectionId : null
   const isFolderWorkspace =
     projectGroupIdFromRepoId(worktree.repoId) !== null || (repo ? isFolderRepo(repo) : false)
-  const hostBadge = getPaletteHostBadge(
-    getPaletteWorktreeExecutionHostId(worktree) ?? (repo && getRepoExecutionHostId(repo)),
-    hostOptions,
-    hostFilterActive
-  )
+  const executionHostId =
+    getPaletteWorktreeExecutionHostId(worktree) ?? (repo ? getRepoExecutionHostId(repo) : null)
+  const hostConnection = useWorktreeHostConnection(worktree.id, { executionHostId })
+  const isSshDisconnected = hostConnection.phase === 'unavailable'
+  const hostBadge = getPaletteHostBadge(executionHostId, hostOptions, hostFilterActive)
+  const ownershipIndex = useWindowOwnershipIndex()
+  const markerWindowKey = getWorkspaceMarkerWindowKey(worktree.id, executionHostId, ownershipIndex)
 
   return (
     <CommandItem
@@ -92,12 +112,22 @@ export function WorktreeJumpPaletteWorktreeRow({
         <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
-              {!hostBadge && sshConnectionId ? (
-                <PaletteHostBadgeChip
-                  badge={{ hostId: toSshExecutionHostId(sshConnectionId), label: sshConnectionId }}
-                  iconOnly
-                />
-              ) : null}
+              {hostConnection.targetId && (
+                <span
+                  aria-label={
+                    isSshDisconnected
+                      ? t('auto.components.WorktreeJumpPalette.63c2be1914', 'SSH disconnected')
+                      : t('auto.components.WorktreeJumpPalette.34c8fbb46e', 'SSH remote')
+                  }
+                  className="shrink-0 inline-flex items-center"
+                >
+                  {isSshDisconnected ? (
+                    <ServerOff className="size-3.5 text-destructive" aria-hidden="true" />
+                  ) : (
+                    <Server className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  )}
+                </span>
+              )}
               {isFolderWorkspace ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -171,6 +201,7 @@ export function WorktreeJumpPaletteWorktreeRow({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            {markerWindowKey ? <WindowMarkerBadge windowKey={markerWindowKey} /> : null}
             <PaletteHostBadgeChip badge={hostBadge} />
             {repoName && (
               <span className="inline-flex max-w-[180px] items-center gap-1.5 rounded-md border border-border bg-muted px-2 py-1 text-[11px] font-semibold leading-none text-foreground">

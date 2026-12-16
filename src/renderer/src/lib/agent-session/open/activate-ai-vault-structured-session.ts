@@ -149,6 +149,7 @@ export async function activateAiVaultStructuredSession(
 
 type DesktopStructuredSessionOpenOptions = {
   target?: RuntimeClientTarget
+  pairedServer?: string
   deps?: StructuredSessionActivationDeps
   locate?: StructuredSessionOpenDeps['locate']
   feedback?: StructuredSessionOpenFeedback
@@ -202,7 +203,7 @@ async function openDesktopStructuredSessionWhileCurrent(
       if (groupMember) {
         return
       }
-      pairedServer = pairedServerToAsk(answer, owner)
+      pairedServer = pairedServerToAsk(answer, owner, options.pairedServer)
       if (!pairedServer) {
         presentDesktopStructuredSession(
           answer,
@@ -237,7 +238,7 @@ async function openDesktopStructuredSessionWhileCurrent(
   return openOnPairedServer(pairedServer, agent, base, (host, onServer) =>
     openDesktopStructuredSessionWhileCurrent(
       source,
-      { ...options, locate: undefined, target: host, feedback: onServer },
+      { ...options, pairedServer: undefined, locate: undefined, target: host, feedback: onServer },
       current
     )
   )

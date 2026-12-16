@@ -1,4 +1,4 @@
-import { shallow } from 'zustand/shallow'
+import { shallow } from '@/store/shallow'
 import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import { subscribeTranslationResourceVersion } from '@/i18n/translation-resource-version'
@@ -18,11 +18,14 @@ import { buildAgentPaneThreads, createAgentPaneThreadReuseCache } from './activi
 import type { AgentPaneThread } from './activity-thread-types'
 import { publishActivityThreadChanges } from './activity-thread-change-feed'
 import { attachActivityPresence } from './activity-presence-inputs'
+import { withActivityPresence } from './activity-projection-presence'
+import { sameActivityBuildInputs as sameBuildInputs } from './activity-thread-build-inputs'
 import {
   releaseInboxOverflowThreads,
   withInboxOverflowThreads
 } from './activity-inbox-overflow-threads'
 import {
+  activityProjectionSubscriptionKeys,
   activityEventsArgsFromStoreData,
   releaseActivityTabProjection,
   sameActivityProjectionStoreInputs,
@@ -132,7 +135,7 @@ function releaseAll(): void {
 function attach(): () => void {
   chatNames = getStructuredChatTabNames()
   const stops = [
-    useAppStore.subscribe((next, prev) => {
+    useAppStore.subscribeKeys(activityProjectionSubscriptionKeys, (next, prev) => {
       if (!sameActivityProjectionStoreInputs(prev, next)) {
         notify()
       }
@@ -216,26 +219,16 @@ function readInputs(): ActivityThreadInputs {
   return currentInputs
 }
 
-function sameBuildInputs(a: ActivityThreadInputs, b: ActivityThreadInputs): boolean {
-  return (
-    a.storeData === b.storeData &&
-    a.agentStatusEpoch === b.agentStatusEpoch &&
-    a.chatNames === b.chatNames &&
-    a.scope === b.scope
-  )
-}
-
 function projectActivityEvents(inputs: ActivityThreadInputs): ActivityEventsBuild {
   if (eventsProjection && sameBuildInputs(eventsProjection.inputs, inputs)) {
     return eventsProjection.build
   }
   // Global history caps affect live-thread unread and search state; agentStatusEpoch rebuilds on freshness expiry.
   const build = buildActivityEvents(
-    {
-      ...activityEventsArgsFromStoreData(inputs.storeData, inputs.chatNames, Date.now()),
-      // Presence outranks a restored status only through the builder's own presence pass.
-      ...inputs.storeData.presence
-    },
+    withActivityPresence(
+      activityEventsArgsFromStoreData(inputs.storeData, inputs.chatNames, Date.now()),
+      inputs.storeData
+    ),
     eventBuildCache
   )
   eventsProjection = { inputs, build }

@@ -10,6 +10,7 @@ import { hasStructuredAgentSessionProcesses } from '../../runtime/agent-session/
 import { isDevParentShutdownRequested } from '../../startup/configure-process'
 import { mainProcessState as state } from '../../startup/main-process-state'
 import { quitProcess } from '../../startup/quit/process-quit-request'
+import { mainWindow } from '../../window/app-window-registry'
 import { prepareRendererForUpdate } from '../../window/renderer-relays/native-unload-coordinator'
 import { configureSourceUpdateHandoff, SourceUpdateHandoff } from './source-update-handoff'
 import { holdSourceUpdateSessionStarts } from './source-update-session-admission'
@@ -52,7 +53,7 @@ export function installSourceUpdateHandoff(): void {
         )
       },
       prepareCheckpoint: async () => {
-        const window = state.mainWindow
+        const window = mainWindow()
         if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
           return null
         }

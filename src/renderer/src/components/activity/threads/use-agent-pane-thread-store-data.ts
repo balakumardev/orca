@@ -1,10 +1,15 @@
+import {
+  SEAM_TAB_MAP_FIELDS,
+  SEAM_SCOPED_TAB_RECORD_FIELDS
+} from '@/store/workspace-layout/seam-record-fields'
 import { selectVisibleAgentOrchestration } from '@/runtime/agent-orchestration/visible-agent-orchestration'
 import { sameStructuredAgentSessionOwnerInputs } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
+import { workspaceOwnerKeys } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import {
   getStructuredAgentSessionTabs,
   type StructuredTab
 } from '@/components/native-chat/session/status/structured-agent-session-tabs'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { getIndexedRepoMap } from '@/store/repos/repository-catalog-index'
 import { getIndexedWorktreeMap } from '@/store/slices/worktrees/listing/worktree-catalog-index'
 import type { AppState } from '@/store/types'
@@ -14,6 +19,7 @@ import {
 } from '../../../../../shared/execution-host/execution-host'
 import { advanceActivityTabs, type ActivityTabProjection } from '../events/activity-tab-projection'
 import {
+  activityPresenceStoreKeys,
   selectActivityPresenceInputs,
   type ActivityPresenceInputs
 } from './activity-presence-inputs'
@@ -62,7 +68,7 @@ export type AgentPaneThreadsStoreData = AllAgentPaneThreadsStoreData & {
 
 /** Focused-host fallback for the scope filter and row actions; the unscoped list never reads it. */
 export function useAgentPaneThreadsDefaultHostId(): ExecutionHostId {
-  return useAppStore((s) => getSettingsFocusedExecutionHostId(s.settings))
+  return useAppStoreKey('settings', (settings) => getSettingsFocusedExecutionHostId(settings))
 }
 
 // Window-wide so every consumer passes the same tab identities to the shared Activity projection.
@@ -86,24 +92,41 @@ function selectActivityTabs(raw: AppState['unifiedTabsByWorktree']): ActivityTab
   return projected
 }
 
-/** Zero-allocation gate covering every AppState field read by the Activity thread projection. */
+export const activityProjectionKeys: readonly (keyof AppState)[] = [
+  'agentStatusEpoch',
+  'agentStatusByPaneKey',
+  'runtimeAgentOrchestrationByPaneKey',
+  'remoteAgentOrchestrationByHost',
+  'migrationUnsupportedByPtyId',
+  ...SEAM_TAB_MAP_FIELDS,
+  SEAM_SCOPED_TAB_RECORD_FIELDS[0],
+  'floatingWorkspacePath',
+  'getKnownWorktreeById',
+  'acknowledgedAgentsByPaneKey',
+  'activityClearedAtByPaneKey',
+  'acknowledgeAgents',
+  'unacknowledgeAgents',
+  ...workspaceOwnerKeys
+]
+
+/**
+ * The keys the projection subscribes to: its own inputs plus the presence inputs. Presence only counts panes whose
+ * process names an agent, so a decorative title must wake the projection (for `selectActivityPresenceInputs` to
+ * decide) without by itself meaning the inputs changed; `sameActivityProjectionStoreInputs` keeps that narrowing.
+ */
+export const activityProjectionSubscriptionKeys: readonly (keyof AppState)[] = [
+  ...activityProjectionKeys,
+  ...activityPresenceStoreKeys
+]
+
 export function sameActivityProjectionStoreInputs(a: AppState, b: AppState): boolean {
+  for (const key of activityProjectionKeys) {
+    if (a[key] !== b[key]) {
+      return false
+    }
+  }
+  // Terminal presence reads these, narrowed to panes whose process names an agent.
   return (
-    a.agentStatusEpoch === b.agentStatusEpoch &&
-    a.agentStatusByPaneKey === b.agentStatusByPaneKey &&
-    a.runtimeAgentOrchestrationByPaneKey === b.runtimeAgentOrchestrationByPaneKey &&
-    a.remoteAgentOrchestrationByHost === b.remoteAgentOrchestrationByHost &&
-    a.migrationUnsupportedByPtyId === b.migrationUnsupportedByPtyId &&
-    a.tabsByWorktree === b.tabsByWorktree &&
-    a.ptyIdsByTabId === b.ptyIdsByTabId &&
-    a.unifiedTabsByWorktree === b.unifiedTabsByWorktree &&
-    a.floatingWorkspacePath === b.floatingWorkspacePath &&
-    a.getKnownWorktreeById === b.getKnownWorktreeById &&
-    a.acknowledgedAgentsByPaneKey === b.acknowledgedAgentsByPaneKey &&
-    a.activityClearedAtByPaneKey === b.activityClearedAtByPaneKey &&
-    a.acknowledgeAgents === b.acknowledgeAgents &&
-    a.unacknowledgeAgents === b.unacknowledgeAgents &&
-    // Terminal presence reads these, narrowed to panes whose process names an agent.
     selectActivityPresenceInputs(a) === selectActivityPresenceInputs(b) &&
     sameStructuredAgentSessionOwnerInputs(a, b)
   )
