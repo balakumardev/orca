@@ -9,6 +9,17 @@ import {
   type NativeAgentPresence
 } from './activity-native-agent-presence'
 
+/**
+ * Top-level store keys idle presence reads (fork `activity-presence`): the Activity projection subscribes by key
+ * (upstream `subscribeKeys`), so a change to one of these that is not in the subscription would never wake it.
+ */
+export const activityPresenceStoreKeys = [
+  'paneForegroundAgentByPaneKey',
+  'terminalLayoutsByTabId',
+  'runtimePaneTitlesByTabId',
+  'runtimeStatusByEnvironmentId'
+] as const
+
 /** Everything idle presence reads beyond the status map; the names match the event builder's arguments. */
 export type ActivityPresenceInputs = ActivityTerminalPresenceInputs & {
   nativeAgentPresenceByPaneKey: NativeAgentPresence

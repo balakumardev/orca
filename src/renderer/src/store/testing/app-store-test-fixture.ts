@@ -1,5 +1,6 @@
 import { withStatusTransaction } from '../status-transaction/status-transaction-boundary'
-import { create, type StateCreator } from 'zustand'
+import type { StateCreator } from 'zustand'
+import { createChunkedStore } from '../create-chunked-store'
 import type { AppState } from '../types'
 
 import { createRepoSlice } from '../repos/create-repo-slice'
@@ -73,7 +74,7 @@ export function createTestStore(
   // Why: the session generation is module state; a shared test worker would carry another file's bumps into this store.
   resetProviderRuntimeSessionGenerationForTests()
   // Why the record middleware: views of one file share a record only through it, as in the app.
-  return create<AppState>()(
+  return createChunkedStore<AppState>()(
     withTestStorePolicies(
       (...a) => ({
         ...createRepoSlice(...a),

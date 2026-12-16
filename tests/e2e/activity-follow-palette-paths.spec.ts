@@ -81,6 +81,8 @@ async function openPalette(page: Page): Promise<Locator> {
   await page.evaluate(() => window.__store?.getState().openModal('worktree-palette'))
   const dialog = page.getByRole('dialog', { name: 'Jump to...' })
   await expect(dialog).toBeVisible()
+  // Cmd+J loads on demand (upstream #69925): the first open shows a skeleton until the palette chunk lands.
+  await expect(dialog.locator('[cmdk-item]').first()).toBeVisible()
   return dialog
 }
 

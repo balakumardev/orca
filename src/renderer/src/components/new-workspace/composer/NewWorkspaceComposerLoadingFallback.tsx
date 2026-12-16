@@ -9,16 +9,23 @@ import {
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store/index'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions } from '@/store/actions'
+import { composerAutoSubmitDialogProps } from '../composer-auto-submit-open'
+import type { ComposerModalData } from './composer-modal-data'
 
 /** Focus-owning dialog shell shown while the lazy Create modal chunk loads so keystrokes never leak into a focused terminal. */
 export function NewWorkspaceComposerLoadingFallback(): React.JSX.Element {
   const t = useTranslate()
   const closeModal = appStoreActions.closeModal
+  // A hidden Cmd+J open must cast nothing while the chunk loads, as the resolved dialog does.
+  const modalData: ComposerModalData | undefined = useAppStoreKey('modalData')
+  const { dialog, content } = composerAutoSubmitDialogProps(modalData)
 
   return (
-    <Dialog open onOpenChange={(open) => !open && closeModal()}>
+    <Dialog open {...dialog} onOpenChange={(open) => !open && closeModal()}>
       <DialogContent
+        {...content}
         className="flex max-h-[min(85vh,720px)] flex-col overflow-hidden sm:max-w-lg"
         onOpenAutoFocus={(event) => {
           // Focus the dialog surface rather than the Close button so early Enter/Space never dismisses it.

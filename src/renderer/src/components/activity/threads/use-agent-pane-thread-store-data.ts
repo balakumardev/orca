@@ -19,6 +19,7 @@ import {
 } from '../../../../../shared/execution-host/execution-host'
 import { advanceActivityTabs, type ActivityTabProjection } from '../events/activity-tab-projection'
 import {
+  activityPresenceStoreKeys,
   selectActivityPresenceInputs,
   type ActivityPresenceInputs
 } from './activity-presence-inputs'
@@ -105,7 +106,9 @@ export const activityProjectionKeys: readonly (keyof AppState)[] = [
   'activityClearedAtByPaneKey',
   'acknowledgeAgents',
   'unacknowledgeAgents',
-  ...workspaceOwnerKeys
+  ...workspaceOwnerKeys,
+  // fork `activity-presence`: the projection subscribes by key, so presence inputs must be listed here to wake it.
+  ...activityPresenceStoreKeys
 ]
 
 export function sameActivityProjectionStoreInputs(a: AppState, b: AppState): boolean {
