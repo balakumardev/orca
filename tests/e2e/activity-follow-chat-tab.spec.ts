@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
   existsSync,
@@ -30,11 +29,6 @@ import {
 import { readSelectedAgentIndex, showActivityPane } from './helpers/activity-sidebar'
 import { buildFakeAgentCommandOverride } from './agents/session-fixtures/fake-agent-command-override'
 import { resolveCliCommand } from '../../src/shared/shell/command-resolution/node-cli-command-resolution'
-import { createOrcaSessionId } from '../../src/shared/agent-session/identity/orca-session-address'
-import {
-  createStructuredAgentSessionOperationId,
-  structuredAgentSessionCreateFingerprint
-} from '../../src/shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
 
 // Skip Windows until the POSIX stub wrapper has a verified .cmd equivalent.
 const SUPPORTED = process.platform !== 'win32'
@@ -116,36 +110,14 @@ const test = base.extend<{ claudeStub: ClaudeStub }>({
   }
 })
 
-/** Creates a chat the way the CLI or a paired phone does: on the host, not in the window. */
-async function createChatOnHost(page: Page, worktreeId: string): Promise<string> {
-  const sessionId = createOrcaSessionId(randomUUID)
-  const worktree = `id:${worktreeId}`
-  const params = {
-    envelope: {
-      sessionId,
-      clientOperationId: createStructuredAgentSessionOperationId(randomUUID),
-      expectedRuntimeFence: null,
-      payloadFingerprint: structuredAgentSessionCreateFingerprint({
-        sessionId,
-        worktree,
-        agent: 'claude'
-      })
-    },
-    worktree,
-    agent: 'claude'
-  }
-  const reply = await page.evaluate(
-    (p) => window.api.runtime.call({ method: 'agentSession.create', params: p }),
-    params
-  )
-  expect(reply, JSON.stringify(reply)).toMatchObject({ ok: true })
-  return sessionId
-}
-
-/** Open a chat tab driven by the Claude stub and focus its composer. */
+/**
+ * Open a chat tab driven by the Claude stub and focus its composer.
+ * Goes through the tab bar's New tab menu, like a user: since v1.4.311 main owns the layout and a
+ * window-placed tab only appears once the window places it, so a bare host create never shows up.
+ */
 async function openStubChat(page: Page, claudeCommand: string) {
   await waitForSessionReady(page)
-  const worktreeId = await waitForActiveWorktree(page)
+  await waitForActiveWorktree(page)
   await page.evaluate(async (command) => {
     await window.__store?.getState().updateSettings({
       nativeChatProviders: { claude: true, codex: true },
@@ -153,19 +125,31 @@ async function openStubChat(page: Page, claudeCommand: string) {
       agentCmdOverrides: { claude: command }
     })
   }, buildFakeAgentCommandOverride(claudeCommand))
-  const sessionId = await createChatOnHost(page, worktreeId)
-  const readTabId = () =>
-    page.evaluate(
-      ({ worktreeId, sessionId }) =>
-        window.__store
-          ?.getState()
-          .unifiedTabsByWorktree[worktreeId]?.find((tab) => tab.entityId === sessionId)?.id,
-      { worktreeId, sessionId }
-    )
-  await expect.poll(readTabId, { timeout: 30_000 }).toBeTruthy()
-  const tab = page.locator(`[data-testid="sortable-tab"][data-tab-id="${await readTabId()}"]`)
-  await tab.click()
+  const chatsBefore = await page.evaluate(
+    (id) =>
+      (window.__store?.getState().unifiedTabsByWorktree[id] ?? []).filter(
+        (tab) => tab.contentType === 'agent-session'
+      ).length,
+    await waitForActiveWorktree(page)
+  )
+  await page.getByRole('button', { name: 'New tab', exact: true }).last().click({ force: true })
+  const claudeItem = page.getByRole('menuitem', { name: /^Claude(?:\s|$)/ }).first()
+  await expect(claudeItem).toBeVisible({ timeout: 30_000 })
+  await claudeItem.click({ force: true })
   const chat = page.locator('[data-native-chat-root="true"]')
+  await expect(chat).toBeVisible({ timeout: 30_000 })
+  // The chat tab the menu opened: the worktree's newest agent-session tab.
+  const readTabId = () =>
+    page.evaluate((before) => {
+      const state = window.__store?.getState()
+      const tabs = state?.unifiedTabsByWorktree[state.activeWorktreeId ?? ''] ?? []
+      const chatTabs = tabs.filter((tab) => tab.contentType === 'agent-session')
+      return chatTabs.length > before ? chatTabs.at(-1)?.id : undefined
+    }, chatsBefore)
+  await expect.poll(readTabId, { timeout: 30_000 }).toBeTruthy()
+  const tabId = await readTabId()
+  const tab = page.locator(`[data-testid="sortable-tab"][data-tab-id="${tabId}"]`)
+  await tab.click()
   const composer = chat.getByRole('textbox')
   await composer.click()
   return {
