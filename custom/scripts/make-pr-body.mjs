@@ -13,6 +13,7 @@ import { basename, dirname } from 'node:path'
 import { keyLeakReport, roundPairs } from './pr-body-key-leaks.mjs'
 import { modelEditsReport } from './pr-body-model-edits.mjs'
 import { repairEditsCaveats } from './pr-body-repair-edits.mjs'
+import { gateJobReport } from './pr-body-gate-job.mjs'
 
 const args = process.argv.slice(2)
 const opt = (name) => {
@@ -251,45 +252,20 @@ const summary = {
   manual: `NEEDS A MANUAL MERGE: ${facts.unresolved_files?.length ?? 0} file(s) are still unresolved and are committed WITH conflict markers on purpose. This PR cannot be merged as it stands.`
 }[state]
 
-// ---- the chosen round's gate JOB result (GATES_RESULT/GATES_FAILED, "0=x 1=y", from the workflow) ---------------------
-// A gate job that was abandoned (no runner), cancelled or crashed leaves gates.json with zero failed gates (its e2e job never
-// ran) or no gates.json at all, yet it is NOT green. The job result and its `failed` output decide, the same rule land uses
-// (result == success and failed is the number 0). Without those variables (older callers, tests that render facts only) the
-// gates.json files alone decide, exactly as before. An unresolved merge is a [needs manual merge] draft already.
-const GATE_ROUND = (process.env.ROUND || '').trim()
-const gateResultEnv = process.env.GATES_RESULT
-const gateJobResult = GATE_ROUND ? (roundPairs(gateResultEnv)[GATE_ROUND] ?? '') : ''
-const gateJobFailed = GATE_ROUND ? (roundPairs(process.env.GATES_FAILED)[GATE_ROUND] ?? '') : ''
-const gateJobKnown =
-  Boolean(GATE_ROUND) && gateResultEnv !== undefined && gateResultEnv.trim() !== ''
-const gateJobFailedZero = /^\d+$/.test(gateJobFailed) && Number(gateJobFailed) === 0
-const gateJobIncomplete =
-  gateJobKnown && !unresolved && (gateJobResult !== 'success' || !gateJobFailedZero)
-const gatesNotGreen = failedGates.length > 0 || gateJobIncomplete
-const gateWord = (v) => v.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40) || 'none'
-const gateJobWhy =
-  gateJobResult === 'success'
-    ? /^\d+$/.test(gateJobFailed)
-      ? 'the job reported failed gates'
-      : 'it reported no failed-gate count'
-    : 'a runner was probably lost, or the job was cancelled or crashed'
+// ---- the chosen round's gate JOB result (GATES_RESULT/GATES_FAILED, "0=x 1=y", from the workflow): see pr-body-gate-job.mjs.
+const gateJob = gateJobReport(process.env, { unresolved, failedGates })
 
 // ---- title / draft / labels --------------------------------------------------------------------------------
 let title = process.env.PR_TITLE || `Sync upstream ${tag}`
 if (state === 'manual') {
   title = `[needs manual merge] ${title}`
-} else if (gatesNotGreen) {
+} else if (gateJob.notGreen) {
   title = `[gates failed] ${title}`
 }
-const draft = isTest || state === 'manual' || gatesNotGreen
-const caveats = [...(facts.caveats ?? [])]
+const draft = isTest || state === 'manual' || gateJob.notGreen
+const caveats = [...(facts.caveats ?? []), ...gateJob.caveats]
 
 // ---- automatic caveats --------------------------------------------------------------------------------------
-if (gateJobIncomplete) {
-  caveats.push(
-    `The gates of round ${GATE_ROUND} did not finish green: job result '${gateWord(gateJobResult)}', failed gates '${gateWord(gateJobFailed)}' (${gateJobWhy}). The gate table below shows only what ran; this PR stays a draft until a run reports the gates green.`
-  )
-}
 if (!gatesRan) {
   caveats.push(
     `No gates were run on this candidate${state === 'manual' ? ' (an unresolved merge is not worth testing).' : '.'}`
@@ -557,9 +533,7 @@ const checklist = [
   'Check the customization footprint table: a changed row means upstream moved code our patches sit on.',
   failedGates.length > 0
     ? 'Look at every failed gate output before anything else.'
-    : gateJobIncomplete
-      ? `The gates of round ${GATE_ROUND} did not finish reporting; wait for or trigger a run that reports them green.`
-      : 'Gates are green; they are scripts, not opinions.',
+    : gateJob.checklistItem || 'Gates are green; they are scripts, not opinions.',
   agentResolved.length > 0
     ? 'Read the agent-resolved files in full. A model decided those hunks.'
     : null,
@@ -638,9 +612,6 @@ const upstreamLink =
 const compareLink = facts.tag_is_release
   ? `https://github.com/stablyai/orca/compare/${oldTag}...${tag}`
   : ''
-const gateJobNote = gateJobIncomplete
-  ? `_The gates job of round ${GATE_ROUND} did not finish green (job result \`${gateWord(gateJobResult)}\`, failed gates \`${gateWord(gateJobFailed)}\`): the table shows only the gates that reported._\n\n`
-  : ''
 const body = `${leakBanner}**Merge with a MERGE COMMIT (squash is disabled). ${releaseSentence}**
 ${testNote}
 ## ${state === 'manual' ? 'Needs a manual merge' : 'Upstream sync'}: ${tag}
@@ -661,7 +632,7 @@ ${caveats.length > 0 ? caveats.map((c) => `- ${c}`).join('\n') : '- None found b
 
 Real exit codes from \`custom/scripts/run-gates.sh\`, run by a script on the merge commit (not by a model).
 
-${gateJobNote}${gatesTable}
+${gateJob.tableNote}${gatesTable}
 ${failTails}
 
 ## Conflicted files
@@ -700,7 +671,7 @@ writeFileSync(
     labels,
     title,
     gates_status:
-      state === 'manual' || gatesNotGreen ? 'failure' : !gatesRan ? 'pending' : 'success',
+      state === 'manual' || gateJob.notGreen ? 'failure' : !gatesRan ? 'pending' : 'success',
     gates_failed: failedGates.map((g) => g.id),
     unresolved,
     body_chars: body.length
