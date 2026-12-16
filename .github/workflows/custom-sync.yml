@@ -417,6 +417,10 @@ jobs:
           merge-multiple: true
       - name: Choose the candidate
         id: pick
+        env:
+          # What each round's gates job really did: a job that never finished green (abandoned, cancelled, crashed) is not green.
+          GATES_RESULT: ${{ format('0={0} 1={1} 2={2} 3={3}', needs.gates0.result, needs.gates1.result, needs.gates2.result, needs.gates3.result) }}
+          GATES_FAILED: ${{ format('0={0} 1={1} 2={2} 3={3}', needs.gates0.outputs.failed, needs.gates1.outputs.failed, needs.gates2.outputs.failed, needs.gates3.outputs.failed) }}
         run: bash "$GITHUB_WORKSPACE/tools/custom/scripts/pick-round.sh" "$RUNNER_TEMP/all"
       - name: Load the candidate merge
         working-directory: repo
@@ -437,6 +441,10 @@ jobs:
           AGENT_KEY_LEAKS: ${{ format('1={0} 2={1} 3={2}', needs.agent1.outputs.key_leaks, needs.agent2.outputs.key_leaks, needs.agent3.outputs.key_leaks) }}
           # Which round-N artifacts exist: a round whose leak check did not finish and that uploaded nothing is told apart from one that did.
           ROUNDS_DIR: ${{ runner.temp }}/all
+          ROUND: ${{ steps.pick.outputs.round }}
+          # The chosen round's gates job result and `failed` output (a job that never finished green is a failure, not green).
+          GATES_RESULT: ${{ format('0={0} 1={1} 2={2} 3={3}', needs.gates0.result, needs.gates1.result, needs.gates2.result, needs.gates3.result) }}
+          GATES_FAILED: ${{ format('0={0} 1={1} 2={2} 3={3}', needs.gates0.outputs.failed, needs.gates1.outputs.failed, needs.gates2.outputs.failed, needs.gates3.outputs.failed) }}
           PR_TITLE: ${{ needs.detect.outputs.title }}
           RELEASE_URL: ${{ needs.detect.outputs.release_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

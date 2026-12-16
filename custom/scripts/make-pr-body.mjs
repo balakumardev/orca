@@ -13,6 +13,7 @@ import { basename, dirname } from 'node:path'
 import { keyLeakReport, roundPairs } from './pr-body-key-leaks.mjs'
 import { modelEditsReport } from './pr-body-model-edits.mjs'
 import { repairEditsCaveats } from './pr-body-repair-edits.mjs'
+import { gateJobReport } from './pr-body-gate-job.mjs'
 
 const args = process.argv.slice(2)
 const opt = (name) => {
@@ -251,15 +252,18 @@ const summary = {
   manual: `NEEDS A MANUAL MERGE: ${facts.unresolved_files?.length ?? 0} file(s) are still unresolved and are committed WITH conflict markers on purpose. This PR cannot be merged as it stands.`
 }[state]
 
+// ---- the chosen round's gate JOB result (GATES_RESULT/GATES_FAILED, "0=x 1=y", from the workflow): see pr-body-gate-job.mjs.
+const gateJob = gateJobReport(process.env, { unresolved, failedGates })
+
 // ---- title / draft / labels --------------------------------------------------------------------------------
 let title = process.env.PR_TITLE || `Sync upstream ${tag}`
 if (state === 'manual') {
   title = `[needs manual merge] ${title}`
-} else if (failedGates.length > 0) {
+} else if (gateJob.notGreen) {
   title = `[gates failed] ${title}`
 }
-const draft = isTest || state === 'manual' || failedGates.length > 0
-const caveats = [...(facts.caveats ?? [])]
+const draft = isTest || state === 'manual' || gateJob.notGreen
+const caveats = [...(facts.caveats ?? []), ...gateJob.caveats]
 
 // ---- automatic caveats --------------------------------------------------------------------------------------
 if (!gatesRan) {
@@ -529,7 +533,7 @@ const checklist = [
   'Check the customization footprint table: a changed row means upstream moved code our patches sit on.',
   failedGates.length > 0
     ? 'Look at every failed gate output before anything else.'
-    : 'Gates are green; they are scripts, not opinions.',
+    : gateJob.checklistItem || 'Gates are green; they are scripts, not opinions.',
   agentResolved.length > 0
     ? 'Read the agent-resolved files in full. A model decided those hunks.'
     : null,
@@ -628,7 +632,7 @@ ${caveats.length > 0 ? caveats.map((c) => `- ${c}`).join('\n') : '- None found b
 
 Real exit codes from \`custom/scripts/run-gates.sh\`, run by a script on the merge commit (not by a model).
 
-${gatesTable}
+${gateJob.tableNote}${gatesTable}
 ${failTails}
 
 ## Conflicted files
@@ -667,7 +671,7 @@ writeFileSync(
     labels,
     title,
     gates_status:
-      state === 'manual' || failedGates.length > 0 ? 'failure' : !gatesRan ? 'pending' : 'success',
+      state === 'manual' || gateJob.notGreen ? 'failure' : !gatesRan ? 'pending' : 'success',
     gates_failed: failedGates.map((g) => g.id),
     unresolved,
     body_chars: body.length

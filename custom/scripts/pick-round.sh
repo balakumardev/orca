@@ -5,8 +5,9 @@
 # round-0 is what the merge job made without a model (clean, scripted, or an unresolved fallback). Rounds 1..3 are
 # agent attempts. Score = round_score in lib.sh: the number of failed gates; 1000 plus the number of files still carrying
 # conflict markers for an unresolved candidate (so the one that got further wins, not merely the later one), and 1000 for a
-# resolved one whose gates never reported; a round whose output contained the API key (its edits were discarded) scores
-# 100000 and loses to everything. Lowest score wins; on a tie the later round wins (it saw more information).
+# resolved one whose gates never reported or whose gate job did not finish green (GATES_RESULT/GATES_FAILED); a round whose
+# output contained the API key (its edits were discarded) scores 100000 and loses to everything. Lowest score wins; on a tie
+# the later round wins (it saw more information).
 # Outputs: round, round_dir, gates_dirs (space separated, may be empty), score. Also writes ALL_DIR/agent-rounds.json,
 # the union of every round's agent records, so the PR reports the cost of rounds that were not chosen too.
 # shellcheck source=lib.sh
