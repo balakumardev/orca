@@ -4,6 +4,7 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions } from '@/store/actions'
 import { useTranslate } from '@/i18n/use-translate'
 import { SidebarHeaderActions } from './sidebar-header-actions'
+import { cancelPendingProjectsReveal } from '../worktree-list/navigation/pending-reveal-inputs'
 import { SidebarSectionHeader } from '../SidebarSectionHeader'
 import { PROJECTS_SECTION_GROUP_KEY } from '../../../../../shared/sidebar-list/sections/group-keys'
 
@@ -14,6 +15,8 @@ type SidebarHeaderProps = {
   activityOptionsTarget?: React.Ref<HTMLDivElement>
   /** Rail on: Activity portals its row count here, after the title. */
   activityCountTarget?: React.Ref<HTMLSpanElement>
+  /** Rail on: the Activity badge portals here; no bell is rendered when unused. */
+  activityBadgeTarget?: React.Ref<HTMLSpanElement>
   /** Only with Bots present in main, or in popped-out windows where the header stays visible when folded. */
   collapsible?: boolean
   /** Enables dragging to reorder top-level sections; defaults to `collapsible`. */
@@ -68,7 +71,12 @@ const SidebarHeader = React.memo(function SidebarHeader({
           : t('sidebar.projectsSection.collapse', 'Collapse {{title}}', {
               title: sidebarTitle
             }),
-        onToggle: () => toggleCollapsedGroup(PROJECTS_SECTION_GROUP_KEY)
+        onToggle: () => {
+          if (!projectsCollapsed) {
+            cancelPendingProjectsReveal()
+          }
+          toggleCollapsedGroup(PROJECTS_SECTION_GROUP_KEY)
+        }
       }
     : undefined
 
@@ -80,12 +88,14 @@ const SidebarHeader = React.memo(function SidebarHeader({
       flushTop={flushTop}
       fold={fold}
       tourTarget={groupBy === 'repo' && !inboxShowing ? 'projects-collapse-all' : undefined}
-      // WorktreeList portals the collapse-all toggle here; it owns the rendered project rows.
+      // Removing the portal target also dismisses the collapse-all tour when folded.
       titleAccessory={
-        <div
-          ref={projectsCollapseTarget}
-          className="relative flex shrink-0 items-center empty:hidden"
-        />
+        projectsCollapsed ? null : (
+          <div
+            ref={projectsCollapseTarget}
+            className="relative flex shrink-0 items-center empty:hidden"
+          />
+        )
       }
       summary={
         inboxShowing ? (

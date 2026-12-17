@@ -306,6 +306,7 @@ describe('Create row for <project>/<name>', () => {
 
   async function createFor(query: string) {
     const palette = await openPaletteAt(query)
+    await highlight(palette.result, (id) => id === CREATE_WORKTREE_ITEM_ID)
     await act(async () => palette.result.current.controller.handleCreateWorktree())
     await flushModalOpen()
     return palette

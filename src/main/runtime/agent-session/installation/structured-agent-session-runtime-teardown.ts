@@ -31,6 +31,15 @@ export function structuredAgentSessionTeardownTrigger(): AgentSessionResumeTrigg
   return teardownTrigger
 }
 
+export function throwTeardownFailures(failures: readonly unknown[]): void {
+  if (failures.length === 1) {
+    throw failures[0]
+  }
+  if (failures.length > 1) {
+    throw new AggregateError(failures, 'structured agent-session runtime teardown failed')
+  }
+}
+
 export async function tearDownRuntime(
   installed: InstalledRuntime,
   trigger: AgentSessionResumeTrigger,
@@ -76,10 +85,7 @@ export async function tearDownRuntime(
       await installed.journalDatabase.close()
       return
     }
-    if (failures.length === 1) {
-      throw failures[0]
-    }
-    throw new AggregateError(failures, 'structured agent-session runtime teardown failed')
+    throwTeardownFailures(failures)
   } finally {
     await endWrite
   }

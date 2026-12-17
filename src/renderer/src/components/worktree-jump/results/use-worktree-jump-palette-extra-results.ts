@@ -4,6 +4,7 @@ import {
   BOT_PALETTE_SOURCE_ID,
   type PaletteExtraSource
 } from '@/components/cmd-j/palette-extra-results'
+import type { PaletteFilterState } from '@/components/cmd-j/palette-filter'
 import { FOLDER_SOURCE_ID } from '@/components/cmd-j/palette-folder-selection'
 import { SESSION_SOURCE_ID } from '@/components/cmd-j/palette-session-source-id'
 import { comparePaletteRankedItems } from '@/lib/workspace/search/palette/cmd-j-section-leadership'
@@ -31,7 +32,8 @@ export function useWorktreeJumpPaletteExtraResults({
   filterActive,
   taskSourceUrl,
   scoped
-}: Pick<WorktreeJumpPaletteLocalState, 'paletteSearchQuery' | 'taskSourceUrl' | 'filter'> & {
+}: Pick<WorktreeJumpPaletteLocalState, 'paletteSearchQuery' | 'taskSourceUrl'> & {
+  filter: PaletteFilterState
   paletteSearchContext: PaletteSearchContext
   visible: boolean
   filterActive: boolean
