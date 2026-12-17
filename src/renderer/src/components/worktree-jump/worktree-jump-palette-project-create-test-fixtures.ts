@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import type React from 'react'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { expect, vi } from 'vitest'
 import { createWorktreePaletteRequestGuard } from '@/lib/workspace/search/worktrees/worktree-palette-create-action'
 import { useAppStore } from '@/store/index'
@@ -145,10 +145,13 @@ export function usePalette() {
   const controller = useWorktreeJumpPaletteController({
     visible: true,
     lingering: true,
-    resultsReady: true,
+    paintReady: true,
     revealResultsNow: () => {},
     createLookupGuard
   })
+  useEffect(() => {
+    controller.setSettingsState([])
+  }, [controller.openSession, controller.setSettingsState])
   return {
     controller,
     shortcut: useWorktreeJumpPaletteProjectCreateShortcut(controller),
@@ -227,7 +230,7 @@ export async function highlight(palette: Palette, match: (id: string) => boolean
   const { listEntries, listEntryRenderKeys } = palette.current.controller
   const index = listEntries.findIndex((entry) => match(entry.id))
   expect(index).toBeGreaterThanOrEqual(0)
-  await act(async () => palette.current.controller.setSelectedItemId(listEntryRenderKeys[index]))
+  await act(async () => palette.current.controller.selectExplicitly(listEntryRenderKeys[index]))
 }
 
 export async function flushModalOpen(): Promise<void> {

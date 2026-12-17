@@ -18,7 +18,7 @@ import {
   useCurrentWindowProjectClaim
 } from '@/lib/workspace/ownership/window-ownership-client'
 import { setSidebarLiveWidth } from './chrome/sidebar-live-width'
-import SetupScriptPromptCard from './setup-script-prompts/SetupScriptPromptCard'
+import { LazySetupScriptPromptCard } from './setup-script-prompts/LazySetupScriptPromptCard'
 import { SidebarUpdatePillGate } from './updates/SidebarUpdatePillGate'
 import WorktreeList from './worktree-list/listing/WorktreeList'
 import WslMovedProjectsSection from '../wsl-move/WslMovedProjectsSection'
@@ -33,7 +33,8 @@ import { useWorkspaceBoardPanel } from './workspace-board/surface/useWorkspaceBo
 import { useWorkspaceRevealBodyRedirect } from './worktree-list/navigation/use-workspace-reveal-body-redirect'
 import { resolveLeftSidebarStyleVariables } from '@/app-shell/appearance/left-sidebar-appearance'
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
-import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
+import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
+import { LoadingMarker, SidebarLoadingBoundary, SidebarLoadingStatus } from './SidebarLoadingStatus'
 import { LocalGitToolchainScanBanner } from '../repo/toolchain/LocalGitToolchainScanBanner'
 import { SeveredTerminalDaemonBanner } from '../maintenance/terminal-daemon/SeveredTerminalDaemonBanner'
 import { StalledTerminalDaemonBanner } from '../maintenance/terminal-daemon/StalledTerminalDaemonBanner'
@@ -47,7 +48,6 @@ import {
 } from './SidebarSectionDragOverlay'
 import { PROJECTS_SECTION_GROUP_KEY } from '../../../../shared/sidebar-list/sections/group-keys'
 import { selectSidebarBotsShown } from './worktree-list/navigation/sidebar-keyboard-cycle-state'
-import { StartupWorktreeRefreshStatus } from './worktree-list/listing/StartupWorktreeRefreshStatus'
 import { WorktreeCardsIntroNotice } from './workspace-card/template/WorktreeCardsIntroNotice'
 import {
   selectRailPageHidesWorkspaceList,
@@ -61,15 +61,21 @@ import { isWorkspaceBoardAvailable } from '../../../../shared/settings/workspace
 import { appStoreActions } from '@/store/actions'
 
 // Load the shared Activity badge/list pipeline after the sidebar shell.
-const SidebarAgentsList = lazyWithRetry(() => import('../activity/sidebar/SidebarAgentsList'))
+const SidebarAgentsList = lazyWithPreload(() => import('../activity/sidebar/SidebarAgentsList'))
 
-const SidebarBotsSection = lazyWithRetry(() =>
+const MainSidebarBotsSection = lazyWithPreload(() =>
+  import('@/components/bots/SidebarBotsSectionGate').then((module) => ({
+    default: module.SidebarBotsSectionGate
+  }))
+)
+
+const SidebarBotsSection = lazyWithPreload(() =>
   import('@/components/bots/SidebarBotsSection').then((module) => ({
     default: module.SidebarBotsSection
   }))
 )
 
-const AgentDashboardSidebarHost = lazyWithRetry(
+const AgentDashboardSidebarHost = lazyWithPreload(
   () => import('../dashboard/sidebar/AgentDashboardSidebarHost')
 )
 
@@ -214,17 +220,24 @@ function Sidebar({
     [containerRef, dropOwnerRef, setScoped, sidebarOpen]
   )
 
-  const botsSection = botsShown ? (
-    <SidebarBotsSplit
-      key="bots"
-      projectsCollapsed={projectsCollapsed}
-      projectsFirst={projectsFirst}
-    >
-      <React.Suspense fallback={null}>
-        <SidebarBotsSection onOpenBot={closeWorkspaceBoard} reorderable />
-      </React.Suspense>
-    </SidebarBotsSplit>
-  ) : null
+  const botsSection =
+    botsShown && (sidebarOpen || MainSidebarBotsSection.isLoaded()) ? (
+      <SidebarBotsSplit
+        key="bots"
+        projectsCollapsed={projectsCollapsed}
+        projectsFirst={projectsFirst}
+      >
+        <SidebarLoadingBoundary section="bots">
+          <MainSidebarBotsSection.WithFallback
+            recoveryEnabled={sidebarOpen}
+            sidebarOpen={sidebarOpen}
+            fallback={<LoadingMarker active={sidebarOpen} />}
+            onOpenBot={closeWorkspaceBoard}
+            reorderable
+          />
+        </SidebarLoadingBoundary>
+      </SidebarBotsSplit>
+    ) : null
   const projectsSection = (
     <React.Fragment key="projects">
       <SidebarHeader
@@ -243,12 +256,12 @@ function Sidebar({
         <>
           <LocalGitToolchainScanBanner />
           <WslSidebarAskSlot />
-          <StartupWorktreeRefreshStatus />
           <WorktreeCardsIntroNotice />
         </>
       )}
       <SidebarProjectsListSlot botsShown={botsShown} collapsed={projectsCollapsed}>
         <WorktreeList
+          visible={sidebarOpen && !projectsCollapsed}
           scrollOffsetRef={worktreeScrollOffsetRef}
           scrollAnchorRef={worktreeScrollAnchorRef}
           workspaceBoardOpen={workspaceBoardOpen}
@@ -283,11 +296,14 @@ function Sidebar({
     >
       <SidebarContentViewport>
         {botScoped ? (
-          <React.Suspense fallback={null}>
-            <SidebarBotsSection onOpenBot={closeWorkspaceBoard} windowScoped />
-          </React.Suspense>
+          <SidebarBotsSection.WithFallback
+            fallback={<SidebarLoadingStatus section="bots" />}
+            onOpenBot={closeWorkspaceBoard}
+            windowScoped
+          />
         ) : workspaceScoped || projectScoped ? (
           <ScopedWindowSidebarHost
+            visible={sidebarOpen}
             isTab={tabWindow}
             projectRepoId={projectClaim?.repoId}
             onOpenBot={closeWorkspaceBoard}
@@ -345,6 +361,7 @@ function Sidebar({
                     <ActivityThreadCollapseContext.Provider value={agentsCollapseState}>
                       <SidebarAgentsList
                         active={activityPaneOpen}
+                        visible={activityPaneOpen}
                         readFilter={agentReadFilter}
                         setReadFilter={setAgentReadFilter}
                         groupBy={agentGroupBy}
@@ -363,7 +380,7 @@ function Sidebar({
               {/* Popped-out windows omit setup prompts, update pills, and the bottom settings/footer bar. */}
               {setScoped ? null : (
                 <div className="relative mt-auto shrink-0">
-                  <SetupScriptPromptCard />
+                  <LazySetupScriptPromptCard />
                   <SidebarUpdatePillGate />
 
                   <SidebarToolbar
@@ -401,15 +418,14 @@ function Sidebar({
         />
       ) : null}
       {showAgentDashboard ? (
-        <React.Suspense fallback={null}>
-          <AgentDashboardSidebarHost
-            sidebarOpen={sidebarOpen}
-            workspaceBoardOpen={workspaceBoardOpen}
-            closeWorkspaceBoard={closeWorkspaceBoard}
-            leftSidebarStyle={leftSidebarStyle}
-            statusBarVisible={statusBarVisible}
-          />
-        </React.Suspense>
+        <AgentDashboardSidebarHost.WithFallback
+          fallback={null}
+          sidebarOpen={sidebarOpen}
+          workspaceBoardOpen={workspaceBoardOpen}
+          closeWorkspaceBoard={closeWorkspaceBoard}
+          leftSidebarStyle={leftSidebarStyle}
+          statusBarVisible={statusBarVisible}
+        />
       ) : null}
     </TooltipProvider>
   )

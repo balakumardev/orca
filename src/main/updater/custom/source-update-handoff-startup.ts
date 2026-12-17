@@ -6,7 +6,7 @@ import {
 import { checkDaemonHealth } from '../../daemon/health/daemon-health'
 import { hasInProcessTerminalSessions } from '../../ipc/pty/provider/kill-all'
 import { hasPlainSshTerminalSessions } from '../../ssh/plain-ssh-terminal/plain-ssh-terminal-sessions'
-import { hasStructuredAgentSessionProcesses } from '../../runtime/agent-session/installation/structured-agent-session-runtime'
+import { hasStructuredAgentSessionProcesses } from '../../runtime/agent-session/installation/structured-agent-session-source-update'
 import { isDevParentShutdownRequested } from '../../startup/configure-process'
 import { mainProcessState as state } from '../../startup/main-process-state'
 import { quitProcess } from '../../startup/quit/process-quit-request'

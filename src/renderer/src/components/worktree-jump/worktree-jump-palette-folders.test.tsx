@@ -43,7 +43,7 @@ function usePalette() {
   return useWorktreeJumpPaletteController({
     visible: true,
     lingering: true,
-    resultsReady: true,
+    paintReady: true,
     revealResultsNow: () => {},
     createLookupGuard
   })

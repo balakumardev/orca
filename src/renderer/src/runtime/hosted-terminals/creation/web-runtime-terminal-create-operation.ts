@@ -27,6 +27,11 @@ import {
   matchesWebSessionIntentOwner
 } from '../../web-session-tabs-sync/identity/web-runtime-session-environment'
 import { webRuntimeCreateCall } from './web-runtime-create-call'
+import {
+  isWebRuntimeCreateOwnerCurrent,
+  retiredCreateOutcome,
+  settleCreatedWebRuntimeTerminal
+} from './web-runtime-create-fencing'
 import { refreshWebRuntimeSessionTabsSnapshot } from '../../web-session-tabs-sync/inventory/web-runtime-session-snapshot'
 import type {
   CreatedAgentTerminalIdentity,
@@ -43,9 +48,9 @@ import {
   readCreatedAgentTerminalIdentity
 } from './web-runtime-terminal-identity'
 import {
-  activateFrameDrawnCreatedTerminal,
-  captureFrameDrawnTerminalSelection,
-  settleWebRuntimeTerminalPlacement
+  captureTerminalCreateSelection,
+  publishCreatedTerminalSelectionTabId,
+  releaseTerminalCreateSelection
 } from '../placement/web-runtime-terminal-placement-settlement'
 import { buildPlainCreateTerminalParams } from './web-runtime-plain-terminal-create-params'
 import {
@@ -56,7 +61,7 @@ import {
 export async function createWebRuntimeSessionTerminalResult(
   args: CreateWebRuntimeSessionTerminalOnHostArgs
 ): Promise<CreatedWebRuntimeSessionTerminal> {
-  const isCurrent = () => args.isCurrent?.() !== false
+  const isCurrent = () => isWebRuntimeCreateOwnerCurrent(args)
   const environmentId = resolveWebRuntimeSessionEnvironmentId(args.environmentId, null)
   // A retired search owner uses the same translated refusal as a disconnected host.
   if (!isCurrent() || !environmentId || !isWebRuntimeSessionActive(environmentId)) {
@@ -79,9 +84,7 @@ export async function createWebRuntimeSessionTerminalResult(
     workspaceSelectionRollback = selectWebRuntimeSessionWorktree(args.worktreeId, environmentId)
   }
   const selection =
-    (args.targetGroupId || args.afterTabId) && args.activate !== false
-      ? captureFrameDrawnTerminalSelection(environmentId, args.worktreeId)
-      : undefined
+    args.activate !== false ? captureTerminalCreateSelection(args.worktreeId) : undefined
   let hostCreated = false
   let createdTabId: string | undefined
   let createdLeafId: string | undefined
@@ -206,6 +209,7 @@ export async function createWebRuntimeSessionTerminalResult(
       createdLeafId = legacyAlreadyPlacedInGroup
         ? created.terminal.leafId
         : createdTerminalLeafId(created.terminal)
+      publishCreatedTerminalSelectionTabId(selection, createdTabId)
       if (args.targetGroupId && createdTabId && !legacyAlreadyPlacedInGroup) {
         await callEnvironment({
           method: 'session.tabs.move',
@@ -230,6 +234,7 @@ export async function createWebRuntimeSessionTerminalResult(
       hostCreated = true
       createdTabId = created.tab.id
       createdLeafId = created.tab.leafId
+      publishCreatedTerminalSelectionTabId(selection, createdTabId)
     }
     if (!isCurrent()) {
       return { outcome: { status: 'created' } }
@@ -257,30 +262,24 @@ export async function createWebRuntimeSessionTerminalResult(
       // Require a post-create list; deduped in-flight lists may predate placement.
       ...(placementTabId ? { afterCurrentInFlight: true } : {})
     })
-    if (!placementTabId && createdTabId && args.activate !== false && isCurrent()) {
-      await activateFrameDrawnCreatedTerminal(environmentId, args.worktreeId, createdTabId)
-    }
-    if (placementTabId && isCurrent()) {
-      await settleWebRuntimeTerminalPlacement(
-        environmentId,
-        args.worktreeId,
-        webTerminalPlacementParentTabId(placementTabId),
-        {
-          groupId: args.targetGroupId,
-          afterTabId: args.afterTabId,
-          activate: args.activate !== false,
-          selection
-        }
-      )
-    }
+    await settleCreatedWebRuntimeTerminal(
+      isCurrent,
+      environmentId,
+      args,
+      createdTabId,
+      placementTabId,
+      selection,
+      webTerminalPlacementParentTabId
+    )
     return {
       outcome: { status: 'created' },
       ...(createdTabId ? { hostTabId: createdTabId } : {})
     }
   } catch (error) {
+    releaseTerminalCreateSelection(selection)
     const message = error instanceof Error ? error.message : String(error)
     if (!isCurrent()) {
-      return { outcome: hostCreated ? { status: 'created' } : { status: 'failed', message } }
+      return retiredCreateOutcome(hostCreated, message)
     }
     console.warn(
       hostCreated

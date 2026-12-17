@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createWorktreePaletteRequestGuard } from '@/lib/workspace/search/worktrees/worktree-palette-create-action'
 import { useAppStore } from '@/store/index'
@@ -76,13 +76,17 @@ function setSearchEnabled(enabled: boolean): void {
 
 function usePalette() {
   const createLookupGuard = useMemo(() => createWorktreePaletteRequestGuard(), [])
-  return useWorktreeJumpPaletteController({
+  const controller = useWorktreeJumpPaletteController({
     visible: true,
     lingering: true,
-    resultsReady: true,
+    paintReady: true,
     revealResultsNow: () => {},
     createLookupGuard
   })
+  useEffect(() => {
+    controller.setSettingsState([])
+  }, [controller.openSession, controller.setSettingsState])
+  return controller
 }
 
 const settle = (ms: number) =>

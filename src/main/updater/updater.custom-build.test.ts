@@ -94,6 +94,9 @@ describe('updater with a custom build version', () => {
     })
     const send = vi.fn()
     const updater = await loadUpdaterModule()
+    const { applyProxyToElectronUpdaterSession } =
+      await import('./lifecycle/electron-updater-proxy-session')
+    await applyProxyToElectronUpdaterSession({ httpProxyUrl: 'http://proxy.test:8080' })
     updater.setupAutoUpdater(updaterMainWindow(send), { getLastUpdateCheckAt: () => null })
     await vi.advanceTimersByTimeAsync(0)
     return { send, updater }
@@ -135,6 +138,10 @@ async function createUpdaterMocks() {
   const { EventEmitter } = await import('node:events')
   const appEvents = new EventEmitter()
   const updaterEvents = new EventEmitter()
+  const fromPartitionMock = vi.fn(() => ({
+    webRequest: { onBeforeRequest: vi.fn() },
+    setProxy: async () => {}
+  }))
 
   const autoUpdaterMock = {
     autoDownload: false,
@@ -215,6 +222,7 @@ async function createUpdaterMocks() {
   const moduleFactories = {
     electron: () => ({
       app: appMock,
+      session: { fromPartition: fromPartitionMock },
       BrowserWindow: browserWindowMock,
       autoUpdater: nativeUpdaterMock,
       powerMonitor: { on: powerMonitorOnMock },
@@ -255,6 +263,7 @@ async function createUpdaterMocks() {
     vi.clearAllTimers()
     vi.useRealTimers()
     vi.resetModules()
+    fromPartitionMock.mockReset()
     autoUpdaterMock.reset()
     nativeUpdaterMock.on.mockReset()
     browserWindowMock.getAllWindows.mockReset()

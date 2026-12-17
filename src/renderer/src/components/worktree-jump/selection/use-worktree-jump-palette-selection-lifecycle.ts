@@ -1,25 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useListedDomainParserReady } from '@/components/tab-bar/create-entry/tab-create-entry-url-classification'
 import {
-  clearPendingCmdJPreviousFocus,
-  peekPendingCmdJPreviousFocus
-} from '@/lib/workspace/search/palette/cmd-j-row-index-jump'
-import {
   ORCA_BROWSER_FOCUS_REQUEST_EVENT,
   queueBrowserFocusRequest
 } from '@/components/browser-pane/host-guest/input/browser-focus'
 import { captureCmdJActiveGroupSnapshot } from '@/components/cmd-j/quick-action-context'
 import { usePaletteFallbackFocus } from '@/components/cmd-j/palette-focus-restore-target'
 import { CREATE_WORKTREE_ITEM_ID } from '@/lib/workspace/search/worktrees/worktree-palette-create-action'
-import { getNextPaletteSelectionWithoutFolderDefault } from '@/components/cmd-j/palette-folder-selection'
-import { usePaletteFolderSelectionGuard } from '@/components/cmd-j/use-palette-folder-selection-guard'
+import {
+  useWorktreeJumpPaletteCommandSelection,
+  useWorktreeJumpPaletteQuerySelectionReset
+} from './use-worktree-jump-palette-command-selection'
+import { getCmdJOpeningFocus } from '@/lib/workspace/search/palette/cmd-j-open-session'
 import { useAppStore } from '@/store/index'
 import { CREATE_WORKSPACE_QUICK_ACTION_ITEM_ID } from '../worktree-jump-palette-model'
-import type { WorktreeJumpPaletteTaskSearch } from '../tasks/use-worktree-jump-palette-task-search'
 import type { WorktreeJumpPaletteListEntries } from '../results/use-worktree-jump-palette-list-entries'
 import type { WorktreeJumpPaletteLocalState } from '../state/use-worktree-jump-palette-local-state'
 import type { WorktreeJumpPaletteOpenTabs } from '../tabs/use-worktree-jump-palette-open-tabs'
-import type { WorktreeJumpPaletteProjectTargets } from '../workspaces/use-worktree-jump-palette-project-targets'
+import type { WorktreeJumpPaletteRecentTabs } from '../tabs/use-worktree-jump-palette-recent-tabs'
 import type { WorktreeJumpPaletteQuickActions } from '../workspaces/use-worktree-jump-palette-quick-actions'
 import type { WorktreeJumpPaletteSections } from '../results/use-worktree-jump-palette-sections'
 import type { WorktreeJumpPaletteStoreState } from '../state/use-worktree-jump-palette-store-state'
@@ -27,9 +25,8 @@ import type { WorktreeJumpPaletteWorktrees } from '../workspaces/use-worktree-ju
 
 type WorktreeJumpPaletteSelectionLifecycleInput = WorktreeJumpPaletteStoreState &
   WorktreeJumpPaletteLocalState &
-  Pick<WorktreeJumpPaletteTaskSearch, 'taskItems'> &
   WorktreeJumpPaletteOpenTabs &
-  WorktreeJumpPaletteProjectTargets &
+  Pick<WorktreeJumpPaletteRecentTabs, 'recentTabsReady'> &
   WorktreeJumpPaletteQuickActions &
   WorktreeJumpPaletteSections &
   WorktreeJumpPaletteListEntries &
@@ -42,10 +39,14 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
   browserPageEntries,
   simulatorTabEntries,
   workspaceTabEntries,
+  otherWindowOverview,
+  scope,
+  showingRecents,
+  recentTabsReady,
   middleItems,
-  taskItems,
   visible,
-  wasVisibleRef,
+  openSession,
+  dialogElement,
   recordFeatureInteraction,
   createLookupGuard,
   activeGroupSnapshotRef,
@@ -61,11 +62,13 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
   skipRestoreFocusRef,
   latestQueryRef,
   liveQueryRef,
+  query,
   setQuery,
   setSelectedItemId,
   setExpandedSectionCaps,
-  selectionMovedByUserRef,
+  explicitSelectionRef,
   taskSourceUrl,
+  inputRef,
   listRef,
   preserveCreateLookupOnCloseRef,
   selectedItemId,
@@ -74,6 +77,7 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
   showCreateAction,
   deferredQuery,
   resultsReady,
+  settingsStatus,
   prefetchCreateWorkspaceBaseForComposer,
   fallbackFocusOuterFrameRef,
   fallbackFocusInnerFrameRef,
@@ -86,39 +90,36 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
     simulatorTabEntries.length > 0 ||
     workspaceTabEntries.length > 0
   const hasAnyMiddleResults = middleItems.length > 0
-  useEffect(() => {
-    if (visible && !wasVisibleRef.current) {
+  const previousSession = useRef<typeof openSession>(null)
+  useLayoutEffect(() => {
+    if (openSession && previousSession.current !== openSession) {
       recordFeatureInteraction('cmd-j')
       createLookupGuard.invalidate()
       const appState = useAppStore.getState()
       activeGroupSnapshotRef.current = captureCmdJActiveGroupSnapshot(appState, activeWorktreeId)
-      previousWorktreeIdRef.current = activeWorktreeId
-      previousActiveTabTypeRef.current = activeTabType
-      previousBrowserPageIdRef.current =
-        activeWorktreeId && activeTabType === 'browser'
-          ? ((browserTabsByWorktree[activeWorktreeId] ?? []).find(
-              (workspace) => workspace.id === activeBrowserTabId
-            )?.activePageId ?? null)
-          : null
-      const coldPreviousFocus = peekPendingCmdJPreviousFocus()
-      clearPendingCmdJPreviousFocus()
-      const activeEl =
-        coldPreviousFocus ??
-        (document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-          ? document.activeElement
-          : null)
-      previousBrowserFocusTargetRef.current =
-        activeTabType === 'browser' &&
-        activeEl !== null &&
-        activeEl.closest('[data-orca-browser-address-bar="true"]')
+      const focused = getCmdJOpeningFocus(openSession)
+      // A batched reopen can leave focus inside the same dialog.
+      if (!dialogElement?.contains(focused)) {
+        previousWorktreeIdRef.current = activeWorktreeId
+        previousActiveTabTypeRef.current = activeTabType
+        previousBrowserPageIdRef.current =
+          activeWorktreeId && activeTabType === 'browser'
+            ? ((browserTabsByWorktree[activeWorktreeId] ?? []).find(
+                (workspace) => workspace.id === activeBrowserTabId
+              )?.activePageId ?? null)
+            : null
+        previousBrowserFocusTargetRef.current = focused?.closest(
+          '[data-orca-browser-address-bar="true"]'
+        )
           ? 'address-bar'
           : 'webview'
-      previousFocusElementRef.current = activeEl
+        previousFocusElementRef.current =
+          focused instanceof HTMLElement && focused !== document.body ? focused : null
+      }
       skipRestoreFocusRef.current = false
       latestQueryRef.current = liveQueryRef.current
-      selectionMovedByUserRef.current = false
     }
-    if (!visible && wasVisibleRef.current) {
+    if (!openSession && previousSession.current) {
       setExpandedSectionCaps({})
       if (preserveCreateLookupOnCloseRef.current) {
         preserveCreateLookupOnCloseRef.current = false
@@ -127,7 +128,7 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
       }
       activeGroupSnapshotRef.current = null
     }
-    wasVisibleRef.current = visible
+    previousSession.current = openSession
   }, [
     activeBrowserTabId,
     activeGroupSnapshotRef,
@@ -135,6 +136,7 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
     activeWorktreeId,
     browserTabsByWorktree,
     createLookupGuard,
+    dialogElement,
     latestQueryRef,
     liveQueryRef,
     preserveCreateLookupOnCloseRef,
@@ -144,65 +146,66 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
     previousFocusElementRef,
     previousWorktreeIdRef,
     recordFeatureInteraction,
-    selectionMovedByUserRef,
     setExpandedSectionCaps,
     skipRestoreFocusRef,
-    visible,
-    wasVisibleRef
+    openSession
   ])
   // Before paint, so a reopen never flashes the list where it was left.
   useLayoutEffect(() => {
-    if (visible) {
+    if (openSession) {
+      explicitSelectionRef.current = null
       listRef.current?.scrollTo(0, 0)
+      inputRef.current?.focus()
     }
-  }, [listRef, visible])
-  const commandSelectedItemId =
-    selectedItemId === CREATE_WORKTREE_ITEM_ID &&
-    !selectionMovedByUserRef.current &&
-    taskItems.length
-      ? (taskItems[0]?.id ?? selectedItemId)
-      : getNextPaletteSelectionWithoutFolderDefault({
-          currentSelectedItemId: selectedItemId,
-          queryChanged: false,
-          selectableItemIds: selectionItemIds,
-          defaultSelectableItemId: defaultSelectionItemId,
-          showCreateAction,
-          autoSelectCreateAction: taskSourceUrl !== null
-        })
-  const folderGuard = usePaletteFolderSelectionGuard({ visible, listRef })
-  const handleCommandSelectionChange = useCallback(
-    (nextItemId: string) => {
-      setSelectedItemId(folderGuard.guardCommandSelection(nextItemId, selectionItemIds))
-    },
-    [folderGuard, selectionItemIds, setSelectedItemId]
-  )
-  const listedDomainParserStatus = useListedDomainParserReady()
-  const previousParserStatusRef = useRef(listedDomainParserStatus)
-  // Late cmdk callbacks can restore stale cursors; commit the new list head when deferred query changes,
-  // and again when results arrive after the opening frame so a seeded query picks the full list's head.
-  // The empty query clears instead: a re-run mount effect (StrictMode) would commit the head before recent tabs load.
+  }, [inputRef, listRef, openSession, explicitSelectionRef])
+  const includesTabs = scope === 'all' && taskSourceUrl === null
+  const tabsReady =
+    !includesTabs || (showingRecents ? recentTabsReady : otherWindowOverview !== null)
+  const {
+    missingExplicitItemId,
+    commandSelectedItemId,
+    guardCommandSelection,
+    handleCommandSelectionChange,
+    markQueryChanged
+  } = useWorktreeJumpPaletteCommandSelection({
+    visible,
+    listRef,
+    explicitSelectionRef,
+    selectedItemId,
+    setSelectedItemId,
+    taskSourceUrl,
+    tabsReady,
+    selectionItemIds,
+    defaultSelectionItemId,
+    showCreateAction
+  })
   useLayoutEffect(() => {
-    const parserStatusChanged = previousParserStatusRef.current !== listedDomainParserStatus
-    previousParserStatusRef.current = listedDomainParserStatus
-    if (parserStatusChanged && selectionMovedByUserRef.current) {
-      return
+    const choice = explicitSelectionRef.current
+    if (tabsReady && choice && choice.itemId !== commandSelectedItemId) {
+      explicitSelectionRef.current = null
+      setSelectedItemId((current) => (current === choice.itemId ? '' : current))
     }
-    if (!deferredQuery) {
-      setSelectedItemId('')
-      return
-    }
-    setSelectedItemId(
-      getNextPaletteSelectionWithoutFolderDefault({
-        currentSelectedItemId: '',
-        queryChanged: true,
-        selectableItemIds: selectionItemIds,
-        defaultSelectableItemId: defaultSelectionItemId,
-        showCreateAction,
-        autoSelectCreateAction: taskSourceUrl !== null
-      })
-    )
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- selection resets when deferred query, result readiness, or lazy domain parser commits.
-  }, [deferredQuery, listedDomainParserStatus, resultsReady])
+  }, [commandSelectedItemId, explicitSelectionRef, setSelectedItemId, tabsReady])
+  const listedDomainParserStatus = useListedDomainParserReady()
+  const settingsReady = !!deferredQuery.trim() && settingsStatus === 'ready'
+  const firstEnabledId = defaultSelectionItemId ?? selectionItemIds[0]
+  // Late cmdk callbacks can restore stale cursors as results and host capabilities arrive.
+  // The empty query clears instead: a re-run mount effect (StrictMode) would commit the head before recent tabs load.
+  useWorktreeJumpPaletteQuerySelectionReset({
+    openSession,
+    deferredQuery,
+    explicitSelectionRef,
+    resultsReady,
+    settingsReady,
+    tabsReady,
+    firstEnabledId,
+    listedDomainParserStatus,
+    selectionItemIds,
+    defaultSelectionItemId,
+    showCreateAction,
+    taskSourceUrl,
+    setSelectedItemId
+  })
   useEffect(() => {
     const isCreateWorkspaceHighlighted =
       commandSelectedItemId === CREATE_WORKTREE_ITEM_ID ||
@@ -212,21 +215,25 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
     }
     prefetchCreateWorkspaceBaseForComposer()
   }, [commandSelectedItemId, prefetchCreateWorkspaceBaseForComposer, visible])
+  function selectExplicitly(itemId: string): void {
+    explicitSelectionRef.current = itemId ? { query, itemId } : null
+    setSelectedItemId(itemId)
+  }
   const handleQueryChange = useCallback(
     (nextQuery: string) => {
       latestQueryRef.current = nextQuery
-      folderGuard.markQueryChanged()
-      selectionMovedByUserRef.current = false
+      markQueryChanged()
+      explicitSelectionRef.current = null
       setQuery(nextQuery)
       setSelectedItemId('')
       setExpandedSectionCaps({})
       listRef.current?.scrollTo(0, 0)
     },
     [
-      folderGuard,
+      markQueryChanged,
       latestQueryRef,
       listRef,
-      selectionMovedByUserRef,
+      explicitSelectionRef,
       setExpandedSectionCaps,
       setQuery,
       setSelectedItemId
@@ -280,8 +287,12 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
     hasAnySearchableWorktrees,
     hasAnyOpenTabs,
     hasAnyMiddleResults,
+    tabsReady,
+    missingExplicitItemId,
     commandSelectedItemId,
+    guardCommandSelection,
     handleCommandSelectionChange,
+    selectExplicitly,
     handleQueryChange,
     focusFallbackSurface,
     requestBrowserFocus,

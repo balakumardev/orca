@@ -92,8 +92,9 @@ describe('The Cmd+J name step, around the palette', () => {
 
   it('hands the name over without restoring focus to the palette and without its fade-out', async () => {
     const content = document.createElement('div')
-    content.dataset.slot = 'command-dialog-content'
+    content.dataset.commandDialogSurface = 'palette'
     const overlay = document.createElement('div')
+    overlay.dataset.commandDialogSurface = 'palette'
     document.body.append(overlay, content)
     const { hook, skipRestoreFocusRef, closeModal, setSelectedItemId } = mountStep()
     act(() => beginProjectNameStep({ repoId: 'repo-acme-web', projectLabel: 'acme-web' }))
