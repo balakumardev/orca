@@ -5,6 +5,7 @@ import {
   type PaletteExtraSource
 } from '@/components/cmd-j/palette-extra-results'
 import { FOLDER_SOURCE_ID } from '@/components/cmd-j/palette-folder-selection'
+import type { PaletteFilterState } from '@/components/cmd-j/palette-filter'
 import { SESSION_SOURCE_ID } from '@/components/cmd-j/palette-session-source-id'
 import { comparePaletteRankedItems } from '@/lib/workspace/search/palette/cmd-j-section-leadership'
 import {
@@ -31,8 +32,9 @@ export function useWorktreeJumpPaletteExtraResults({
   filterActive,
   taskSourceUrl,
   scoped
-}: Pick<WorktreeJumpPaletteLocalState, 'paletteSearchQuery' | 'taskSourceUrl' | 'filter'> & {
+}: Pick<WorktreeJumpPaletteLocalState, 'paletteSearchQuery' | 'taskSourceUrl'> & {
   paletteSearchContext: PaletteSearchContext
+  filter: PaletteFilterState
   visible: boolean
   filterActive: boolean
   /** Showing only bots: filters are paused and only the Bots source lists. */
