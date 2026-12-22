@@ -97,4 +97,26 @@ describe('buildNotificationOptions', () => {
       body: '代理程式 已完成。'
     })
   })
+
+  it('uses conversationTitle as the agent notification title and falls back when blank', () => {
+    const named = build({
+      agentType: 'antigravity',
+      repoLabel: 'meetmac',
+      worktreeLabel: 'main',
+      conversationTitle: '  Fixing Orca CLI Notifications  ',
+      agentLastAssistantMessage: 'All done.'
+    })
+    expect(named).toEqual({
+      title: 'Fixing Orca CLI Notifications',
+      body: 'All done.'
+    })
+    expect(
+      build({
+        agentType: 'antigravity',
+        repoLabel: 'meetmac',
+        worktreeLabel: 'main',
+        conversationTitle: '   '
+      }).title
+    ).toBe('meetmac / main - Antigravity finished')
+  })
 })
