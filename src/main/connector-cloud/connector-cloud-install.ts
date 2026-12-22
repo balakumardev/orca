@@ -17,13 +17,7 @@ import type { ConnectorGitHubInstallations } from './connector-github-installati
 import type { ConnectorRuntimeKind } from './connector-machine'
 import { connectorBots, displayText, type ConnectorPlacesStore } from './connector-places'
 import { connectorAccount, desktopConnectorCredentials } from './connector-token-mint'
-import {
-  acceptBotShare,
-  answerBotShare,
-  markReachedBotShares,
-  putBotShareOffer,
-  resolveBotShareInvite
-} from '../bots/bot-team-share-deliveries'
+import * as shares from '../bots/bot-team-share-deliveries'
 import { connectorTriggers, runTriggerDelivery } from './connector-triggers'
 import { hostNeedsConnector } from './connector-connection-need'
 import type { WebhookHostService } from '../webhooks/webhook-host-service'
@@ -35,6 +29,7 @@ import {
   handleBotItemAnswerDelivery,
   runtimeBotItemAnswerDeps
 } from '../bots/bot-item-answer-admission'
+import { installRuntimeBotItemSlackDrain } from '../bots/bot-item-question-origin-runtime'
 import { cancelConnectorConnectsForAccountChange } from './connector-connect'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { handleThreadMute, type ThreadMuteDeps } from './connector-thread-mute'
@@ -165,15 +160,21 @@ export function createConnectorCloud({
         )
     }
   }
+  const slackDrain = installRuntimeBotItemSlackDrain(runtime, store)
   return new ConnectorCloud({
     userDataPath,
     origin: resolveConnectorOrigin(process.env, environment.isPackaged()),
     isFenced,
     account: () => connectorAccount(userDataPath),
     ...desktopConnectorCredentials(auth.config, userDataPath),
-    onStatusChanged: () => runtime.notifyBotsChanged({ kinds: ['settings'] }),
-    onAccountSwitched: cancelConnectorConnectsForAccountChange,
+    onStatusChanged: () => runtime.notifyConnectorStatusChanged(),
+    onAccountSwitched: () => {
+      cancelConnectorConnectsForAccountChange()
+      slackDrain.resetForSwitch()
+    },
     replyJournal: () => getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null,
+    onRepliesSettled: (externalId) => slackDrain.onConversationSettled(externalId),
+    onRefillItemAsks: () => slackDrain.refreshOpenCards(),
     botItemNumbers: () => runtime.botItems.numbers.known(),
     machine: {
       runtime: kind,
@@ -223,9 +224,9 @@ export function createConnectorCloud({
           : null,
       webhookNotice: async (delivery) => webhooks.notice(delivery),
       prEvent: (delivery) => prWaker.handle(delivery.deliveryId, delivery.event),
-      shareResolved: (delivery) => resolveBotShareInvite(runtime.bots, delivery),
+      shareResolved: (delivery) => shares.resolveBotShareInvite(runtime.bots, delivery),
       shareAccept: (delivery) =>
-        acceptBotShare(
+        shares.acceptBotShare(
           {
             bots: runtime.bots,
             mintOffer: async (ask) => {
@@ -236,13 +237,13 @@ export function createConnectorCloud({
             },
             revokeDevices: async (botId, accountId) =>
               (await runtime.botShareDevices?.revokeBotShareDevices(botId, accountId)) ?? false,
-            putOffer: (...offer) => putBotShareOffer(runtime.getConnectorCloud(), ...offer),
-            markAccepted: (answer) => answerBotShare(runtime.bots, answer, Date.now())
+            putOffer: (...offer) => shares.putBotShareOffer(runtime.getConnectorCloud(), ...offer),
+            markAccepted: (answer) => shares.answerBotShare(runtime.bots, answer, Date.now())
           },
           delivery
         ),
       shareDeclined: (delivery) =>
-        answerBotShare(runtime.bots, { ...delivery, answer: 'declined' }, Date.now()),
+        shares.answerBotShare(runtime.bots, { ...delivery, answer: 'declined' }, Date.now()),
       shareSend: {
         hostKey: () =>
           teamSharingOn() ? (runtime.botShareDevices?.getE2EEPublicKey() ?? null) : null,
@@ -253,11 +254,13 @@ export function createConnectorCloud({
       },
       itemAnswer: (delivery) =>
         handleBotItemAnswerDelivery(runtimeBotItemAnswerDeps(runtime), delivery),
+      itemAskCardsEnabled: () => store.getSettings().experimentalSlackQuestionCards === true,
       helloAnswered: (answer) => {
         webhooks.helloAnswered(answer)
         migratePlaces()
+        slackDrain.onHello()
         if (teamSharingOn()) {
-          void markReachedBotShares(
+          void shares.markReachedBotShares(
             runtime.bots,
             runtime.botShareDevices?.reachedAccounts() ?? new Map(),
             Date.now()

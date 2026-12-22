@@ -37,7 +37,7 @@ export function createDefaultCustomUpdater(): CustomUpdater {
     random: Math.random,
     fetch,
     nativeUpdater: () => autoUpdater,
-    prepareStaging: prepareThisProcessShipItStaging,
+    prepareStaging: () => prepareThisProcessShipItStaging()?.then(() => undefined) ?? null,
     createFeed: ({ running, origin }) =>
       new CustomUpdateFeed({ fetch, now: Date.now, origin, running }),
     download: downloadUpdateZip,

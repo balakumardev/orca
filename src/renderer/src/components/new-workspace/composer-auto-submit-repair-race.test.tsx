@@ -70,6 +70,8 @@ it('keeps a hidden create and its Retry bound to the pairing selected before bac
         }
         return response(noHooks)
       }
+      case 'ui.get':
+        return response({ ui: { trustedOrcaHooks: {} } })
       case 'preflight.detectAgents':
       case 'worktree.sparsePresets':
         return response([])

@@ -240,7 +240,8 @@ export function createWorktreeJumpPaletteWorktreeHandler({
         repoPath: repo.path,
         repoId: repo.id,
         sourceContext,
-        number: ghNumber
+        number: ghNumber,
+        wakeWslDistro: true
       })
         .catch(() => null)
         .then((item) => {

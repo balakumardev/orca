@@ -33,10 +33,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   /** Retained routes include acquisitions and unacknowledged shutdowns, not just live children. */
   hasPendingSessionOwnership = (): boolean => this.routes.size > 0
 
-  supportsCreate = (location: AgentSessionExecutionLocation, agent: string): boolean => {
-    const adapter = this.agents.registration(agent)?.adapter
-    return adapter ? (adapter.supportsLocation?.(location) ?? false) : false
-  }
+  supportsCreate = (location: AgentSessionExecutionLocation, agent: string): boolean =>
+    this.agents.registration(agent)?.adapter.supportsLocation?.(location) ?? false
 
   supportsLocation = (location: AgentSessionExecutionLocation): boolean =>
     this.adapters().some((adapter) => adapter.supportsLocation?.(location) ?? false)
@@ -68,6 +66,7 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
 
   launchAccountKey = (id: string) => this.liveOwnerOrNull(id)?.launchAccountKey?.(id) ?? null
   launchAuthRetired = (id: string) => this.liveOwnerOrNull(id)?.launchAuthRetired?.(id) === true
+  launchAuthSwitched = (id: string) => this.liveOwnerOrNull(id)?.launchAuthSwitched?.(id) === true
 
   applyPermissionMode: NonNullable<Adapter['applyPermissionMode']> = (input) =>
     this.liveOwnerOrNull(input.sessionId)?.applyPermissionMode?.(input) ?? Promise.resolve()
@@ -206,8 +205,9 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   dismissPrompt: NonNullable<Adapter['dismissPrompt']> = async (input) =>
     this.owner(input.sessionId).dismissPrompt?.(input)
 
-  readCommands: NonNullable<Adapter['readCommands']> = (sessionId) =>
-    this.liveOwnerOrNull(sessionId)?.readCommands?.(sessionId)
+  readCommands = (id: string) => this.liveOwnerOrNull(id)?.readCommands?.(id)
+  commandsPending = (id: string, includeRecovery?: boolean) =>
+    this.liveOwnerOrNull(id)?.commandsPending?.(id, includeRecovery)
   refreshCommands = async (id: string) => this.liveOwnerOrNull(id)?.refreshCommands?.(id)
 
   atRestCommands: StructuredAgentSessionAtRestCommands = {

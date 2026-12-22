@@ -20,7 +20,6 @@ import {
 import { writeManagedScriptRemote } from '../agent-hooks/installation/scripts/managed-script-write-remote'
 import { refreshManagedScriptIfPresent } from '../agent-hooks/installation/scripts/managed-hook-script-refresh'
 import { getManagedScript } from './hooks/hook-script'
-import { claudeManagedScriptOptions } from './hooks/managed-script-options'
 import {
   removeClaudeAgentViewRemote,
   refreshClaudeAgentView,
@@ -102,10 +101,14 @@ export class ClaudeHookService {
   }
 
   private managedScript(target: 'local' | 'posix' = 'local', spoolTools = false): string {
-    return getManagedScript(
-      target,
-      claudeManagedScriptOptions(this.options.agent, this.options.source, spoolTools)
-    )
+    const isClaude = this.options.agent === 'claude'
+    return getManagedScript(target, {
+      source: this.options.source,
+      skipExternalClaudeHooks: isClaude,
+      decidesPreToolUse: isClaude,
+      admitClaudeJobHooks: isClaude,
+      spoolToolEvents: isClaude && spoolTools
+    })
   }
 
   // Claude version-gates hook events; compatible CLIs use their own fixed plans.

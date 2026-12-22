@@ -59,9 +59,9 @@ const SidebarHeader = React.memo(function SidebarHeader({
   const inboxShowing = !scopedWindow && activityInbox && agentsViewActive
   const sidebarTitle = inboxShowing
     ? t('appRail.activity', 'Activity')
-    : groupBy === 'repo'
-      ? t('dashboard.sidebar.projects', 'Projects')
-      : t('dashboard.sidebar.workspaces', 'Workspaces')
+    : scopedWindow && groupBy !== 'repo'
+      ? t('dashboard.sidebar.workspaces', 'Workspaces')
+      : t('dashboard.sidebar.projects', 'Projects')
 
   const fold = collapsible
     ? {

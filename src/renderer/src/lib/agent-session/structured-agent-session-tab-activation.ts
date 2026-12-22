@@ -36,6 +36,7 @@ export function findStructuredAgentSessionTab(
 export function activateStructuredAgentSessionTab(args: {
   worktreeId: string
   tabId: string
+  sessionId?: string
   target?: RuntimeClientTarget
   current?: () => boolean
   expectedEnvironmentRuntimeId?: string
@@ -49,6 +50,7 @@ export function activateStructuredAgentSessionTab(args: {
   const tab = (state.unifiedTabsByWorktree[args.worktreeId] ?? []).find(
     (candidate) =>
       candidate.id === args.tabId &&
+      (!args.sessionId || candidate.entityId === args.sessionId) &&
       candidate.contentType === 'agent-session' &&
       (!args.target ||
         structuredAgentSessionOwnerForTab(state, candidate) ===

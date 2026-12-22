@@ -69,8 +69,8 @@ export function renderWorktreeSectionHeaderRow(
   },
   t?: Translate
 ): React.JSX.Element {
-  const { ctx, row, vItem, isActiveStickyHeader } = args
-  const { headerDrag } = ctx
+  // oxfmt-ignore
+  const { ctx: { headerDrag }, ctx, row, vItem, isActiveStickyHeader } = args
   const isRepoHeader = ctx.groupBy === 'repo' && row.repo !== undefined
   const isProjectGroupHeader = ctx.groupBy === 'repo' && row.projectGroup !== undefined
   const usesRootProjectDrag = Boolean(
@@ -180,7 +180,6 @@ export function renderWorktreeSectionHeaderRow(
       role="presentation"
       data-worktree-virtual-row
       data-worktree-virtual-row-key={String(vItem.key)}
-      data-worktree-virtual-row-start={vItem.start}
       data-worktree-sticky-header=""
       data-worktree-sticky-header-active={isActiveStickyHeader ? '' : undefined}
       data-index={vItem.index}
@@ -194,7 +193,7 @@ export function renderWorktreeSectionHeaderRow(
             cn('sticky z-20 bg-worktree-sidebar', args.hasStickyHost ? 'top-[35px]' : '-top-px')
           : 'absolute top-0'
       )}
-      {...getStickyHeaderRowProps(isActiveStickyHeader, vItem.start, args.stickyPush)}
+      {...getStickyHeaderRowProps(vItem, isActiveStickyHeader, args.stickyPush)}
     >
       <ProjectHeaderHostTooltip label={label} context={hostContext}>
         <RepoHeaderMenuScope
@@ -362,7 +361,9 @@ export function renderWorktreeSectionHeaderRow(
                     hostId={projectGroupHostIdForHeader}
                     onDelete={ctx.onDeleteProjectGroup}
                   />
-                  {isRepoHeader ? <RepoScanUnavailableIndicator repo={row.repo!} /> : null}
+                  {isRepoHeader ? (
+                    <RepoScanUnavailableIndicator repo={row.repo!} headerHostId={row.hostId} />
+                  ) : null}
                 </div>
               </div>
             </div>

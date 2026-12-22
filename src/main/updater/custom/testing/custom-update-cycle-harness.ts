@@ -1,4 +1,4 @@
-import { vi } from 'vitest'
+import { vi, type Mock } from 'vitest'
 import type { CycleRequest } from '../custom-update-cycle'
 import { CustomUpdateError } from '../custom-update-errors'
 import type { CustomUpdateCandidate, CustomUpdateCheckOptions } from '../custom-update-feed'
@@ -48,7 +48,15 @@ export function setup(options: {
   state?: CustomUpdateState
   /** The clock of the state and of the updater. */
   now?: () => number
-}) {
+}): {
+  request: CycleRequest
+  check: Mock<(check?: CustomUpdateCheckOptions) => Promise<CustomUpdateCandidate | null>>
+  log: Mock<(event: string, data?: Record<string, string | number | boolean | null>) => void>
+  state: CustomUpdateState
+  readonly rejected: Set<string>
+  downloaded: string[]
+  deps: CustomUpdaterDeps
+} {
   const downloaded: string[] = []
   const now = options.now ?? ((): number => 1)
   const currentVersion = (): string | undefined =>
@@ -67,7 +75,8 @@ export function setup(options: {
         (offer) => options.ignoreExclude || !check?.exclude?.has(offer.manifest.version)
       ) ?? null
   )
-  const log = vi.fn()
+  const log =
+    vi.fn<(event: string, data?: Record<string, string | number | boolean | null>) => void>()
   const deps = {
     now,
     getFreeBytes: async () => options.free?.() ?? 10 ** 12,
