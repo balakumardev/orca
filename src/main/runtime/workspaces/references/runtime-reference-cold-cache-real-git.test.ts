@@ -1,7 +1,12 @@
 import { mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { createStructuredAgentSessionLogger } from '../../../native-chat/agent-session-wire/host/structured-agent-session-logger'
+import {
+  closeTestAgentSessionRecordStores,
+  openTestAgentSessionRecordStoreSlot
+} from '../../agent-session/records/agent-session-record-store-test-harness'
 import { removeTempDirs } from '../../../../shared/testing/remove-temp-dirs.test-support'
 import type { WorktreeMeta } from '../../../../shared/worktree/meta-types'
 import { gitExecFileAsync } from '../../../git/command-runner/git-exec-file'
@@ -76,7 +81,17 @@ it('reports the real branch and workspace name from a cold worktree cache', asyn
     )
 
   const { worktree } = await coldRuntime().listWorkspaceReferences(`path:${linked}`)
-  const found = await coldRuntime().findWorkspaceReferences({ query: url })
+  const runtime = coldRuntime()
+  const { store } = await openTestAgentSessionRecordStoreSlot({
+    stateDirectory: join(root, 'state'),
+    hostId: 'local',
+    logger: createStructuredAgentSessionLogger(),
+    legacySessionTabIds: [],
+    teammateHomeBots: () => []
+  })
+  onTestFinished(() => closeTestAgentSessionRecordStores())
+  vi.spyOn(runtime, 'openAgentSessionRecordStore').mockResolvedValue(store)
+  const found = await runtime.findWorkspaceReferences({ query: url })
 
   expect(worktree).toMatchObject({ branch: 'refs/heads/topic-two', displayName: 'topic-two' })
   expect(found.matches.map((match) => match.workspace.name)).toEqual(['topic-two'])

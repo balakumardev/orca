@@ -81,7 +81,9 @@ describe('fetchWorktrees coalesced waiter merge perf contract', () => {
       ]
     })
 
-    const updateSpy = vi.spyOn(store.getState(), 'updateAgentStatusState')
+    const originalUpdateAgentStatusState = store.getState().updateAgentStatusState
+    const updateSpy = vi.fn(originalUpdateAgentStatusState)
+    store.setState({ updateAgentStatusState: updateSpy })
     const rows = [makeDetectedWorktree(repoId, 0), makeDetectedWorktree(repoId, 1)]
 
     // Launch 8 concurrent callers that coalesce onto one local provider request.

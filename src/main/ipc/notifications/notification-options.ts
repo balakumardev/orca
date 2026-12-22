@@ -108,8 +108,13 @@ function buildAgentTaskCompleteNotificationOptions(
   const worktreeContext = formatNotificationWorktreeContext(args, translate)
   const statusText = formatAgentNotificationStatusText(args, translate)
 
+  const conversationTitle = normalizeNotificationText(
+    args.conversationTitle,
+    NOTIFICATION_TITLE_CONTEXT_MAX_LENGTH
+  )
+
   return {
-    title: `${worktreeContext} - ${agentLabel} ${statusText}`,
+    title: conversationTitle || `${worktreeContext} - ${agentLabel} ${statusText}`,
     body:
       buildAgentTaskCompleteRichBody(args, translate) ??
       fillNotificationPlaceholders(
@@ -273,11 +278,17 @@ function buildAgentTaskCompleteFallbackNotificationOptions(
   args: NotificationDispatchRequest,
   translate: NotificationTranslator
 ): { title: string; body: string } {
+  const conversationTitle = normalizeNotificationText(
+    args.conversationTitle,
+    NOTIFICATION_TITLE_CONTEXT_MAX_LENGTH
+  )
   return {
-    title: fillNotificationPlaceholders(
-      translate('notifications.taskComplete.title', 'Task complete in {{worktree}}'),
-      { worktree: args.worktreeLabel ?? translateWorkspace(translate) }
-    ),
+    title:
+      conversationTitle ||
+      fillNotificationPlaceholders(
+        translate('notifications.taskComplete.title', 'Task complete in {{worktree}}'),
+        { worktree: args.worktreeLabel ?? translateWorkspace(translate) }
+      ),
     body: args.repoLabel
       ? `${args.repoLabel}${args.terminalTitle ? ` · ${args.terminalTitle}` : ''}`
       : (args.terminalTitle ??

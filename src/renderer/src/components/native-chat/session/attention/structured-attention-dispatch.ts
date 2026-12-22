@@ -25,7 +25,7 @@ import { useAppStore } from '@/store'
 import { noteWorktreeAgentActivity } from '@/store/slices/worktrees/session/worktree-agent-activity'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import { readBots } from '@/lib/bot-catalog'
-import { readStructuredChatTabName } from '@/runtime/native-chat/naming/structured-chat-tab-name'
+import { readStructuredChatTabSavedName } from '@/runtime/native-chat/naming/structured-chat-tab-name'
 import { findBotByWorkspace } from '@/components/bots/bot-workspace'
 import { isOwnBotHome } from '../../../../../../shared/bots/bot-home-of'
 import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
@@ -179,12 +179,12 @@ function dispatchStructuredAttention(
     return
   }
   // The viewer's own Home is "Home"; every other chat, a teammate's Home too, by the host's name.
-  const tabLabel = isOwnBotHome(
+  const isHome = isOwnBotHome(
     findBotByWorkspace(bots, tab.worktreeId, tab.executionHostId),
     tab.entityId
   )
-    ? 'Home'
-    : readStructuredChatTabName(tab, state)
+  const conversationTitle = isHome ? 'Home' : readStructuredChatTabSavedName(tab, state)
+  const tabLabel = conversationTitle ?? tab.label
   const sound = readAgentAttentionNotificationSound(state.settings ?? {})
   applyAgentAttention(decision, {
     // A prompt the user has already seen earns no unread marker, only its alert.
@@ -235,6 +235,7 @@ function dispatchStructuredAttention(
           ...getNotificationWorkspaceLabels(state, request.workspaceId, tabLabel),
           notificationSourceId: notificationSourceForOwner(owner, state),
           terminalTitle: tabLabel,
+          ...(conversationTitle ? { conversationTitle } : {}),
           isActiveWorktree: request.workspaceIsActive,
           ...(row?.agentType ? { agentType: row.agentType } : {}),
           agentState: news.agentState,
@@ -247,12 +248,12 @@ function dispatchStructuredAttention(
             ? agentSessionPendingQuestionFields(statusSummary)
             : {}),
           ...(rawLastAssistantMessage
-            ? (() => {
-                const text = isBotSession
-                  ? quietBotResultText(rawLastAssistantMessage).trim()
-                  : rawLastAssistantMessage
-                return text ? { agentLastAssistantMessage: text } : {}
-              })()
+            ? {
+                agentLastAssistantMessage:
+                  (isBotSession
+                    ? quietBotResultText(rawLastAssistantMessage).trim()
+                    : rawLastAssistantMessage) || undefined
+              }
             : {}),
           ...(isBotSession ? { agentBotSession: true as const } : {}),
           ...(isSlackThreadSession(state, tab.worktreeId, sessionId)

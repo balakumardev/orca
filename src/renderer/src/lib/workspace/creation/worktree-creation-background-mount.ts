@@ -155,7 +155,8 @@ export function seedBackgroundWorktreeCreationTerminals(args: {
         agent: windowStartup.agent,
         activate: false,
         // Why: this client just created the workspace, so it starts empty.
-        unknownHostCountIsEmpty: true
+        unknownHostCountIsEmpty: true,
+        targetGuard: request.targetGuard
       })
     } catch (error) {
       console.error('worktree create: after-wake terminal seeding failed', worktreeId, error)

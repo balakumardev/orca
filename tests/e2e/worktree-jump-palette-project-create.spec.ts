@@ -661,7 +661,18 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
   const startNamed = async (name: string): Promise<void> => {
     const { palette, input } = await openPalette(orcaPage)
     await input.fill(remoteName)
+    // Cmd+J opens scoped to the active workspace's host once another host exists (#70448);
+    // clear that scope so the remote project row is searchable.
+    const clearFilters = palette.getByRole('button', { name: 'Clear all' })
+    const remoteHint = footerHints(palette).getByText(`New worktree in ${remoteName}`)
+    await expect(clearFilters.or(remoteHint).first()).toBeVisible()
+    if (await clearFilters.isVisible()) {
+      await clearFilters.click()
+      await expect(palette.locator('[data-slot="palette-filter-chips"]')).toHaveCount(0)
+    }
     await expect(armedRow(palette)).toHaveCount(1)
+    // Wait until the create shortcut owns the highlighted row; otherwise Cmd/Ctrl+Enter opens Project Settings.
+    await expect(remoteHint).toBeVisible()
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, remoteName)
     await input.pressSequentially(name)

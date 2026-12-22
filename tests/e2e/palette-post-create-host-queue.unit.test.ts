@@ -26,9 +26,15 @@ it('refuses a queued folder add after the selected runtime restarts', async () =
 it('refuses queued folder reveal effects after its successful add and a runtime restart', async () => {
   const mutations = await runQueuedPaletteAction(({ entry, host, occupy }) => {
     // Hold only the effects after the successful add; discovery and admission remain real.
-    vi.spyOn(useAppStore.getState(), 'fetchWorktrees').mockImplementation(async () => {
+    const fetchWorktrees = async () => {
       occupy()
       return true
+    }
+    useAppStore.setState({
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: folder reveal calls only the default boolean overload of fetchWorktrees.
+      fetchWorktrees: fetchWorktrees as unknown as ReturnType<
+        typeof useAppStore.getState
+      >['fetchWorktrees']
     })
     return openFolderEntryInApp(entry, host)
   })
@@ -40,11 +46,13 @@ it.each([
   { mode: 'background', activePendingCreationId: null }
 ])('refuses queued $mode creation effects after a runtime restart', async (selection) => {
   const mutations = await runQueuedPaletteAction(({ worktree, request, occupy }) => {
-    useAppStore.setState({ activePendingCreationId: selection.activePendingCreationId })
-    // The backend has created the checkout; exercise the real post-create continuation.
-    vi.spyOn(useAppStore.getState(), 'createWorktree').mockImplementation(async () => {
-      occupy()
-      return { worktree, startupTerminal: { spawned: false } }
+    useAppStore.setState({
+      activePendingCreationId: selection.activePendingCreationId,
+      // The backend has created the checkout; exercise the real post-create continuation.
+      createWorktree: async () => {
+        occupy()
+        return { worktree, startupTerminal: { spawned: false } }
+      }
     })
     return executeWorktreeCreation('creation-1', request)
   })

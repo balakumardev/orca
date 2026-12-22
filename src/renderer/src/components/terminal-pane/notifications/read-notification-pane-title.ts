@@ -9,6 +9,12 @@ import {
   resolveRuntimePaneTitleLeafId,
   resolveRuntimePaneTitleLeafIdFromSparseSlots
 } from '../../../../../shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
+import type { AgentType } from '../../../../../shared/agent-status/contracts/agent-status-types'
+import { aiVaultTitleOfSession } from '../../../../../shared/ai-vault/contracts/ai-vault-session-title'
+import {
+  resolvePaneHeaderTitle,
+  type PaneHeaderTitleStatus
+} from '../../../../../shared/agent-status/presentation/pane-header-title'
 import { resolveTerminalTabTitle } from '../../../../../shared/workspace-layout/tab-groups/tab-title-resolution'
 import type { AppState } from '../../../store/types'
 import { readLiveRuntimePaneTitles } from '../../../store/keyed-subscriptions/live-tab-title-store'
@@ -95,4 +101,45 @@ export function readNotificationPaneTitle(
     return null
   }
   return resolveTerminalTabTitle(tab, state.settings?.tabAutoGenerateTitle === true)
+}
+
+/** The pane's conversation, rename, or orchestration title for agent notifications; null otherwise. */
+export function readNotificationConversationTitle(
+  state: AppState,
+  worktreeId: string,
+  paneKey: string | undefined,
+  agentStatus: Omit<PaneHeaderTitleStatus, 'providerSession'> | undefined,
+  explicitAgentType: AgentType | null,
+  providerSessionId?: string
+): string | null {
+  const parsed = paneKey ? parsePaneKey(paneKey) : null
+  if (!parsed) {
+    return null
+  }
+  const tab = getFirstTerminalTab(state.tabsByWorktree, parsed.tabId)
+  const effectiveAgentType = agentStatus?.agentType ?? explicitAgentType ?? null
+  const sessionId = providerSessionId?.trim() || undefined
+  const sessionTitle =
+    tab?.aiVaultTitle?.kind === 'named'
+      ? aiVaultTitleOfSession(tab.aiVaultTitle, effectiveAgentType, sessionId)
+      : null
+  const resolved = resolvePaneHeaderTitle({
+    userTitle: state.terminalLayoutsByTabId[parsed.tabId]?.titlesByLeafId?.[parsed.leafId],
+    agentStatus: agentStatus
+      ? { ...agentStatus, providerSession: sessionId ? { id: sessionId } : null }
+      : null,
+    agentType: effectiveAgentType,
+    sessionTitle,
+    // Antigravity omits OSC 0/2 conversation titles; its pane title stays the shell command.
+    oscTitle:
+      effectiveAgentType === 'antigravity'
+        ? null
+        : resolvePaneTitleForLeaf(state, worktreeId, parsed.tabId, parsed.leafId),
+    defaultTitle: tab?.defaultTitle
+  })
+  return resolved.source === 'rename' ||
+    resolved.source === 'orchestration' ||
+    resolved.source === 'conversation'
+    ? resolved.title
+    : null
 }

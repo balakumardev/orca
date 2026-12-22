@@ -112,6 +112,8 @@ export type NotificationDispatchRequest = {
   /** Legacy senders may still provide this; project labels are now always shown. */
   hasMultipleActiveRepos?: boolean
   terminalTitle?: string
+  /** The conversation or session title when known; used as the agent notification title. */
+  conversationTitle?: string
   isActiveWorktree?: boolean
   agentType?: AgentType
   agentState?: AgentStatusState

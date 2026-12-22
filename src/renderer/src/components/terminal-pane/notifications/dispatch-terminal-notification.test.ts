@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { NotificationDispatchRequest } from '../../../../../shared/notifications/notification-settings-types'
 import type { AgentCompletionStatusSnapshot } from '../agent-completion/agent-completion-coordinator-types'
+import { acceptedAgentStatuses } from '@/store/slices/agent-status/status-ownership/accepted-agent-statuses'
 import { useAppStore } from '../../../store/index'
 import { liveTabTitleStoreFor } from '../../../store/keyed-subscriptions/live-tab-title-store'
 import { dispatchTerminalNotification } from './dispatch-terminal-notification'
@@ -139,6 +140,98 @@ it('resolves sparse numeric pane slots via PTY bindings and live pane-title stor
     useAppStore.setState({
       terminalLayoutsByTabId: prevState.terminalLayoutsByTabId,
       ptyIdsByTabId: prevState.ptyIdsByTabId,
+      runtimePaneTitlesByTabId: prevState.runtimePaneTitlesByTabId
+    })
+  }
+})
+
+it('uses a named matching aiVaultTitle as conversationTitle and ignores antigravity shell oscTitle', () => {
+  const leaf = '44444444-4444-4444-8444-444444444444'
+  const paneKeyAgy = `tab-agy:${leaf}`
+  const prevState = useAppStore.getState()
+  const setSession = (id: string) => {
+    useAppStore.setState({
+      agentStatusByPaneKey: acceptedAgentStatuses([
+        [
+          paneKeyAgy,
+          {
+            paneKey: paneKeyAgy,
+            state: 'done',
+            agentType: 'antigravity',
+            prompt: 'fix it',
+            providerSession: { key: 'conversation_id', id },
+            updatedAt: NOW,
+            stateStartedAt: NOW - 1_000,
+            stateHistory: []
+          }
+        ]
+      ])
+    })
+  }
+  useAppStore.setState({
+    tabsByWorktree: {
+      ...prevState.tabsByWorktree,
+      'wt-1': [
+        {
+          id: 'tab-agy',
+          ptyId: 'pty-agy',
+          title: 'agh',
+          defaultTitle: 'Terminal 1',
+          worktreeId: 'wt-1',
+          customTitle: null,
+          color: null,
+          sortOrder: 0,
+          createdAt: NOW,
+          aiVaultTitle: {
+            agent: 'antigravity',
+            sessionId: 'sess-agy',
+            title: 'Fixing Orca CLI Notifications',
+            kind: 'named'
+          }
+        }
+      ]
+    },
+    runtimePaneTitlesByTabId: {
+      ...prevState.runtimePaneTitlesByTabId,
+      'tab-agy': { 1: 'agh' }
+    }
+  })
+
+  try {
+    setSession('sess-agy')
+    dispatchTerminalNotification('wt-1', {
+      source: 'agent-task-complete',
+      paneKey: paneKeyAgy,
+      terminalTitle: 'antigravity',
+      agentStatusSnapshot: {
+        state: 'done',
+        agentType: 'antigravity',
+        prompt: 'fix it',
+        stateStartedAt: NOW - 1_000
+      }
+    })
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0].conversationTitle).toBe('Fixing Orca CLI Notifications')
+
+    delivered.length = 0
+    setSession('sess-other')
+    dispatchTerminalNotification('wt-1', {
+      source: 'agent-task-complete',
+      paneKey: paneKeyAgy,
+      terminalTitle: 'antigravity',
+      agentStatusSnapshot: {
+        state: 'done',
+        agentType: 'antigravity',
+        prompt: 'other session',
+        stateStartedAt: NOW - 1_000
+      }
+    })
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0].conversationTitle).toBeUndefined()
+  } finally {
+    useAppStore.setState({
+      agentStatusByPaneKey: prevState.agentStatusByPaneKey,
+      tabsByWorktree: prevState.tabsByWorktree,
       runtimePaneTitlesByTabId: prevState.runtimePaneTitlesByTabId
     })
   }
