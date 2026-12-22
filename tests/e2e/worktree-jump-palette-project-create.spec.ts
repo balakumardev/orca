@@ -662,6 +662,8 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
     const { palette, input } = await openPalette(orcaPage)
     await input.fill(remoteName)
     await expect(armedRow(palette)).toHaveCount(1)
+    // Wait until the create shortcut owns the highlighted row; otherwise Cmd/Ctrl+Enter opens Project Settings.
+    await expect(footerHints(palette).getByText(`New worktree in ${remoteName}`)).toBeVisible()
     await input.press('ControlOrMeta+Enter')
     await expectNameStep(palette, input, remoteName)
     await input.pressSequentially(name)
