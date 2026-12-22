@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { expect, vi } from 'vitest'
+import { expect, vi, type Mock } from 'vitest'
 import type { UpdateStatus } from '../../../../shared/updater/update-status-types'
 import type { CustomUpdateCandidate, CustomUpdateCheckOptions } from '../custom-update-feed'
 import { parseCustomUpdateManifest } from '../custom-update-manifest'
@@ -32,11 +32,34 @@ export function candidateFor(version: string, manifestOverrides: Record<string, 
   return candidate
 }
 
+type HarnessFeed = {
+  check: Mock<(options?: CustomUpdateCheckOptions) => Promise<CustomUpdateCandidate | null>>
+  retryDelayMs: number
+}
+
+type HarnessNativeUpdater = EventEmitter & {
+  setFeedURL: Mock<() => void>
+  checkForUpdates: Mock<() => void>
+  quitAndInstall: Mock<() => void>
+}
+
+export type Harness = {
+  updater: CustomUpdater
+  host: CustomUpdaterHost
+  deps: CustomUpdaterDeps
+  feed: HarnessFeed
+  nativeUpdater: HarnessNativeUpdater
+  statuses: UpdateStatus[]
+  steps: string[]
+  settle: () => Promise<void>
+  current: () => UpdateStatus
+}
+
 export function createHarness(
   userDataDir: string,
   overrides: Partial<CustomUpdaterDeps> = {},
   version = RUNNING
-) {
+): Harness {
   const statuses: UpdateStatus[] = []
   let current: UpdateStatus = { state: 'idle' }
   const host: CustomUpdaterHost = {
@@ -57,12 +80,12 @@ export function createHarness(
     isInstalling: vi.fn(() => false),
     handleQuitAndInstallFailure: vi.fn(() => true)
   }
-  const nativeUpdater = Object.assign(new EventEmitter(), {
-    setFeedURL: vi.fn(),
-    checkForUpdates: vi.fn(),
-    quitAndInstall: vi.fn()
+  const nativeUpdater: HarnessNativeUpdater = Object.assign(new EventEmitter(), {
+    setFeedURL: vi.fn<() => void>(),
+    checkForUpdates: vi.fn<() => void>(),
+    quitAndInstall: vi.fn<() => void>()
   })
-  const feed = {
+  const feed: HarnessFeed = {
     check: vi
       .fn<(options?: CustomUpdateCheckOptions) => Promise<CustomUpdateCandidate | null>>()
       .mockResolvedValue(null),
@@ -109,7 +132,9 @@ export function createHarness(
     ...overrides
   }
   const updater = new CustomUpdater(deps)
-  const settle = () => vi.advanceTimersByTimeAsync(0)
+  const settle = async () => {
+    await vi.advanceTimersByTimeAsync(0)
+  }
   return {
     updater,
     host,
@@ -122,8 +147,6 @@ export function createHarness(
     current: () => current
   }
 }
-
-export type Harness = ReturnType<typeof createHarness>
 
 /** A feed that serves these candidates newest first and skips the versions a check excludes. */
 export function offer(t: Harness, ...candidates: CustomUpdateCandidate[]): void {

@@ -16,6 +16,7 @@ import { useWorktreeJumpPaletteNameStepSelection } from './use-worktree-jump-pal
 import { useWorktreeJumpPalettePickRecorder } from './use-worktree-jump-palette-pick-recorder'
 import { usePaletteHabit } from '@/components/cmd-j/palette-pick-history'
 import { useWorktreeJumpPaletteTaskSearch } from './tasks/use-worktree-jump-palette-task-search'
+import { CMD_J_TASK_SEARCH_ENABLED } from '@/components/cmd-j/cmd-j-task-search-switch'
 import { useWorktreeJumpPaletteTaskUrl } from './tasks/use-worktree-jump-palette-task-url'
 import { useWorktreeJumpPaletteBotScope } from './use-worktree-jump-palette-bot-scope'
 import { useWorktreeJumpPaletteBotScopeEntries } from './worktree-jump-palette-bot-scope-entries'
@@ -95,7 +96,7 @@ export function useWorktreeJumpPaletteController({
     ...storeState,
     ...othersLocal,
     ...filter,
-    visible: visible && !scoped
+    visible: visible && !scoped && CMD_J_TASK_SEARCH_ENABLED
   })
   const worktrees = useWorktreeJumpPaletteWorktrees({
     ...storeState,

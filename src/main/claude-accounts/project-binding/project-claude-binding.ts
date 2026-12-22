@@ -23,7 +23,12 @@ import type { ProjectClaudeRoute } from './project-claude-route'
 
 export type ProjectClaudeRouter = Pick<
   ClaudeProfileRouter,
-  'savedAccount' | 'coveredBySystemDefault' | 'accountHome' | 'prepareAccount' | 'systemDefaultHome'
+  | 'savedAccount'
+  | 'coveredBySystemDefault'
+  | 'accountHome'
+  | 'prepareAccount'
+  | 'checkAddress'
+  | 'systemDefaultHome'
 >
 
 /** Where a chat runs; a catalog read with no workspace passes null. */
@@ -122,6 +127,10 @@ export class ProjectClaudeBinding implements ProjectAgentAccountAdapter {
 
   prepareAccount(accountId: string): Promise<string> {
     return this.args.router.prepareAccount(accountId)
+  }
+
+  checkAddress(accountId: string): Promise<string> {
+    return this.args.router.checkAddress(accountId)
   }
 
   systemDefaultHome(): string {

@@ -1,11 +1,7 @@
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
+import type { RuntimeTargetGuard } from '../../../../../shared/execution-host/runtime-target-guard'
 
-/** A captured action keeps its authority through preparation and queued RPC dispatch. */
-export type RuntimeTargetGuard = {
-  assertCurrent: (executionHostId?: ExecutionHostId) => void
-  expectedEnvironmentPairingRevision?: number
-  expectedEnvironmentRuntimeId?: string
-}
+export type { RuntimeTargetGuard }
 
 /** Terminal creation and delayed fallbacks need a refusal predicate rather than a thrown error. */
 export function isRuntimeTargetCurrent(

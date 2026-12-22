@@ -16,7 +16,7 @@ import type {
 } from '../../../../../../shared/worktree/lineage-types'
 import type { TaskSourceContext } from '../../../../../../shared/work-items/task-source-context'
 import type { WorkspaceLinkedItem } from '../../../../../../shared/worktree/types'
-import type { RuntimeTargetGuard } from '../../../../runtime/rpc/targets/runtime-target-guard'
+import type { RuntimeTargetGuard } from '../../../../../../shared/execution-host/runtime-target-guard'
 
 /** Trailing bag for `createWorktree` args that outgrew its positional list. */
 export type CreateWorktreeCallOptions = {

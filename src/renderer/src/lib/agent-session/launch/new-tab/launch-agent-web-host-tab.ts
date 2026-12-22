@@ -59,6 +59,7 @@ export async function launchAgentInWebHostTab(args: {
   /** False opens the host's tab without selecting it. */
   activate?: boolean
   onPromptDelivered?: () => void
+  onPromptDeliveryUnconfirmed?: () => void
   selectWorktree?: boolean
   isCancelled?: () => boolean
   targetGuard?: RuntimeTargetGuard
@@ -276,6 +277,7 @@ export async function launchAgentInWebHostTab(args: {
     (await deliverCreatedWebRuntimeAgentSessionPrompt(created, {
       agent,
       beforePaste: () => !isCancelled(),
+      onUnconfirmedDelivery: args.onPromptDeliveryUnconfirmed,
       ...hostedAgentPromptDelivery(startup, prompt, promptDelivery)
     }))
   if (isCancelled()) {

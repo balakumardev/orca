@@ -45,11 +45,12 @@ type StructuredSessionActivationDeps = StructuredSessionOpenAdapterDeps &
 
 /** A caller may hand over the adapter deps alone, or pair them with its own retry remedy. */
 type StructuredSessionActivationArgs =
-  | (StructuredSessionActivationDeps & { onSuperseded?: () => void })
+  | (StructuredSessionActivationDeps & { current?: () => boolean; onSuperseded?: () => void })
   | {
       deps?: StructuredSessionActivationDeps
       feedback?: StructuredSessionOpenFeedback
       retry?: () => Promise<unknown>
+      current?: () => boolean
       onSuperseded?: () => void
     }
 
@@ -57,10 +58,11 @@ function structuredSessionActivationArgs(value: StructuredSessionActivationArgs 
   deps?: StructuredSessionActivationDeps
   feedback?: StructuredSessionOpenFeedback
   retry?: () => Promise<unknown>
+  current?: () => boolean
   onSuperseded?: () => void
 } {
   // Only the adapter itself carries the required activation callbacks.
-  return !value ? {} : 'activate' in value ? { deps: value } : value
+  return !value ? {} : 'activate' in value ? { deps: value, current: value.current } : value
 }
 
 /** History clicks and drag payloads follow the same reveal path. */
@@ -76,10 +78,16 @@ export async function activateAiVaultStructuredSession(
   expectedEnvironmentRuntimeId?: string,
   targetGuard?: RuntimeTargetGuard
 ): Promise<boolean> {
-  if (!session.structuredSession) {
+  const {
+    deps,
+    feedback,
+    retry: retryArg,
+    current: argsCurrent,
+    onSuperseded
+  } = structuredSessionActivationArgs(args)
+  if (!session.structuredSession || argsCurrent?.() === false) {
     return false
   }
-  const { deps, feedback, retry: retryArg, onSuperseded } = structuredSessionActivationArgs(args)
   // Without a signal to bound it, a newer open supersedes whatever bot thread was pending.
   if (!deps?.signal) {
     cancelPendingBotThreadOpen()
@@ -89,7 +97,7 @@ export async function activateAiVaultStructuredSession(
   const reopen = (): Promise<boolean> =>
     activateAiVaultStructuredSession(
       session,
-      { deps, feedback, onSuperseded },
+      { deps, feedback, ...(argsCurrent ? { current: argsCurrent } : {}), onSuperseded },
       owner,
       callerCurrent,
       expectedEnvironmentRuntimeId,
@@ -103,7 +111,7 @@ export async function activateAiVaultStructuredSession(
   } as const
   const host = openingPairedHostId(source, owner) ?? LOCAL_EXECUTION_HOST_ID
   const intent = watchChatOpenIntent(deps?.signal ? undefined : historyChatOpenKey(source, host))
-  const current = () => callerCurrent?.() !== false && !intent.moved()
+  const current = () => callerCurrent?.() !== false && argsCurrent?.() !== false && !intent.moved()
   try {
     if (
       !isBotGroupMemberSession(session.structuredSession.sessionId) &&

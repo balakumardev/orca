@@ -3,7 +3,7 @@ import type { AiVaultSession } from '../../../shared/ai-vault/contracts/ai-vault
 import type { AiVaultSessionTitle } from '../../../shared/ai-vault/contracts/ai-vault-session-title'
 import { wslGatedLstat } from '../../native-chat/transcript-filesystem/wsl-transcript-fs-access'
 import { parseAgentSessionFileCached } from '../parse-cache/session-scanner-parse-cache'
-import { generatedSessionTitle } from '../parsing/session-scanner-accumulator'
+import { generatedSessionTitle } from '../../../shared/ai-vault/contracts/ai-vault-session-title'
 
 const MAX_FORK_HOPS = 8
 

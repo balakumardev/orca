@@ -51,7 +51,8 @@ import {
 import {
   DesktopBrowserBridgeAttachParams,
   DesktopBrowserBridgeResultChunkParams,
-  DesktopBrowserBridgeResultParams
+  DesktopBrowserBridgeResultParams,
+  DesktopBrowserBridgeSetUnroutedStatusParams
 } from '../browser/client-hosting/desktop-browser-bridge-protocol'
 import { FolderSearchResolveParams } from '../folder-search-types'
 import { MobileWebBundleChunkParamsSchema } from '../mobile-web-bundle/bundle-rpc-contract'
@@ -163,6 +164,7 @@ import {
 import {
   ArtifactsDeleteParams,
   ListOptions,
+  MobileArtifactListParams,
   SourceRequest,
   WriteRequest
 } from './artifacts/artifacts-params'
@@ -374,6 +376,7 @@ import {
   ProfileImportSitesFromBrowser,
   ProfileListSourceSites,
   ProfileRefreshCookies,
+  ProfileSetDefault,
   Scroll,
   Select,
   SelectorPath,
@@ -561,9 +564,9 @@ import {
 import {
   PRCommentReaction,
   PrForBranch,
-  PullRequest,
   PullRequestCheckDetails,
   PullRequestChecks,
+  PullRequestComments,
   PullRequestFileContents,
   PullRequestFileViewed,
   RerunPullRequestChecks,
@@ -584,7 +587,9 @@ import {
 } from './github/github-pull-request-update-params'
 import {
   GitHubRepoIssueSource,
+  RepoIdentityRead,
   RepoIssueCommandRead,
+  RepoLabelsParams,
   RepoSelector,
   RepoWithGitHubAccountExpectation,
   RepoWithHost,
@@ -979,6 +984,7 @@ import {
   GitDiff,
   GitFilePath,
   GitHistory,
+  GitLocalBranches,
   GitRefs,
   GitResolveConflict,
   GitSequencer,
@@ -1009,7 +1015,8 @@ import {
 import {
   GitTaskFolderCommitMember,
   GitTaskFolderMember,
-  GitTaskFolderMemberDiff
+  GitTaskFolderMemberDiff,
+  GitTaskFolderStatus
 } from './source-control/git-task-folder-params'
 import {
   AddIssueComment,
@@ -1022,7 +1029,7 @@ import {
   JobTrace,
   MergeMr,
   MergeRequestsList,
-  RepoSelector as RepoSelectorOfGitlabParams,
+  RepoReadWithWslWake,
   ResolveMRDiscussion,
   RetryJob,
   UpdateIssue as UpdateIssueOfGitlabParams,
@@ -1463,6 +1470,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'artifacts.delete': ArtifactsDeleteParams,
   'artifacts.getPublishedLink': SourceRequest,
   'artifacts.list': ListOptions,
+  'artifacts.mobileAvailability': null,
+  'artifacts.mobileList': MobileArtifactListParams,
   'artifacts.publish': WriteRequest,
   'artifacts.share': WriteRequest,
   'artifacts.unshare': SourceRequest,
@@ -1759,6 +1768,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'browser.profileList': null,
   'browser.profileListSourceSites': ProfileListSourceSites,
   'browser.profileRefreshCookies': ProfileRefreshCookies,
+  'browser.profileSetDefault': ProfileSetDefault,
   'browser.readImage': ReadImage,
   'browser.readPrintPdf': ReadPrintPdf,
   'browser.releaseDownloadCopy': ReleaseDownloadCopy,
@@ -1846,6 +1856,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'desktopBrowserBridge.fileRead': DesktopBrowserBridgeFileReadParams,
   'desktopBrowserBridge.result': DesktopBrowserBridgeResultParams,
   'desktopBrowserBridge.resultChunk': DesktopBrowserBridgeResultChunkParams,
+  'desktopBrowserBridge.setUnroutedStatus': DesktopBrowserBridgeSetUnroutedStatusParams,
   'diagnostics.memory': DiagnosticsMemoryParams,
   'emulator.attach': AttachParamsOfEmulatorParams,
   'emulator.availability': EmulatorAvailabilityParams,
@@ -1952,7 +1963,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'git.generatePullRequestFields': GitGeneratePullRequestFields,
   'git.history': GitHistory,
   'git.localBaseBranchSyncStatus': GitLocalBaseBranchSyncOperation,
-  'git.localBranches': WorktreeSelectorOfGitCoreParams,
+  'git.localBranches': GitLocalBranches,
   'git.mutationInFlight': WorktreeSelectorOfGitCoreParams,
   'git.pull': GitTargetedRemote,
   'git.push': GitPush,
@@ -1973,7 +1984,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'git.taskFolderCommitMember': GitTaskFolderCommitMember,
   'git.taskFolderMemberDiff': GitTaskFolderMemberDiff,
   'git.taskFolderPushMember': GitTaskFolderMember,
-  'git.taskFolderStatus': WorktreeSelectorOfGitCoreParams,
+  'git.taskFolderStatus': GitTaskFolderStatus,
   'git.undoLocalBaseBranchSync': GitLocalBaseBranchSyncOperation,
   'git.unstage': GitFilePath,
   'git.upstreamStatus': GitUpstreamStatusParams,
@@ -1986,14 +1997,14 @@ export const RPC_PARAMS_BY_METHOD = {
   'github.listAssignableUsers': RepoWithGitHubAccountExpectation,
   'github.listBindableAccounts': BindableAccounts,
   'github.listIssues': IssuesList,
-  'github.listLabels': RepoWithGitHubAccountExpectation,
+  'github.listLabels': RepoLabelsParams,
   'github.listWorkItems': WorkItemsList,
   'github.markPRDraft': MarkPrDraft,
   'github.markPRReadyForReview': MarkPrReadyForReview,
   'github.mergePR': MergePr,
   'github.prCheckDetails': PullRequestCheckDetails,
   'github.prChecks': PullRequestChecks,
-  'github.prComments': PullRequest,
+  'github.prComments': PullRequestComments,
   'github.prFileContents': PullRequestFileContents,
   'github.prForBranch': PrForBranch,
   'github.project.addIssueCommentBySlug': SlugIssueComment,
@@ -2015,8 +2026,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'github.rateLimit': RateLimit,
   'github.removePRReviewers': RemovePrReviewers,
   'github.repoIssueSource': GitHubRepoIssueSource,
-  'github.repoSlug': RepoSelector,
-  'github.repoUpstream': RepoSelector,
+  'github.repoSlug': RepoIdentityRead,
+  'github.repoUpstream': RepoIdentityRead,
   'github.requestPRReviewers': RequestPrReviewers,
   'github.rerunPRChecks': RerunPullRequestChecks,
   'github.resolveReviewThread': ReviewThread,
@@ -2038,16 +2049,16 @@ export const RPC_PARAMS_BY_METHOD = {
   'gitlab.createIssue': CreateIssueOfGitlabParams,
   'gitlab.diagnoseAuth': EmptyParams,
   'gitlab.jobTrace': JobTrace,
-  'gitlab.listAssignableUsers': RepoSelectorOfGitlabParams,
+  'gitlab.listAssignableUsers': RepoReadWithWslWake,
   'gitlab.listIssues': IssuesListOfGitlabParams,
-  'gitlab.listLabels': RepoSelectorOfGitlabParams,
+  'gitlab.listLabels': RepoReadWithWslWake,
   'gitlab.listMRs': MergeRequestsList,
   'gitlab.listWorkItems': WorkItemsListOfGitlabParams,
   'gitlab.mergeMR': MergeMr,
   'gitlab.rateLimit': GitLabRateLimit,
   'gitlab.resolveMRDiscussion': ResolveMRDiscussion,
   'gitlab.retryJob': RetryJob,
-  'gitlab.todos': RepoSelectorOfGitlabParams,
+  'gitlab.todos': RepoReadWithWslWake,
   'gitlab.updateIssue': UpdateIssueOfGitlabParams,
   'gitlab.updateMR': UpdateMr,
   'gitlab.updateMRReviewers': UpdateMrReviewers,
@@ -2190,6 +2201,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'linear.testConnection': WorkspaceSelection,
   'linear.updateIssue': IssueUpdateOfLinearParams,
   'linkPreview.get': LinkPreviewGetParams,
+  'linkPreview.image': LinkPreviewGetParams,
   'managedRuntime.cancel': ManagedRuntimeCancelParams,
   'managedRuntime.install': ManagedRuntimeAgentParams,
   'managedRuntime.remove': ManagedRuntimeAgentParams,

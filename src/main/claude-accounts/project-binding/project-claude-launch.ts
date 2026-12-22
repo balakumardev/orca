@@ -28,7 +28,7 @@ export type ProjectClaudeLaunch = {
 
 type ProjectClaudeLaunchContext = Pick<
   ProjectClaudeBinding,
-  'currentRoute' | 'prepareAccount' | 'systemDefaultHome'
+  'currentRoute' | 'prepareAccount' | 'checkAddress' | 'systemDefaultHome'
 >
 
 const PREPARED: ClaudeProfileSetupReport = { outcome: 'prepared', surfaces: {}, warnings: [] }
@@ -79,11 +79,13 @@ export function createProjectClaudeLaunch(
           target: { executionHostId: LOCAL_EXECUTION_HOST_ID, runtime: 'host' },
           home: route.home
         }
-        await prepareClaudeProfileForLaunch(profile, (value) =>
-          context.prepareAccount(value.accountId).then(
+        await prepareClaudeProfileForLaunch(
+          profile,
+          context.prepareAccount(profile.accountId).then(
             () => PREPARED,
             () => REFUSED
-          )
+          ),
+          context.checkAddress(profile.accountId)
         )
         const next = refreshRoute()
         if (!next || (next.kind === 'account' && !isDirectory(next.home))) {
