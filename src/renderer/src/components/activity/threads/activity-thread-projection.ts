@@ -17,7 +17,7 @@ import { standaloneActivityWorktreeScope } from '../events/activity-standalone-w
 import { buildAgentPaneThreads, createAgentPaneThreadReuseCache } from './activity-thread-builder'
 import type { AgentPaneThread } from './activity-thread-types'
 import { publishActivityThreadChanges } from './activity-thread-change-feed'
-import { attachActivityPresence } from './activity-presence-inputs'
+import { activityPresenceStoreKeys, attachActivityPresence } from './activity-presence-inputs'
 import { withActivityPresence } from './activity-projection-presence'
 import { sameActivityBuildInputs as sameBuildInputs } from './activity-thread-build-inputs'
 import {
@@ -25,7 +25,8 @@ import {
   withInboxOverflowThreads
 } from './activity-inbox-overflow-threads'
 import {
-  activityProjectionSubscriptionKeys,
+  subscribeActivityProjectionStore,
+  activityCatalogConnections,
   activityEventsArgsFromStoreData,
   releaseActivityTabProjection,
   sameActivityProjectionStoreInputs,
@@ -135,7 +136,9 @@ function releaseAll(): void {
 function attach(): () => void {
   chatNames = getStructuredChatTabNames()
   const stops = [
-    useAppStore.subscribeKeys(activityProjectionSubscriptionKeys, (next, prev) => {
+    subscribeActivityProjectionStore(() => currentInputs?.storeData, notify),
+    // Presence keys wake the projection; `sameActivityProjectionStoreInputs` narrows them to agent-owned panes.
+    useAppStore.subscribeKeys(activityPresenceStoreKeys, (next, prev) => {
       if (!sameActivityProjectionStoreInputs(prev, next)) {
         notify()
       }
@@ -199,6 +202,7 @@ function readInputs(): ActivityThreadInputs {
     previous &&
     currentState !== null &&
     (currentState === state || sameActivityProjectionStoreInputs(currentState, state)) &&
+    previous.storeData.catalogConnections === activityCatalogConnections(state) &&
     currentNames === names &&
     currentScope === scope
   ) {

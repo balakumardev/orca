@@ -9,6 +9,10 @@ import { SidebarSectionHeader } from '../SidebarSectionHeader'
 import { PROJECTS_SECTION_GROUP_KEY } from '../../../../../shared/sidebar-list/sections/group-keys'
 
 type SidebarHeaderProps = {
+  /** Rail on with no search row: render only the Activity badge slot, if the header has one. */
+  activityOnly?: boolean
+  /** Hide the Activity bell; accepted for callers that render their own Activity entry. */
+  hideActivityBell?: boolean
   /** Rail on: Activity opens from the rail, so the header is titled Activity while it shows. */
   activityInbox?: boolean
   onWorkspaceBoardMenuOpenChange: (open: boolean) => void
@@ -31,6 +35,7 @@ type SidebarHeaderProps = {
 }
 
 const SidebarHeader = React.memo(function SidebarHeader({
+  activityOnly = false,
   activityInbox = false,
   onWorkspaceBoardMenuOpenChange,
   activityOptionsTarget,
@@ -63,6 +68,11 @@ const SidebarHeader = React.memo(function SidebarHeader({
       ? t('dashboard.sidebar.workspaces', 'Workspaces')
       : t('dashboard.sidebar.projects', 'Projects')
 
+  // Activity lives in the stacked sidebar pane, so this header never renders the bell or its intro popover.
+  if (activityOnly) {
+    return null
+  }
+
   const fold = collapsible
     ? {
         collapsed: projectsCollapsed,
@@ -82,6 +92,7 @@ const SidebarHeader = React.memo(function SidebarHeader({
 
   return (
     <SidebarSectionHeader
+      customizeSection={scopedWindow || agentsViewActive ? undefined : 'projects'}
       title={sidebarTitle}
       sectionId={inboxShowing ? 'activity' : groupBy === 'repo' ? 'projects' : 'workspaces'}
       reorderable={reorderable ?? collapsible}

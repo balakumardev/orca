@@ -83,9 +83,10 @@ function usePalette() {
     revealResultsNow: () => {},
     createLookupGuard
   })
+  const { openSession, setSettingsState } = controller
   useEffect(() => {
-    controller.setSettingsState([])
-  }, [controller.openSession, controller.setSettingsState])
+    setSettingsState([])
+  }, [openSession, setSettingsState])
   return controller
 }
 

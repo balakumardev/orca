@@ -3,6 +3,9 @@ export const MOBILE_PROJECT_RPC_METHODS = [
   // A folder row's Delete removes the Orca workspace on its host, as desktop's Remove Workspace does.
   'folderWorkspace.delete',
   'folderWorkspace.list',
+  // Folder search runs on the host whose filesystem it touches.
+  'folderSearch.list',
+  'folderSearch.resolve',
   'projectGroup.list',
   'project.list',
   'projectHostSetup.list',
