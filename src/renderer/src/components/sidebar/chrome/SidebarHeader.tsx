@@ -82,6 +82,7 @@ const SidebarHeader = React.memo(function SidebarHeader({
 
   return (
     <SidebarSectionHeader
+      customizeSection={scopedWindow || agentsViewActive ? undefined : 'projects'}
       title={sidebarTitle}
       sectionId={inboxShowing ? 'activity' : groupBy === 'repo' ? 'projects' : 'workspaces'}
       reorderable={reorderable ?? collapsible}
