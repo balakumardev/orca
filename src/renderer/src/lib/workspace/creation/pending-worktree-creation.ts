@@ -25,6 +25,7 @@ import type {
   WorkspaceRunContext
 } from '../../../../../shared/work-items/task-source-context'
 import type { AgentLaunchRoute } from '@/lib/agent-session/launch/routing/agent-launch-routing'
+import type { AgentLaunchSurface } from '@/lib/agent-session/launch/routing/agent-session-launch-plan'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import type { EnvironmentDoctorCheck } from '../../../../../shared/workspace-setup/environment-doctor/environment-doctor-types'
@@ -97,6 +98,10 @@ export type WorktreeCreationRequest = {
   agent: TuiAgent | null
   /** Renderer-owned route decision captured at submit time and reused on retry. */
   agentLaunchRoute?: AgentLaunchRoute
+  /** The surface the user picked for `agent`; absent for a default launch. */
+  requestedSurface?: AgentLaunchSurface
+  /** Both surfaces are available. Leave the agent launch to the window until checkout finishes. */
+  canSwitchToChat?: boolean
   launchInputs?: ReturnType<typeof agentPickerLaunchInputs>
   legacyLaunchInputs?: ReturnType<typeof agentPickerLaunchInputs>
   creationStartup?: {
@@ -214,64 +219,15 @@ export function pendingWorktreeCreationIsVisible(
   return entry !== undefined && (entry.loaderVisible || entry.status === 'error')
 }
 
-/** Draft scope of the chat composer shown while this creation has no workspace yet. */
-export function pendingCreationChatDraftScopeKey(creationId: string): string {
-  return `pending-worktree-creation:${creationId}`
-}
-
-/** The first message this creation's chat will send: one sent while pending, else the composer's auto-submit prompt. */
-export function pendingCreationHeldChatMessage(
-  entry: Pick<PendingWorktreeCreation, 'heldChatMessage' | 'request'>
-): string | null {
-  if (entry.heldChatMessage !== undefined) {
-    return entry.heldChatMessage
-  }
-  const { quickPrompt, promptDelivery } = entry.request
-  return promptDelivery !== 'draft' && quickPrompt.trim() ? quickPrompt : null
-}
-
-/** The pending chat surface owns the first message and draft; hand both to the chat launch. */
-export function withPendingChatInput(
-  entry: PendingWorktreeCreation | undefined,
-  request: WorktreeCreationRequest
-): WorktreeCreationRequest {
-  if (!entry || !pendingCreationOpensNativeChat({ phase: entry.phase, request })) {
-    return request
-  }
-  const held = pendingCreationHeldChatMessage({ ...entry, request })
-  // The draft prompt was seeded into the pending composer, whose draft the launch moves over.
-  const { launchDraftPrompt: _seeded, ...rest } = request
-  return { ...rest, quickPrompt: held ?? '', promptDelivery: 'auto-submit' }
-}
-
-/** Effective agent for a pending native chat creation, following any pre-launch harness pick. */
-export function pendingCreationChatAgent(
-  entry: Pick<PendingWorktreeCreation, 'chatLaunchPick' | 'request'> | undefined
-): TuiAgent | null {
-  return entry?.chatLaunchPick?.agent ?? entry?.request.agent ?? null
-}
-
-/** Effective chat session options for a pending native chat creation. */
-export function pendingCreationChatOptions(
-  entry: Pick<PendingWorktreeCreation, 'chatLaunchPick' | 'request'> | undefined
-): Readonly<Record<string, string>> | undefined {
-  return entry?.chatLaunchPick
-    ? entry.chatLaunchPick.options
-    : (entry?.request.launchInputs?.chatSessionOptions ??
-        entry?.request.launchInputs?.sessionOptions)
-}
-
-/** True when this creation ends in a native chat, so its pending surface is the chat itself. */
-export function pendingCreationOpensNativeChat(
-  entry: Pick<PendingWorktreeCreation, 'phase' | 'request' | 'chatLaunchPick'>
-): boolean {
-  return (
-    entry.request.agentLaunchRoute === 'structured-native-chat' &&
-    pendingCreationChatAgent(entry) !== null &&
-    entry.phase !== 'provisioning-vm' &&
-    !entry.request.ephemeralVmRecipe
-  )
-}
+export {
+  canSwitchCreationToChat,
+  pendingCreationChatAgent,
+  pendingCreationChatDraftScopeKey,
+  pendingCreationChatOptions,
+  pendingCreationHeldChatMessage,
+  pendingCreationOpensNativeChat,
+  withPendingChatInput
+} from './pending-worktree-chat'
 
 export function findPendingWorktreeCreationId(
   pendingCreations: Readonly<Record<string, PendingWorktreeCreation>> | undefined,

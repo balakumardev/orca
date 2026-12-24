@@ -6,9 +6,9 @@ import { getRepoKind, isGitRepoKind } from '../../../../shared/repository/repo-k
 import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
 import { callRuntimeRpc } from '../../runtime/rpc/calls/runtime-rpc-call'
 import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runtime-client-target'
-import { defaultCreationHost } from '@/runtime/hosts/selection/default-creation-host'
 import { markOnboardingProjectAdded } from '@/components/onboarding/onboarding-project-checklist'
 import { translate } from '@/i18n/i18n'
+import { defaultCreationHost } from '@/runtime/hosts/selection/default-creation-host'
 import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
 import {
   getRepoExecutionHostId,
@@ -30,9 +30,8 @@ import {
 import { RuntimeRpcCallError } from '../../runtime/rpc/calls/runtime-rpc-result'
 import { readWslHostWindowsDriveRefusal } from '../../../../shared/remote-runtime/wsl-hosts/wsl-host-windows-drive-refusal'
 import { showWslHostWindowsDriveRefusal } from '@/lib/workspace/creation/wsl-host-windows-drive-refusal-toast'
-import { selectWslHostEnvironmentUnavailableReason } from '@/runtime/hosts/wsl/wsl-host-connect-gate'
-import { oneClickAddHost, pickDefaultWslHostFolder } from './pick-default-wsl-host-folder'
 import { showAddProjectFailure } from './wsl-host-ready-for-add'
+import { addRepoThroughDefaultHostPicker } from './pick-default-wsl-host-add'
 
 export function createRepoAddActions(
   set: Parameters<StateCreator<AppState>>[0],
@@ -128,12 +127,16 @@ export function createRepoAddActions(
             }
           }
           // Why: folder mode is a capability downgrade (no worktrees/SCM/PRs/checks), so confirm via dialog rather than silently falling back.
-          const { openModal } = get()
-          openModal('confirm-non-git-folder', {
+          const folder = {
             folderPath: path,
             ...(displayName ? { displayName } : {}),
             ...(target.kind === 'environment' ? { runtimeEnvironmentId: target.environmentId } : {})
-          })
+          }
+          if (options?.onNonGitFolder) {
+            options.onNonGitFolder(folder)
+          } else {
+            get().openModal('confirm-non-git-folder', folder)
+          }
           return null
         }
         options?.targetGuard?.assertCurrent()
@@ -204,59 +207,7 @@ export function createRepoAddActions(
       }
     },
 
-    addRepo: async () => {
-      // Why: the OS folder picker adds a new project on the default host; there is no row yet.
-      const state = get()
-      const { settings, runtimeEnvironments } = state
-      const target = defaultCreationHost(settings)
-      const unavailable = selectWslHostEnvironmentUnavailableReason(state)
-      const host = oneClickAddHost(target, settings, runtimeEnvironments, {
-        connect: unavailable === null,
-        statuses: state.wslHostStatuses
-      })
-      if (host) {
-        // Why: Windows' picker reaches a WSL host's distro; add its Linux path on that host (#63243).
-        let picked: Awaited<ReturnType<typeof pickDefaultWslHostFolder>>
-        try {
-          picked = await pickDefaultWslHostFolder(
-            host,
-            runtimeEnvironments,
-            state.wslHostStatuses[host.environmentId],
-            unavailable
-          )
-        } catch (err) {
-          console.error('Failed to add project:', err)
-          showAddProjectFailure(readIpcErrorDetail(err) ?? String(err))
-          return null
-        }
-        if (picked.kind === 'picked') {
-          return get().addRepoPath(picked.linuxPath, undefined, {
-            runtimeEnvironmentId: host.environmentId
-          })
-        }
-        if (picked.kind === 'windows-drive') {
-          return get().addRepoPath(picked.windowsPath, undefined, { runtimeEnvironmentId: null })
-        }
-        if (picked.kind === 'none') {
-          return null
-        }
-      }
-      if (target.kind !== 'local') {
-        // Why: OS folder pickers return client-local paths; remote environments need an explicit host path (Add Project dialog).
-        toast.error(
-          translate(
-            'auto.store.slices.repos.e649269645',
-            'Use Add Project to enter a path on the selected host.'
-          )
-        )
-        return null
-      }
-      const path = await window.api.repos.pickFolder()
-      if (!path) {
-        return null
-      }
-      return get().addRepoPath(path)
-    },
+    addRepo: async () => addRepoThroughDefaultHostPicker(get),
 
     addNonGitFolder: async (path, options) => {
       try {
@@ -277,6 +228,9 @@ export function createRepoAddActions(
               : LOCAL_EXECUTION_HOST_ID
         await get().fetchWorktrees(repo.id, executionHostId ? { executionHostId } : undefined)
         options?.targetGuard?.assertCurrent()
+        if (options?.activateFolder === false) {
+          return repo
+        }
         const folderWorktree = selectWorktreesByRepo(get())[repo.id]?.find(
           (worktree) => executionHostId === undefined || worktree.hostId === executionHostId
         )

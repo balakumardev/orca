@@ -4,13 +4,12 @@ import {
   listClaudeProfileHomes,
   listClaudeProfileHomesAsync
 } from '../claude-accounts/profiles/claude-profile-homes'
-import type { AgentHookSource } from '../../shared/agent-hook-listener/transport/agent-hook-relay'
 import type { SFTPWrapper } from 'ssh2'
-import type {
-  AgentHookInstallState,
-  AgentHookInstallStatus
-} from '../../shared/agent-hook-listener/configuration/agent-hook-types'
-import { readHooksJson } from '../agent-hooks/installation/configuration/hooks-json-read'
+import type { AgentHookInstallStatus } from '../../shared/agent-hook-listener/configuration/agent-hook-types'
+import {
+  hooksJsonErrorStatus,
+  readHooksJsonWithRaw
+} from '../agent-hooks/installation/configuration/hooks-json-read'
 import { writeHooksJson } from '../agent-hooks/installation/configuration/hooks-json-write'
 import { writeManagedScript } from '../agent-hooks/installation/scripts/managed-hook-script-write'
 import {
@@ -40,7 +39,6 @@ import { refuseProfileAtDefaultHome } from './hooks/claude-profile-hook-target'
 import { publishClaudeHookPlugin, removeClaudeHookPlugin } from './hooks/claude-hook-plugin'
 import {
   applyManagedHooks,
-  CLAUDE_HOOK_SETTINGS,
   getManagedScriptFileName,
   getConfigPath,
   getManagedScriptPath,
@@ -51,8 +49,7 @@ import {
   getStatusLineScriptPath,
   findManagedEventHookForms,
   removeManagedHooks,
-  removeManagedStatusLine,
-  type ClaudeCompatibleHookSettings
+  removeManagedStatusLine
 } from './hooks/hook-settings'
 import { claudeAcceptsExecFormHooks } from './cli-capabilities/claude-hook-event-versions'
 import {
@@ -65,29 +62,12 @@ import {
   OPENCLAUDE_MANAGED_HOOK_PLAN,
   type ClaudeManagedHookPlan
 } from './hooks/claude-managed-hook-events'
-
-type ClaudeHookServiceOptions = {
-  agent: AgentHookInstallStatus['agent']
-  displayName: string
-  settings: ClaudeCompatibleHookSettings
-  source?: AgentHookSource
-  hookPlan?: ClaudeManagedHookPlan
-}
-
-type ClaudeHookInstallOptions = {
-  claudeVersion?: string
-  spoolClaudeToolEvents?: boolean
-}
-
-type ClaudeHookTargetOptions = ClaudeHookInstallOptions & {
-  configDir?: string
-}
-
-const DEFAULT_CLAUDE_HOOK_SERVICE_OPTIONS: ClaudeHookServiceOptions = {
-  agent: 'claude',
-  displayName: 'Claude',
-  settings: CLAUDE_HOOK_SETTINGS
-}
+import {
+  DEFAULT_CLAUDE_HOOK_SERVICE_OPTIONS,
+  type ClaudeHookInstallOptions,
+  type ClaudeHookServiceOptions,
+  type ClaudeHookTargetOptions
+} from './hook-service-options'
 
 export class ClaudeHookService {
   private readonly options: ClaudeHookServiceOptions
@@ -118,14 +98,13 @@ export class ClaudeHookService {
       : (this.options.hookPlan ?? OPENCLAUDE_MANAGED_HOOK_PLAN)
   }
 
-  private unparsableSettings(configPath: string): AgentHookInstallStatus {
-    return {
-      agent: this.options.agent,
-      state: 'error',
+  private unparsableSettings(configPath: string, unparsable?: boolean): AgentHookInstallStatus {
+    return hooksJsonErrorStatus(
+      this.options.agent,
       configPath,
-      managedHooksPresent: false,
-      detail: `Could not parse ${this.options.displayName} settings.json`
-    }
+      `Could not parse ${this.options.displayName} settings.json`,
+      unparsable
+    )
   }
 
   getStatus(options: ClaudeHookTargetOptions = {}): AgentHookInstallStatus {
@@ -135,9 +114,9 @@ export class ClaudeHookService {
     }
     const configPath = getConfigPath(this.options.settings, options.configDir)
     const scriptPath = getManagedScriptPath(this.options.settings)
-    const config = readHooksJson(configPath)
+    const { config, unparsable } = readHooksJsonWithRaw(configPath)
     if (!config) {
-      return this.unparsableSettings(configPath)
+      return this.unparsableSettings(configPath, unparsable)
     }
 
     // Count either Windows launcher form: installation falls back to .cmd when the exe cannot be placed.
@@ -147,7 +126,7 @@ export class ClaudeHookService {
       getInstalledManagedEventHookForms(eventName, scriptPath, this.options.settings, exePath)
     )
     const presentCount = matchedForms.length
-    const state: AgentHookInstallState =
+    const state: AgentHookInstallStatus['state'] =
       missing.length === 0 ? 'installed' : presentCount === 0 ? 'not_installed' : 'partial'
     const detail =
       state === 'partial' ? `Managed hook missing for events: ${missing.join(', ')}` : null
@@ -194,9 +173,9 @@ export class ClaudeHookService {
     }
     const configPath = getConfigPath(this.options.settings, options.configDir)
     const scriptPath = getManagedScriptPath(this.options.settings)
-    const config = readHooksJson(configPath)
+    const { config, unparsable } = readHooksJsonWithRaw(configPath)
     if (!config) {
-      return this.unparsableSettings(configPath)
+      return this.unparsableSettings(configPath, unparsable)
     }
 
     const plan = this.managedHookPlan(options)
@@ -297,9 +276,9 @@ export class ClaudeHookService {
   remove(): AgentHookInstallStatus {
     removeClaudeHookPlugin(this.options.agent)
     const configPath = getConfigPath(this.options.settings)
-    const config = readHooksJson(configPath)
+    const { config, unparsable } = readHooksJsonWithRaw(configPath)
     if (!config) {
-      return this.unparsableSettings(configPath)
+      return this.unparsableSettings(configPath, unparsable)
     }
     const { config: hooksRemoved, changed: hooksChanged } = removeManagedHooks(
       config,

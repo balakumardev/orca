@@ -11,6 +11,17 @@ import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-
 import { answersAsTeammateDevice } from '@/runtime/hosts/teammate-views/teammate-view-environment'
 import { toRuntimeWorktreeSelector } from '@/runtime/rpc/targets/runtime-worktree-selector'
 import { refreshLocalStructuredSessionWorktreeTabs } from '@/runtime/local-structured-session-tabs-sync/inventory-refresh'
+import {
+  captureWebSessionCloseIntentSequence,
+  clearWebSessionCloseIntentsForSession
+} from '@/runtime/web-session-tabs-sync/closing/web-session-close-intent'
+import { structuredAgentSessionFocusOwner } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
+import {
+  afterLayoutFrame,
+  layoutFramePositionKey
+} from '@/runtime/workspace-layout/frames/layout-frame-position'
+import { framesDrawWorkspace } from '@/runtime/workspace-layout/frames/workspace-layout-frame-drawn-workspaces'
+import { frameDrawnServerWorkspaceIds } from '@/runtime/web-session-tabs-sync/frame-drawn/frame-drawn-server-workspace-set'
 import { STRUCTURED_AGENT_SESSION_REVEAL_RUNTIME_CAPABILITY } from '../../../../../shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
 import { isRuntimeCompatBlockError } from '@/runtime/rpc/compatibility/runtime-protocol-compat'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
@@ -37,6 +48,7 @@ export async function revealStructuredSession(target: {
   if (target.current?.() === false) {
     return 'unreachable'
   }
+  const closeIntentCutoff = captureWebSessionCloseIntentSequence()
   const host =
     target.target ??
     runtimeTargetForOwnerEnvironment(
@@ -90,7 +102,18 @@ export async function revealStructuredSession(target: {
     return 'unreachable'
   }
   if (result?.ok === true) {
-    return { sessionId: result.sessionId, worktreeId: result.workspaceId, agent: result.agent }
+    const opened = {
+      sessionId: result.sessionId,
+      worktreeId: result.workspaceId,
+      agent: result.agent
+    }
+    clearWebSessionCloseIntentsForSession(
+      structuredAgentSessionFocusOwner(host),
+      opened,
+      closeIntentCutoff
+    )
+    await waitForRevealedTabFrame(host, opened.worktreeId, result.frameSeq)
+    return opened
   }
   // Distinguish a missing record from an existing record the host cannot open; only the first means gone.
   if (result?.refusal?.code === 'agent_session_workspace_removed') {
@@ -104,8 +127,28 @@ export async function revealStructuredSession(target: {
 }
 
 type AgentSessionRevealReply =
-  | { ok: true; sessionId: string; workspaceId: string; agent: string }
+  | { ok: true; sessionId: string; workspaceId: string; agent: string; frameSeq?: number }
   | { ok: false; refusal: { code?: string; details?: unknown } }
+
+/** Where the host's layout frames draw the workspace in this window, only the reply's frame can add the tab. */
+async function waitForRevealedTabFrame(
+  host: RuntimeClientTarget,
+  worktreeId: string,
+  frameSeq: number | undefined
+): Promise<void> {
+  const drawnByFrames =
+    host.kind === 'environment'
+      ? frameDrawnServerWorkspaceIds(host.environmentId)?.has(worktreeId)
+      : framesDrawWorkspace(useAppStore.getState())(worktreeId)
+  if (!drawnByFrames) {
+    return
+  }
+  const drawn = new Promise<void>((resolve) =>
+    afterLayoutFrame(frameSeq, resolve, layoutFramePositionKey(host))
+  )
+  // The reveal itself succeeded: a stalled stream leaves the verdict to the tab lookup.
+  await withStructuredSessionRestoreTimeout(drawn).catch(() => undefined)
+}
 
 /** Restored tabs keep using their owner's existing inventory publication path. */
 export async function refreshStructuredSessionTabs(
@@ -122,7 +165,10 @@ export async function refreshStructuredSessionTabs(
     target ??
     runtimeTargetForOwnerEnvironment(runtimeEnvironmentIdOrLocalUnlessTwin(state, worktreeId))
   if (host.kind === 'local') {
-    await withStructuredSessionRestoreTimeout(refreshLocalStructuredSessionWorktreeTabs(worktreeId))
+    // Reapplies the current version too: an earlier read may have dropped the chat for a close since undone.
+    await withStructuredSessionRestoreTimeout(
+      refreshLocalStructuredSessionWorktreeTabs(worktreeId, { reacceptCurrentVersion: true })
+    )
     return
   }
   // Paired inventories arrive through their existing host-scoped subscription.

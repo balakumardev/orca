@@ -113,7 +113,8 @@ export function getActivityThreadTaskTitle(args: {
 
   // Why: the agent's session name outranks the last prompt like the sidebar, and keeps the tabAutoGenerateTitle gate.
   const conversationName = getAgentRowConversationName(
-    tab,
+    // A quick-command label names the tab, not the conversation an activity row or closed thread stands for.
+    { ...tab, quickCommandLabel: null },
     args.entry.agentType,
     args.generatedTitlesEnabled,
     args.paneLiveTitle,
