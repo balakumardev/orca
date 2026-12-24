@@ -7,10 +7,13 @@ import {
 import type { AgentHookSource } from '../../shared/agent-hook-listener/transport/agent-hook-relay'
 import type { SFTPWrapper } from 'ssh2'
 import type {
-  AgentHookInstallState,
+  AgentHookTarget,
   AgentHookInstallStatus
 } from '../../shared/agent-hook-listener/configuration/agent-hook-types'
-import { readHooksJson } from '../agent-hooks/installation/configuration/hooks-json-read'
+import {
+  hooksJsonErrorStatus,
+  readHooksJsonWithRaw
+} from '../agent-hooks/installation/configuration/hooks-json-read'
 import { writeHooksJson } from '../agent-hooks/installation/configuration/hooks-json-write'
 import { writeManagedScript } from '../agent-hooks/installation/scripts/managed-hook-script-write'
 import {
@@ -20,6 +23,7 @@ import {
 import { writeManagedScriptRemote } from '../agent-hooks/installation/scripts/managed-script-write-remote'
 import { refreshManagedScriptIfPresent } from '../agent-hooks/installation/scripts/managed-hook-script-refresh'
 import { getManagedScript } from './hooks/hook-script'
+import { claudeManagedScriptOptions } from './hooks/managed-script-options'
 import {
   removeClaudeAgentViewRemote,
   refreshClaudeAgentView,
@@ -67,7 +71,7 @@ import {
 } from './hooks/claude-managed-hook-events'
 
 type ClaudeHookServiceOptions = {
-  agent: AgentHookInstallStatus['agent']
+  agent: AgentHookTarget
   displayName: string
   settings: ClaudeCompatibleHookSettings
   source?: AgentHookSource
@@ -101,14 +105,10 @@ export class ClaudeHookService {
   }
 
   private managedScript(target: 'local' | 'posix' = 'local', spoolTools = false): string {
-    const isClaude = this.options.agent === 'claude'
-    return getManagedScript(target, {
-      source: this.options.source,
-      skipExternalClaudeHooks: isClaude,
-      decidesPreToolUse: isClaude,
-      admitClaudeJobHooks: isClaude,
-      spoolToolEvents: isClaude && spoolTools
-    })
+    return getManagedScript(
+      target,
+      claudeManagedScriptOptions(this.options.agent, this.options.source, spoolTools)
+    )
   }
 
   // Claude version-gates hook events; compatible CLIs use their own fixed plans.
@@ -118,14 +118,13 @@ export class ClaudeHookService {
       : (this.options.hookPlan ?? OPENCLAUDE_MANAGED_HOOK_PLAN)
   }
 
-  private unparsableSettings(configPath: string): AgentHookInstallStatus {
-    return {
-      agent: this.options.agent,
-      state: 'error',
+  private unparsableSettings(configPath: string, unparsable?: boolean): AgentHookInstallStatus {
+    return hooksJsonErrorStatus(
+      this.options.agent,
       configPath,
-      managedHooksPresent: false,
-      detail: `Could not parse ${this.options.displayName} settings.json`
-    }
+      `Could not parse ${this.options.displayName} settings.json`,
+      unparsable
+    )
   }
 
   getStatus(options: ClaudeHookTargetOptions = {}): AgentHookInstallStatus {
@@ -135,9 +134,9 @@ export class ClaudeHookService {
     }
     const configPath = getConfigPath(this.options.settings, options.configDir)
     const scriptPath = getManagedScriptPath(this.options.settings)
-    const config = readHooksJson(configPath)
+    const { config, unparsable } = readHooksJsonWithRaw(configPath)
     if (!config) {
-      return this.unparsableSettings(configPath)
+      return this.unparsableSettings(configPath, unparsable)
     }
 
     // Count either Windows launcher form: installation falls back to .cmd when the exe cannot be placed.
@@ -147,7 +146,7 @@ export class ClaudeHookService {
       getInstalledManagedEventHookForms(eventName, scriptPath, this.options.settings, exePath)
     )
     const presentCount = matchedForms.length
-    const state: AgentHookInstallState =
+    const state: AgentHookInstallStatus['state'] =
       missing.length === 0 ? 'installed' : presentCount === 0 ? 'not_installed' : 'partial'
     const detail =
       state === 'partial' ? `Managed hook missing for events: ${missing.join(', ')}` : null
@@ -194,9 +193,9 @@ export class ClaudeHookService {
     }
     const configPath = getConfigPath(this.options.settings, options.configDir)
     const scriptPath = getManagedScriptPath(this.options.settings)
-    const config = readHooksJson(configPath)
+    const { config, unparsable } = readHooksJsonWithRaw(configPath)
     if (!config) {
-      return this.unparsableSettings(configPath)
+      return this.unparsableSettings(configPath, unparsable)
     }
 
     const plan = this.managedHookPlan(options)
@@ -297,9 +296,9 @@ export class ClaudeHookService {
   remove(): AgentHookInstallStatus {
     removeClaudeHookPlugin(this.options.agent)
     const configPath = getConfigPath(this.options.settings)
-    const config = readHooksJson(configPath)
+    const { config, unparsable } = readHooksJsonWithRaw(configPath)
     if (!config) {
-      return this.unparsableSettings(configPath)
+      return this.unparsableSettings(configPath, unparsable)
     }
     const { config: hooksRemoved, changed: hooksChanged } = removeManagedHooks(
       config,

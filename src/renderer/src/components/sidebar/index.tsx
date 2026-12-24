@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo } from 'react'
 import { useAppStore } from '@/store/index'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import SidebarHeader from './chrome/SidebarHeader'
 import { SidebarActivityHeader } from './sidebar-activity-header'
@@ -37,7 +37,7 @@ import {
   SidebarBotsSection
 } from './sidebar-lazy-sections'
 import { LoadingMarker, SidebarLoadingBoundary, SidebarLoadingStatus } from './SidebarLoadingStatus'
-import { ThreadsSection } from './sidebar-activity-body'
+import { ThreadsSection, useActivityFolds } from './sidebar-activity-body'
 import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
 import { LocalGitToolchainScanBanner } from '../repo/toolchain/LocalGitToolchainScanBanner'
 import { SeveredTerminalDaemonBanner } from '../maintenance/terminal-daemon/SeveredTerminalDaemonBanner'
@@ -47,7 +47,8 @@ import { SidebarBotsSplit, SidebarProjectsListSlot } from './SidebarBotsSplit'
 import { SidebarContentViewport } from './SidebarContentViewport'
 import { SidebarSectionDragArea } from './SidebarSectionDragOverlay'
 import { PROJECTS_SECTION_GROUP_KEY } from '../../../../shared/sidebar-list/sections/group-keys'
-import { selectSidebarBotsShown } from './worktree-list/navigation/sidebar-keyboard-cycle-state'
+import { sidebarSectionVisibility } from './sidebar-section-visibility'
+import { selectBotsEnabled } from '@/lib/bots-enabled'
 import { WorktreeCardsIntroNotice } from './workspace-card/template/WorktreeCardsIntroNotice'
 import {
   selectRailPageHidesWorkspaceList,
@@ -109,26 +110,7 @@ function Sidebar({
   )
   const [agentBadgeTarget, setAgentBadgeTarget] = React.useState<HTMLSpanElement | null>(null)
   const agentsScrollTopRef = React.useRef(0)
-  // Retain collapse state and scroll geometry across Agents-list unmounts.
-  const [agentsCollapsedGroupKeys, setAgentsCollapsedGroupKeys] = React.useState<
-    ReadonlySet<string>
-  >(() => new Set())
-  const agentsCollapseState = useMemo(
-    () => ({
-      collapsedGroupKeys: agentsCollapsedGroupKeys,
-      onToggleGroupCollapse: (groupKey: string) =>
-        setAgentsCollapsedGroupKeys((prev) => {
-          const next = new Set(prev)
-          if (next.has(groupKey)) {
-            next.delete(groupKey)
-          } else {
-            next.add(groupKey)
-          }
-          return next
-        })
-    }),
-    [agentsCollapsedGroupKeys]
-  )
+  const agentsCollapseState = useActivityFolds()
   const statusBarVisible = useAppStoreKey('statusBarVisible')
   const leftSidebarStyle = useMemo(() => resolveLeftSidebarStyleVariables(settings), [settings])
   const { dropOwnerRef, dropHandlers, affordance } = useSidebarProjectDrop()
@@ -177,14 +159,18 @@ function Sidebar({
   const sidebarProjectsFirst = useAppStoreKey('sidebarProjectsFirst')
   const sidebarThreadsPosition = useAppStoreKey('sidebarThreadsPosition')
   const sectionOrder = sidebarSectionOrder({ sidebarProjectsFirst, sidebarThreadsPosition })
-  // One reading with the workspace shortcut, which must know a Projects fold applies before Bots mounts.
-  const botsShown = useAppStore((s) => !setScoped && selectSidebarBotsShown(s))
-  const threadsEnabled = !setScoped && settings?.experimentalThreadsView === true
-  const threadsShown = threadsEnabled && sidebarBody !== 'agents'
+  const botsEnabled = useAppStoreFields(['settings', 'orcaProfileAuthStatus'], selectBotsEnabled)
+  const sectionsVisible = sidebarSectionVisibility(settings, botsEnabled)
+  const mainList = !setScoped && sidebarBody !== 'agents'
+  const botsShown = mainList && sectionsVisible.bots
+  const threadsEnabled = !setScoped && sectionsVisible.threads
+  const threadsShown = mainList && sectionsVisible.threads
+  const projectsHidden = mainList && !sectionsVisible.projects
   const projectsCollapsed = useAppStoreKey(
     'collapsedGroups',
-    (collapsedGroups) => botsShown && collapsedGroups.has(PROJECTS_SECTION_GROUP_KEY)
+    (groups) => projectsHidden || (botsShown && groups.has(PROJECTS_SECTION_GROUP_KEY))
   )
+  const botsOnly = projectsHidden && !threadsShown
   const sidebarRef = React.useCallback(
     (node: HTMLDivElement | null) => {
       containerRef.current = node
@@ -199,6 +185,8 @@ function Sidebar({
       <SidebarBotsSplit
         key="bots"
         projectsCollapsed={projectsCollapsed}
+        projectsHidden={projectsHidden}
+        standalone={botsOnly}
         projectsFirst={sidebarProjectsFirst}
       >
         <SidebarLoadingBoundary section="bots">
@@ -207,20 +195,24 @@ function Sidebar({
             sidebarOpen={sidebarOpen}
             fallback={<LoadingMarker active={sidebarOpen} />}
             onOpenBot={closeWorkspaceBoard}
-            reorderable
+            reorderable={!botsOnly}
+            standalone={botsOnly}
           />
         </SidebarLoadingBoundary>
       </SidebarBotsSplit>
     ) : null
+  const header = (
+    <SidebarHeader
+      onWorkspaceBoardMenuOpenChange={setWorkspaceBoardMenuOpen}
+      collapsible={botsShown}
+      reorderable={botsShown || threadsShown}
+      projectsCollapseTarget={setProjectsCollapseTarget}
+      projectScoped={projectScoped}
+    />
+  )
   const projectsSection = (
     <React.Fragment key="projects">
-      <SidebarHeader
-        onWorkspaceBoardMenuOpenChange={setWorkspaceBoardMenuOpen}
-        collapsible={botsShown}
-        reorderable={botsShown || threadsShown}
-        projectsCollapseTarget={setProjectsCollapseTarget}
-        projectScoped={projectScoped}
-      />
+      {!projectsHidden && header}
       {!isPairedWebClientWindow() && (
         <>
           <SeveredTerminalDaemonBanner />
@@ -264,7 +256,12 @@ function Sidebar({
         key="threads"
         visible={threadsShown && sidebarOpen}
         onOpen={closeWorkspaceBoard}
-        projectsFirst={sectionOrder.indexOf('projects') < sectionOrder.indexOf('threads')}
+        standalone={projectsHidden && !botsShown}
+        projectsCollapsed={projectsCollapsed}
+        projectsFirst={
+          sectionOrder.indexOf(projectsCollapsed ? 'bots' : 'projects') <
+          sectionOrder.indexOf('threads')
+        }
       />
     )
   }

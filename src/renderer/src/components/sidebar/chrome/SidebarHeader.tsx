@@ -9,6 +9,10 @@ import { SidebarSectionHeader } from '../SidebarSectionHeader'
 import { PROJECTS_SECTION_GROUP_KEY } from '../../../../../shared/sidebar-list/sections/group-keys'
 
 type SidebarHeaderProps = {
+  /** Standalone Activity header slot; this fork renders Activity in the stacked body, so it stays hidden. */
+  activityOnly?: boolean
+  /** The activity bell lives in the stacked Activity header; kept for callers synced from upstream. */
+  hideActivityBell?: boolean
   /** Rail on: Activity opens from the rail, so the header is titled Activity while it shows. */
   activityInbox?: boolean
   onWorkspaceBoardMenuOpenChange: (open: boolean) => void
@@ -17,6 +21,8 @@ type SidebarHeaderProps = {
   activityCountTarget?: React.Ref<HTMLSpanElement>
   /** Rail on: the Activity badge portals here; no bell is rendered when unused. */
   activityBadgeTarget?: React.Ref<HTMLSpanElement>
+  /** Upstream bell tooltip portal slot; the bell is omitted in this fork. */
+  activityTooltipTarget?: React.Ref<HTMLSpanElement>
   /** Only with Bots present in main, or in popped-out windows where the header stays visible when folded. */
   collapsible?: boolean
   /** Enables dragging to reorder top-level sections; defaults to `collapsible`. */
@@ -31,6 +37,7 @@ type SidebarHeaderProps = {
 }
 
 const SidebarHeader = React.memo(function SidebarHeader({
+  activityOnly = false,
   activityInbox = false,
   onWorkspaceBoardMenuOpenChange,
   activityOptionsTarget,
@@ -62,6 +69,9 @@ const SidebarHeader = React.memo(function SidebarHeader({
     : scopedWindow && groupBy !== 'repo'
       ? t('dashboard.sidebar.workspaces', 'Workspaces')
       : t('dashboard.sidebar.projects', 'Projects')
+  if (activityOnly) {
+    return null
+  }
 
   const fold = collapsible
     ? {
@@ -82,6 +92,7 @@ const SidebarHeader = React.memo(function SidebarHeader({
 
   return (
     <SidebarSectionHeader
+      customizeSection={scopedWindow || agentsViewActive ? undefined : 'projects'}
       title={sidebarTitle}
       sectionId={inboxShowing ? 'activity' : groupBy === 'repo' ? 'projects' : 'workspaces'}
       reorderable={reorderable ?? collapsible}

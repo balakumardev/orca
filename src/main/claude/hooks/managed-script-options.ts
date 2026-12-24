@@ -9,9 +9,7 @@ export function claudeManagedScriptOptions(
   const isClaude = agent === 'claude'
   return {
     source,
-    skipWhenDevinImportsClaude: isClaude,
-    skipWhenGrokImportsClaude: isClaude,
-    skipWhenCursorImportsClaude: isClaude,
+    skipExternalClaudeHooks: isClaude,
     decidesPreToolUse: isClaude,
     admitClaudeJobHooks: isClaude,
     spoolToolEvents: isClaude && spoolTools
