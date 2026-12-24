@@ -192,7 +192,7 @@ UP_SAME="$(printf '%s\t%s' "$FILE" "$NAME")"
 run_gate() { # NAME FIRST_LOG [MODE] [OUR_FILES] [CHANGED_BASE] -> g_status g_calls g_note g_warn g_log (env GATE, UP_FAILED, UP_NO_JSON, INSTALL_RC pass through)
   local name="$1" out="$tmp/out-$1" mode="${3:-sync}" ours="${4:-$tmp/our-files.txt}" cbase="${5:-v1.0.0}" gate="${GATE:-unit}"
   rm -rf "$out" "$tmp/upcount.txt"; : > "$tmp/calls.txt"; rm -f "$tmp/calls.txt.rerun"
-  ( cd "$repo" && env PATH="$repo/bin:$PATH" STUB_CALLS="$tmp/calls.txt" FIRST_LOG="$2" FIRST_RC=1 \
+  ( cd "$repo" && env PATH="$repo/bin:$PATH" STUB_CALLS="$tmp/calls.txt" FIRST_LOG="$2" FIRST_RC=1 SYNC_PR="${SYNC_PR:-}" \
       UP_FAILED="${UP_FAILED:-}" UP_NO_JSON="${UP_NO_JSON:-}" INSTALL_RC="${INSTALL_RC:-0}" RERUN_RC="${RERUN_RC:-0}" RERUN_RCS="${RERUN_RCS:-}" \
       RERUN_LOG="${RERUN_LOG:-}" UP_RUN_LOG="${UP_RUN_LOG:-}" UP_RUN_RC="${UP_RUN_RC:-1}" UP_RUN_FROM="${UP_RUN_FROM:-1}" STUB_UPCOUNT="$tmp/upcount.txt" \
       bash "$scripts/run-gates.sh" --out "$out" --mode "$mode" --changed-base "$cbase" --our-files "$ours" --only "$gate" ) > "$tmp/gate-$name.out" 2>&1 || true
@@ -237,25 +237,31 @@ UP_FAILED="$UP_SAME" run_gate ours "$real" sync "$tmp/our-files-incl.txt"
 rm -f "$repo/$FILE"
 if [ "$g_status" = fail ] && [ "$g_calls" = 1 ]; then ok "gate: the failing file is one of ours = red, the release is not even run"; else bad "gate ours: status=$g_status calls=$g_calls"; fi
 
-# An ordinary pull request is measured against the release its BASE COMMIT is built on (custom/BASE read from that commit).
+# An ordinary pull request is measured against its trusted BASE COMMIT (CHANGED_BASE), so pre-existing failures on the base branch
+# (including fork-divergent upstream tests) are not blamed on the PR; a hand-fixed sync PR (SYNC_PR=1) still compares with custom/BASE.
 UP_FAILED="$UP_SAME" run_gate pr "$real" pr
-if [ "$g_status" = pass ] && grep -q "also fail on pristine upstream v1.0.0" <<<"$g_note" && grep -q "$FILE" <<<"$g_warn" && grep -q 'the runner, not this change' <<<"$g_warn"; then
-  ok "gate: an ordinary pull request whose failed test fails on the pristine release too = pass, the warning names the test"
+if [ "$g_status" = pass ] && grep -q "also fail on base commit v1.0.0" <<<"$g_note" && grep -q "$FILE" <<<"$g_warn" && grep -q 'the runner, not this change' <<<"$g_warn"; then
+  ok "gate: an ordinary pull request whose failed test fails on the base commit too = pass, the warning names the test"
 else bad "gate pr: status=$g_status note=[$g_note] warn=[$g_warn]"; fi
-if grep -q -E '^install --frozen-lockfile \[in .*/tree\]$' "$tmp/calls.txt" && [ "$(worktrees)" = 1 ]; then ok "gate: pull request: the release is installed in a worktree that is removed afterwards"; else bad "gate pr calls: $(cat "$tmp/calls.txt")"; fi
+if grep -q -E '^install --frozen-lockfile \[in .*/tree\]$' "$tmp/calls.txt" && [ "$(worktrees)" = 1 ]; then ok "gate: pull request: the base commit is installed in a worktree that is removed afterwards"; else bad "gate pr calls: $(cat "$tmp/calls.txt")"; fi
 
 UP_FAILED="" run_gate pr-passes-upstream "$real" pr
-if [ "$g_status" = fail ] && grep -q 'pass on upstream v1.0.0, so this change broke them' "$g_log"; then ok "gate: pull request: the test passes on the pristine release = this change broke it = red"; else bad "gate pr-passes-upstream: status=$g_status"; fi
+if [ "$g_status" = fail ] && grep -q 'pass on base commit v1.0.0, so this change broke them' "$g_log"; then ok "gate: pull request: the test passes on the base commit = this change broke it = red"; else bad "gate pr-passes-upstream: status=$g_status"; fi
 
 printf 'v0.0.1\n' > "$repo/custom/BASE"
 UP_FAILED="$UP_SAME" run_gate pr-tree-base "$real" pr
-if [ "$g_status" = pass ] && grep -q "pristine upstream v1.0.0" <<<"$g_note"; then ok "gate: pull request: the release comes from the base commit, a changed custom/BASE in the checkout is ignored"; else bad "gate pr-tree-base: status=$g_status note=[$g_note]"; fi
+if [ "$g_status" = pass ] && grep -q "base commit v1.0.0" <<<"$g_note"; then ok "gate: pull request: the baseline comes from CHANGED_BASE, a changed custom/BASE in the checkout is ignored"; else bad "gate pr-tree-base: status=$g_status note=[$g_note]"; fi
 printf 'v1.0.0\n' > "$repo/custom/BASE"
+
+SYNC_PR=1 UP_FAILED="$UP_SAME" run_gate sync-pr "$real" pr
+if [ "$g_status" = pass ] && grep -q "also fail on pristine upstream v1.0.0" <<<"$g_note"; then ok "gate: a hand-fixed sync PR (SYNC_PR=1) still compares with pristine upstream custom/BASE"; else bad "gate sync-pr: status=$g_status note=[$g_note]"; fi
+
+if out="$(cd "$repo" && MODE=pr SYNC_PR="" CHANGED_BASE=nonexistent-sha unit_baseline_open 2>&1)"; then bad "pr-bad-base should fail"; elif grep -q 'base commit nonexistent-sha is not available' <<<"$out"; then ok "gate: pull request: an unresolvable CHANGED_BASE = red"; else bad "gate pr-bad-base: [$out]"; fi
 
 empty_tree="$(git -C "$repo" hash-object -t tree /dev/null)"
 git -C "$repo" tag nobase "$(git -C "$repo" commit-tree -m 'base without custom/BASE' "$empty_tree")"
-UP_FAILED="$UP_SAME" run_gate pr-no-base "$real" pr "$tmp/our-files.txt" nobase
-if [ "$g_status" = fail ] && grep -q 'custom/BASE is not a release tag' "$g_log"; then ok "gate: pull request: a base commit without a readable custom/BASE = red"; else bad "gate pr-no-base: status=$g_status"; fi
+SYNC_PR=1 UP_FAILED="$UP_SAME" run_gate pr-no-base "$real" pr "$tmp/our-files.txt" nobase
+if [ "$g_status" = pass ] && grep -q "pristine upstream v1.0.0" <<<"$g_note"; then ok "gate: sync PR reads custom/BASE from the merge tree"; else bad "gate pr-no-base: status=$g_status"; fi
 
 printf 'not-a-tag\n' > "$repo/custom/BASE"
 UP_FAILED="$UP_SAME" run_gate bad-base "$real"
@@ -286,13 +292,13 @@ if [ "$g_status" = fail ]; then ok "gate: a first run that exits red with a gree
 # `unit-related` (a pull request's tests that import the changed sources) gets the same verdict: a test of upstream's that fails on the
 # runner and on the pristine release is not counted (v1.4.271 sync merged into #45: BotWebhooksCard, ephemeral-vm and two more failed there).
 GATE=unit-related UP_FAILED="$UP_SAME" run_gate related-same "$real" pr
-if [ "$g_status" = pass ] && grep -q "also fail on pristine upstream v1.0.0" <<<"$g_note" && grep -q "$FILE" <<<"$g_warn"; then
-  ok "gate unit-related: a failed upstream test that fails on the pristine release too = pass, named in the warning"
+if [ "$g_status" = pass ] && grep -q "also fail on base commit v1.0.0" <<<"$g_note" && grep -q "$FILE" <<<"$g_warn"; then
+  ok "gate unit-related: a failed test that fails on the base commit too = pass, named in the warning"
 else bad "gate related-same: status=$g_status note=[$g_note] warn=[$g_warn]"; fi
-if grep -q -- "vitest related" "$tmp/calls.txt" && grep -q -E '^install --frozen-lockfile \[in .*/tree\]$' "$tmp/calls.txt" && [ "$(worktrees)" = 1 ]; then ok "gate unit-related: the related run, then the release installed in a worktree that is removed"; else bad "gate related calls: $(cat "$tmp/calls.txt")"; fi
+if grep -q -- "vitest related" "$tmp/calls.txt" && grep -q -E '^install --frozen-lockfile \[in .*/tree\]$' "$tmp/calls.txt" && [ "$(worktrees)" = 1 ]; then ok "gate unit-related: the related run, then the base commit installed in a worktree that is removed"; else bad "gate related calls: $(cat "$tmp/calls.txt")"; fi
 
 GATE=unit-related UP_FAILED="" run_gate related-passes-upstream "$real" pr
-if [ "$g_status" = fail ] && grep -q 'pass on upstream v1.0.0, so this change broke them' "$g_log"; then ok "gate unit-related: the test passes on the pristine release = this change broke it = red"; else bad "gate related-passes-upstream: status=$g_status"; fi
+if [ "$g_status" = fail ] && grep -q 'pass on base commit v1.0.0, so this change broke them' "$g_log"; then ok "gate unit-related: the test passes on the base commit = this change broke it = red"; else bad "gate related-passes-upstream: status=$g_status"; fi
 
 mkdir -p "$repo/$(dirname "$FILE")"; : > "$repo/$FILE"
 GATE=unit-related UP_FAILED="$UP_SAME" run_gate related-ours "$real" pr "$tmp/our-files-incl.txt"
@@ -408,7 +414,7 @@ RERUN_RC=1 RERUN_LOG="$rerunreal" UP_RUN_LOG="$tmp/up-other-error.txt" run_gate 
 if [ "$g_status" = fail ] && [ "$(up_runs)" = 6 ] && grep -q 'did not raise these' "$g_log"; then ok "gate: the release raises a DIFFERENT error from that file = red"; else bad "gate unh-up-other: status=$g_status runs=$(up_runs)"; fi
 
 RERUN_RC=1 RERUN_LOG="$rerunreal" UP_RUN_LOG=/dev/null UP_RUN_RC=124 run_gate unh-up-crash "$flakereal"
-if [ "$g_status" = fail ] && [ "$(up_runs)" = 1 ] && grep -q 'upstream run 1 exited with code 124 without a test summary' "$g_log" && [ "$(worktrees)" = 1 ]; then
+if [ "$g_status" = fail ] && [ "$(up_runs)" = 1 ] && grep -q 'baseline run 1 exited with code 124 without a test summary' "$g_log" && [ "$(worktrees)" = 1 ]; then
   ok "gate: the run on the release itself fails (no output, exit 124) = red after that one run, no more tries"
 else bad "gate unh-up-crash: status=$g_status runs=$(up_runs) worktrees=$(worktrees)"; fi
 
