@@ -12,6 +12,7 @@ import type {
   ToolCallUpdate
 } from '../generated/acp-protocol.generated'
 import type { AcpDialect } from './acp-dialect'
+import { ACP_EXTENSION_SESSION_STEERING } from './acp-steering-dialect'
 import {
   opencodeToolBackgroundTasks,
   opencodeToolReceiptRunning
@@ -196,6 +197,8 @@ function providerRetry(update: SessionUpdate): AgentSessionProviderRetry | null 
 }
 
 export const OPENCODE_ACP_DIALECT: AcpDialect = {
+  // Older OpenCode, Kilo, and Mimo builds omit `_meta.steering.supported`, so stay queue-only until initialize confirms it.
+  sessionSteering: { ...ACP_EXTENSION_SESSION_STEERING, live: true },
   clientCapabilities: {
     elicitation: { form: {} },
     _meta: { [OPENCODE_CHILD_SESSION_CAPABILITY]: true }
