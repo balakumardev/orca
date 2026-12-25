@@ -1,4 +1,5 @@
 import type { Store } from '../../persistence/loading-store/store'
+import type { NativeChatPromptSuggestionSettingsSlice } from '../../../shared/native-chat/settings/native-chat-appearance-settings'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import type { RuntimeStoreSettings } from './runtime-store-settings'
 
@@ -146,7 +147,9 @@ export type RuntimeStore = {
   removeSparsePreset?: Store['removeSparsePreset']
   getMobileClientTabSelections?: Store['getMobileClientTabSelections']
   setMobileClientTabSelections?: Store['setMobileClientTabSelections']
-  getSettings(): RuntimeStoreSettings
+  getSettings(): Partial<Pick<GlobalSettings, 'uiLanguage'>> &
+    RuntimeStoreSettings &
+    NativeChatPromptSuggestionSettingsSlice
   // Unknown return lets mocks return void; runtime reads persisted settings on next access, never this return.
   updateSettings?: (
     updates: Partial<GlobalSettings>,

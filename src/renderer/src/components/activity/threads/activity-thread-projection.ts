@@ -25,8 +25,10 @@ import {
   withInboxOverflowThreads
 } from './activity-inbox-overflow-threads'
 import {
-  activityProjectionSubscriptionKeys,
+  subscribeActivityProjectionStore,
+  activityCatalogConnections,
   activityEventsArgsFromStoreData,
+  activityProjectionSubscriptionKeys,
   releaseActivityTabProjection,
   sameActivityProjectionStoreInputs,
   selectAllAgentPaneThreadStoreData,
@@ -135,6 +137,8 @@ function releaseAll(): void {
 function attach(): () => void {
   chatNames = getStructuredChatTabNames()
   const stops = [
+    subscribeActivityProjectionStore(() => currentInputs?.storeData, notify),
+    // Presence keys wake a rebuild without counting as identity inputs.
     useAppStore.subscribeKeys(activityProjectionSubscriptionKeys, (next, prev) => {
       if (!sameActivityProjectionStoreInputs(prev, next)) {
         notify()
@@ -199,6 +203,7 @@ function readInputs(): ActivityThreadInputs {
     previous &&
     currentState !== null &&
     (currentState === state || sameActivityProjectionStoreInputs(currentState, state)) &&
+    previous.storeData.catalogConnections === activityCatalogConnections(state) &&
     currentNames === names &&
     currentScope === scope
   ) {

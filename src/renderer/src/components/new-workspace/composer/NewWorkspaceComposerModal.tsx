@@ -1,4 +1,3 @@
-import { dismissVisibleSparsePresetEditor } from '@/components/sparse/sparse-preset-draft'
 import { hasComposerModalUnsavedDraft, type ComposerModalData } from './composer-modal-data'
 import { toast } from 'sonner'
 import {
@@ -23,6 +22,8 @@ import {
   DirectWorkItemSetupDialog,
   HostedAddRepoDialog
 } from './composer-lazy-dialogs'
+import { returnFocusFromBody } from '@/components/languages/focus-return'
+import { dismissVisibleSparsePresetEditor } from '@/components/sparse/sparse-preset-draft'
 import {
   Dialog,
   DialogContent,
@@ -30,6 +31,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
+import { getWorkspaceComposerInitialFocusTarget } from '@/lib/workspace/creation/workspace-composer-initial-focus'
 import NewWorkspaceComposerCard from '@/components/new-workspace/composer/NewWorkspaceComposerCard'
 import { restoreAgentSettingsInvoker } from '@/components/agent/restore-agent-settings-invoker'
 import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
@@ -59,7 +61,6 @@ import { isScreenSubmitShortcut } from '@/lib/keyboard/screen-submit-shortcut'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
-import { getWorkspaceComposerInitialFocusTarget } from '@/lib/workspace/creation/workspace-composer-initial-focus'
 import '@/components/sidebar/workspace-creation/folder/folder-workspace-source-repos'
 import { getFolderWorkspacePrimaryActionLabel } from '@/components/sidebar/workspace-creation/folder/folder-workspace-source-selection'
 import { useAgentMenuObservation } from '@/components/agent/launch-menu/use-new-tab-agent-menu-rows'
@@ -67,7 +68,11 @@ import { useComposerAgentPreferences } from './use-composer-agent-preferences'
 import { addAppKeyListener, removeAppKeyListener } from '@/lib/keyboard/app-keyboard-router'
 import { appStoreActions } from '@/store/actions'
 
-export default function NewWorkspaceComposerModal(): React.JSX.Element | null {
+export default function NewWorkspaceComposerModal({
+  opener
+}: {
+  opener?: HTMLElement | null
+}): React.JSX.Element | null {
   const visible = useAppStoreKey('activeModal', (s) => s === 'new-workspace-composer')
   const modalData: ComposerModalData | undefined = useAppStoreKey('modalData')
 
@@ -84,15 +89,22 @@ export default function NewWorkspaceComposerModal(): React.JSX.Element | null {
 
   const key = composerBodyKey(modalData)
   return (
-    <ComposerModalBody key={key} modalData={modalData ?? {}} onClose={appStoreActions.closeModal} />
+    <ComposerModalBody
+      key={key}
+      modalData={modalData ?? {}}
+      opener={opener}
+      onClose={appStoreActions.closeModal}
+    />
   )
 }
 
 function ComposerModalBody({
   modalData,
+  opener,
   onClose
 }: {
   modalData: ComposerModalData
+  opener: HTMLElement | null | undefined
   onClose: () => void
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -116,8 +128,13 @@ function ComposerModalBody({
         onOpenAutoFocus={(event) => {
           // Override Radix’s first-tabbable close button with the name/source field for immediate typing.
           event.preventDefault()
-          const content = event.currentTarget as HTMLElement
-          getWorkspaceComposerInitialFocusTarget(content)?.focus({ preventScroll: true })
+          const target = event.currentTarget as HTMLElement
+          getWorkspaceComposerInitialFocusTarget(target)?.focus({ preventScroll: true })
+        }}
+        onCloseAutoFocus={() => {
+          if (isSubmissionCancelled()) {
+            returnFocusFromBody(opener)
+          }
         }}
       >
         <QuickTabBody

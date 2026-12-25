@@ -2,16 +2,13 @@ import type { AgentHookSource } from '../../../shared/agent-hook-listener/transp
 
 /** The managed hook script options, with Claude-only gates enabled for Claude targets. */
 export function claudeManagedScriptOptions(
-  agent: string,
-  source: AgentHookSource | undefined,
+  options: { agent: string; source?: AgentHookSource },
   spoolTools: boolean
 ) {
-  const isClaude = agent === 'claude'
+  const isClaude = options.agent === 'claude'
   return {
-    source,
-    skipWhenDevinImportsClaude: isClaude,
-    skipWhenGrokImportsClaude: isClaude,
-    skipWhenCursorImportsClaude: isClaude,
+    source: options.source,
+    skipExternalClaudeHooks: isClaude,
     decidesPreToolUse: isClaude,
     admitClaudeJobHooks: isClaude,
     spoolToolEvents: isClaude && spoolTools

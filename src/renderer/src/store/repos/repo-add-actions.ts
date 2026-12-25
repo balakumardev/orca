@@ -128,12 +128,16 @@ export function createRepoAddActions(
             }
           }
           // Why: folder mode is a capability downgrade (no worktrees/SCM/PRs/checks), so confirm via dialog rather than silently falling back.
-          const { openModal } = get()
-          openModal('confirm-non-git-folder', {
+          const folder = {
             folderPath: path,
             ...(displayName ? { displayName } : {}),
             ...(target.kind === 'environment' ? { runtimeEnvironmentId: target.environmentId } : {})
-          })
+          }
+          if (options?.onNonGitFolder) {
+            options.onNonGitFolder(folder)
+          } else {
+            get().openModal('confirm-non-git-folder', folder)
+          }
           return null
         }
         options?.targetGuard?.assertCurrent()
@@ -277,6 +281,9 @@ export function createRepoAddActions(
               : LOCAL_EXECUTION_HOST_ID
         await get().fetchWorktrees(repo.id, executionHostId ? { executionHostId } : undefined)
         options?.targetGuard?.assertCurrent()
+        if (options?.activateFolder === false) {
+          return repo
+        }
         const folderWorktree = selectWorktreesByRepo(get())[repo.id]?.find(
           (worktree) => executionHostId === undefined || worktree.hostId === executionHostId
         )
