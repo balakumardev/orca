@@ -37,8 +37,9 @@ on:
         type: boolean
         default: true
       e2e_runner:
+        description: JSON runs-on value for the e2e job (empty uses vars.E2E_RUNS_ON on trusted refs, else "macos-15-intel")
         type: string
-        default: macos-15-intel
+        default: ''
     outputs:
       failed:
         description: Number of failed gates across both jobs (a job that crashed counts as one)
@@ -160,7 +161,7 @@ jobs:
   e2e:
     name: e2e
     if: inputs.with_e2e
-    runs-on: ${{ inputs.e2e_runner }}
+    runs-on: ${{ inputs.mode == 'pr' && github.event.pull_request.head.repo.full_name != github.repository && fromJSON('"macos-15-intel"') || fromJSON(inputs.e2e_runner || vars.E2E_RUNS_ON || '"macos-15-intel"') }}
     timeout-minutes: 45
     outputs:
       failed: ${{ steps.gates.outputs.failed }}
@@ -236,7 +237,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: repo/pnpm-lock.yaml
       - name: Run the e2e gate
         id: gates

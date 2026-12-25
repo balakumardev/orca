@@ -113,29 +113,37 @@ unit_baseline_failures() {
 # The pristine release, checked out and installed at most once per gate: the failed-test check and the unhandled-error check below share it.
 # unit_baseline_open sets UB_TAG, UB_DIR and UB_TREE and arms an EXIT trap of the gate shell (run-gates.sh runs every gate in its own subshell)
 # that removes the worktree on every way out; a second call returns the first call's result without trying again.
-# Needs from run-gates.sh: MODE, SYNC_PR, CHANGED_BASE, with_timeout. A sync compares with the release it merges (custom/BASE of the merge).
-# An ordinary pull request compares with the release its base commit is built on: that tag is read from the base commit, never from the change
-# under test, so a change cannot name an older release to get a failure excused.
-UB_TAG="" UB_DIR="" UB_TREE="" UB_OPEN_RC=""
+# Needs from run-gates.sh: MODE, SYNC_PR, CHANGED_BASE, with_timeout. A sync (or hand-fixed sync PR) compares with the release it merges
+# (custom/BASE of the merge). An ordinary pull request compares with its trusted base commit (CHANGED_BASE, the base branch tip), so
+# pre-existing failures on custom (including fork-divergent upstream tests) are not blamed on the PR while any regression the PR introduces
+# stays red.
+UB_TAG="" UB_LABEL="" UB_PRISTINE="" UB_DIR="" UB_TREE="" UB_OPEN_RC=""
 unit_baseline_open() {
   if [ -n "$UB_OPEN_RC" ]; then return "$UB_OPEN_RC"; fi
   UB_OPEN_RC=1
-  local tag=""
-  if [ "${MODE:-}" = sync ] || [ "${SYNC_PR:-}" = 1 ]; then tag="$(tr -d '[:space:]' < custom/BASE 2>/dev/null || true)"
-  elif [ "${MODE:-}" = pr ] && [ -n "${CHANGED_BASE:-}" ]; then tag="$(git show "$CHANGED_BASE:custom/BASE" 2>/dev/null | tr -d '[:space:]' || true)"
-  else echo "unit baseline: neither a sync nor a pull request with a base commit, there is no pristine upstream release to compare with"; return 1; fi
-  if ! [[ "$tag" =~ $TAG_RE ]]; then echo "unit baseline: custom/BASE is not a release tag, the gate stays red"; return 1; fi
-  if ! git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then
-    fetch_upstream "+refs/tags/$tag:refs/tags/$tag" || { echo "unit baseline: could not fetch upstream $tag, the gate stays red"; return 1; }
-  fi
-  UB_TAG="$tag"; UB_DIR="$(mktemp -d)"
+  local ref=""
+  if [ "${MODE:-}" = sync ] || [ "${SYNC_PR:-}" = 1 ]; then
+    local tag
+    tag="$(tr -d '[:space:]' < custom/BASE 2>/dev/null || true)"
+    if ! [[ "$tag" =~ $TAG_RE ]]; then echo "unit baseline: custom/BASE is not a release tag, the gate stays red"; return 1; fi
+    if ! git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then
+      fetch_upstream "+refs/tags/$tag:refs/tags/$tag" || { echo "unit baseline: could not fetch upstream $tag, the gate stays red"; return 1; }
+    fi
+    ref="refs/tags/$tag"; UB_TAG="$tag"; UB_LABEL="upstream $tag"; UB_PRISTINE="pristine upstream $tag"
+  elif [ "${MODE:-}" = pr ] && [ -n "${CHANGED_BASE:-}" ]; then
+    if ! git rev-parse -q --verify "$CHANGED_BASE^{commit}" >/dev/null; then
+      echo "unit baseline: base commit $CHANGED_BASE is not available, the gate stays red"; return 1
+    fi
+    ref="$CHANGED_BASE"; UB_TAG="${CHANGED_BASE:0:10}"; UB_LABEL="base commit $UB_TAG"; UB_PRISTINE="base commit $UB_TAG"
+  else echo "unit baseline: neither a sync nor a pull request with a base commit, there is no baseline to compare with"; return 1; fi
+  UB_DIR="$(mktemp -d)"
   trap unit_baseline_close EXIT
-  if ! git worktree add --detach --quiet "$UB_DIR/tree" "refs/tags/$tag" >"$UB_DIR/worktree.log" 2>&1; then
-    echo "unit baseline: could not check out upstream $tag, the gate stays red:"; tail -n 5 "$UB_DIR/worktree.log"; return 1
+  if ! git worktree add --detach --quiet "$UB_DIR/tree" "$ref" >"$UB_DIR/worktree.log" 2>&1; then
+    echo "unit baseline: could not check out $UB_LABEL, the gate stays red:"; tail -n 5 "$UB_DIR/worktree.log"; return 1
   fi
   UB_TREE="$(cd "$UB_DIR/tree" && pwd -P)" # vitest reports real paths
   if ! ( cd "$UB_TREE" && with_timeout 900 pnpm install --frozen-lockfile ) >"$UB_DIR/install.log" 2>&1; then
-    echo "unit baseline: pnpm install failed on upstream $tag, the gate stays red. Last lines:"; tail -n 8 "$UB_DIR/install.log" | sed 's/^/  /'; return 1
+    echo "unit baseline: pnpm install failed on $UB_LABEL, the gate stays red. Last lines:"; tail -n 8 "$UB_DIR/install.log" | sed 's/^/  /'; return 1
   fi
   UB_OPEN_RC=0
 }
@@ -165,8 +173,8 @@ unit_baseline_gate() {
   while IFS= read -r f; do files+=("$f"); done < <(cut -f1 <<<"$cand" | sort -u)
   n_files="${#files[@]}"
   unit_baseline_open || return 1
-  tag="$UB_TAG"; json="$UB_DIR/result.json"
-  echo "unit baseline: $(wc -l <<<"$cand" | tr -d ' ') failed test(s) in $n_files file(s) outside this change; running those files on the pristine upstream release $tag"
+  json="$UB_DIR/result.json"
+  echo "unit baseline: $(wc -l <<<"$cand" | tr -d ' ') failed test(s) in $n_files file(s) outside this change; running those files on $UB_PRISTINE"
   ( cd "$UB_TREE" && with_timeout 900 pnpm exec vitest run --config config/vitest.config.ts --reporter=json --outputFile="$json" "${files[@]}" ) >"$UB_DIR/run.log" 2>&1 || rc=$?
   if up="$(unit_baseline_failures "$json" "$UB_TREE")"; then
     uncovered="$(comm -23 <(sort -u <<<"$cand") <(sort -u <<<"$up"))"
@@ -174,29 +182,29 @@ unit_baseline_gate() {
     covered_up="$(comm -12 <(sort -u <<<"$cand") <(sort -u <<<"$up"))"
     rc=0
     if [ -n "$uncovered" ]; then
-      # They pass on the pristine release: only a file that fails alone on this tree too is this change's doing (see the header).
+      # They pass on the baseline: only a file that fails alone on this tree too is this change's doing (see the header).
       local -a ufiles=()
       while IFS= read -r f; do ufiles+=("$f"); done < <(cut -f1 <<<"$uncovered" | sort -u)
-      echo "unit baseline: these tests pass on upstream $tag; running their file(s) alone once on this change (${ufiles[*]}):"
+      echo "unit baseline: these tests pass on $UB_LABEL; running their file(s) alone once on this change (${ufiles[*]}):"
       sed 's/^/  /' <<<"$uncovered" | tr '\t' ' '
       if unit_rerun_alone "${ufiles[@]}"; then
         echo "unit baseline: they pass when run alone, so only the order of the shared run broke them; they are not counted"
         note "$(wc -l <<<"$uncovered" | tr -d ' ') failed unit test(s) outside this change passed when their file ran alone: ${ufiles[*]}"
         warn_note "Not counted: $(wc -l <<<"$uncovered" | tr -d ' ') unit test(s) failed only in the shared run and passed when their file ran alone (an earlier file in the same worker left them broken; a test of ours that leaks state would look the same): ${ufiles[*]}"
       else
-        echo "unit baseline: these tests pass on upstream $tag, so this change broke them, and the gate stays red:"
+        echo "unit baseline: these tests pass on $UB_LABEL, so this change broke them, and the gate stays red:"
         sed 's/^/  /' <<<"$uncovered" | tr '\t' ' '
         rc=1
       fi
     fi
     if [ "$rc" -eq 0 ] && [ -n "$covered_up" ]; then
-      echo "unit baseline: every $([ -n "$uncovered" ] && echo other failed test || echo one of them) fails on upstream $tag as well; they are not counted:"
+      echo "unit baseline: every $([ -n "$uncovered" ] && echo other failed test || echo one of them) fails on $UB_LABEL as well; they are not counted:"
       sed 's/^/  /' <<<"$covered_up" | tr '\t' ' '
-      note "$(wc -l <<<"$covered_up" | tr -d ' ') failed unit test(s) outside this change also fail on pristine upstream $tag in this environment and were not counted"
-      warn_note "Not counted: $(wc -l <<<"$covered_up" | tr -d ' ') unit test(s) that fail on pristine upstream $tag in this environment too (the runner, not this change): $(cut -f1 <<<"$covered_up" | sort -u | tr '\n' ' ')"
+      note "$(wc -l <<<"$covered_up" | tr -d ' ') failed unit test(s) outside this change also fail on $UB_PRISTINE in this environment and were not counted"
+      warn_note "Not counted: $(wc -l <<<"$covered_up" | tr -d ' ') unit test(s) that fail on $UB_PRISTINE in this environment too (the runner, not this change): $(cut -f1 <<<"$covered_up" | sort -u | tr '\n' ' ')"
     fi
   else
-    echo "unit baseline: the upstream run produced no usable result (exit $rc); the gate stays red. Last lines:"
+    echo "unit baseline: the baseline run produced no usable result (exit $rc); the gate stays red. Last lines:"
     tail -n 8 "$UB_DIR/run.log" 2>/dev/null | sed 's/^/  /' || true
     rc=1
   fi
@@ -264,7 +272,7 @@ unit_unhandled_baseline_gate() {
     [[ " $* " == *" $f "* ]] || { echo "unit unhandled-error baseline: an unhandled error originated in $f, which was not re-run"; return 1; }
   done <<<"$want"
   unit_baseline_open || return 1
-  echo "unit unhandled-error baseline: running $* on the pristine upstream release $UB_TAG with every CPU busy (up to $tries runs) to see whether it raises the same unhandled error(s):"
+  echo "unit unhandled-error baseline: running $* on $UB_PRISTINE with every CPU busy (up to $tries runs) to see whether it raises the same unhandled error(s):"
   sed 's/^/  /' <<<"$want" | tr '\t' ' '
   missing="$want"; t0="$(date +%s)"
   while [ -n "$missing" ] && [ "$n_run" -lt "$tries" ] && [ $(( $(date +%s) - t0 )) -lt "${UNIT_UNHANDLED_BUDGET_S:-360}" ]; do
@@ -277,18 +285,18 @@ unit_unhandled_baseline_gate() {
     # A run that crashed or timed out is not the race showing or not showing: stop instead of spending the budget on it.
     has_summary="$(strip_ansi < "$up_log" | grep -c -E '^[[:space:]]*Test Files[[:space:]]' || true)"
     if [ -n "$missing" ] && { [ "$up_rc" -gt 1 ] || [ "${has_summary:-0}" -eq 0 ]; }; then
-      echo "unit unhandled-error baseline: upstream run $n_run exited with code $up_rc without a test summary it could finish; the gate stays red. Last lines:"
+      echo "unit unhandled-error baseline: baseline run $n_run exited with code $up_rc without a test summary it could finish; the gate stays red. Last lines:"
       tail -n 8 "$up_log" 2>/dev/null | sed 's/^/  /' || true
       return 1
     fi
   done
   if [ -n "$missing" ]; then
-    echo "unit unhandled-error baseline: upstream $UB_TAG did not raise these in $n_run run(s), so they may come from this change, and the gate stays red:"
+    echo "unit unhandled-error baseline: $UB_LABEL did not raise these in $n_run run(s), so they may come from this change, and the gate stays red:"
     sed 's/^/  /' <<<"$missing" | tr '\t' ' '
-    echo "  (last upstream run, last lines:)"; tail -n 8 "$up_log" 2>/dev/null | sed 's/^/    /' || true
+    echo "  (last baseline run, last lines:)"; tail -n 8 "$up_log" 2>/dev/null | sed 's/^/    /' || true
     return 1
   fi
-  echo "unit unhandled-error baseline: upstream $UB_TAG raises every one of them too (run $n_run of at most $tries); they are not counted"
-  note "the unhandled error(s) of $* came back on the re-run and pristine upstream $UB_TAG raises them too in this environment (run $n_run of at most $tries); not counted"
-  warn_note "Not counted: unhandled error(s) $(cut -f2 <<<"$want" | LC_ALL=C sort -u | paste -sd';' - | sed 's/;/; /g') raised by $* (a test file this change does not touch), on the first run, on its re-run, and on pristine upstream $UB_TAG in this environment too (upstream's test, not this change)"
+  echo "unit unhandled-error baseline: $UB_LABEL raises every one of them too (run $n_run of at most $tries); they are not counted"
+  note "the unhandled error(s) of $* came back on the re-run and $UB_PRISTINE raises them too in this environment (run $n_run of at most $tries); not counted"
+  warn_note "Not counted: unhandled error(s) $(cut -f2 <<<"$want" | LC_ALL=C sort -u | paste -sd';' - | sed 's/;/; /g') raised by $* (a test file this change does not touch), on the first run, on its re-run, and on $UB_PRISTINE in this environment too (the baseline, not this change)"
 }
