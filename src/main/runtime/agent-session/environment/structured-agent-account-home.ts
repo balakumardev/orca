@@ -1,6 +1,7 @@
 import type { AgentSessionAccountKind } from '../../../../shared/agent-session/failures/agent-session-availability'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import { normalizeRuntimePathForComparison } from '../../../../shared/file-access/cross-platform-path'
+import { parseWslUncPath } from '../../../../shared/file-access/wsl-paths'
 import { getClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { claudeRoutedHomeForLocation } from '../../../claude-accounts/project-binding/project-claude-workspace'
 import type { AgentSessionExecutionLocation } from '../../../../shared/agent-session/lifecycle/agent-session-record'
@@ -89,7 +90,10 @@ export function resolveStructuredCodexAccountKind(
     normalizeRuntimePathForComparison(home) === normalizeRuntimePathForComparison(other)
   if (
     (settings.codexManagedAccounts ?? []).some(
-      (account) => account.managedHomeRuntime !== 'wsl' && same(account.managedHomePath)
+      (account) =>
+        account.managedHomeRuntime !== 'wsl' &&
+        !parseWslUncPath(account.managedHomePath) &&
+        same(account.managedHomePath)
     )
   ) {
     return 'managed'

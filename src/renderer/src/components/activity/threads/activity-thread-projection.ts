@@ -25,7 +25,8 @@ import {
   withInboxOverflowThreads
 } from './activity-inbox-overflow-threads'
 import {
-  activityProjectionSubscriptionKeys,
+  subscribeActivityProjectionStore,
+  activityCatalogConnections,
   activityEventsArgsFromStoreData,
   releaseActivityTabProjection,
   sameActivityProjectionStoreInputs,
@@ -135,11 +136,7 @@ function releaseAll(): void {
 function attach(): () => void {
   chatNames = getStructuredChatTabNames()
   const stops = [
-    useAppStore.subscribeKeys(activityProjectionSubscriptionKeys, (next, prev) => {
-      if (!sameActivityProjectionStoreInputs(prev, next)) {
-        notify()
-      }
-    }),
+    subscribeActivityProjectionStore(() => currentInputs?.storeData, notify),
     subscribeStructuredChatTabNames(() => {
       chatNames = getStructuredChatTabNames()
       notify()
@@ -199,6 +196,7 @@ function readInputs(): ActivityThreadInputs {
     previous &&
     currentState !== null &&
     (currentState === state || sameActivityProjectionStoreInputs(currentState, state)) &&
+    previous.storeData.catalogConnections === activityCatalogConnections(state) &&
     currentNames === names &&
     currentScope === scope
   ) {

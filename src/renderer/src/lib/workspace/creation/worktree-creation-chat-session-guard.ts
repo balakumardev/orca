@@ -1,6 +1,6 @@
 import type { WorktreeCreationRequest } from './pending-worktree-creation'
 import type { WorktreeCreationCrossWindowHandoff } from './worktree-creation-cross-window-input-sync'
-import { handOffWorktreeCreationChatDraft } from './worktree-creation-chat-draft-handoff'
+import { handOffWorktreeCreationChatDraft } from '../../../components/native-chat/drafts/worktree-creation-chat-draft-handoff'
 import {
   watchCreationChatHost,
   worktreeCreationChatTargetError

@@ -1,4 +1,4 @@
-import { showAgentPaneUnavailable } from '@/components/terminal-pane/agent-status/stale-agent-row'
+import { showAgentPaneUnavailable } from '@/lib/agent-status/presentation/stale-agent-row'
 import { translate } from '@/i18n/i18n'
 import { toast } from 'sonner'
 import {

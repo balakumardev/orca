@@ -4,7 +4,7 @@ import {
   daemonOwnsFreshPersistentPtys
 } from '../../daemon/providers/lifecycle/daemon-provider-state'
 import { checkDaemonHealth } from '../../daemon/health/daemon-health'
-import { hasInProcessTerminalSessions } from '../../ipc/pty/provider/kill-all'
+import { hasInProcessTerminalSessions } from '../../providers/pty/kill-all'
 import { hasPlainSshTerminalSessions } from '../../ssh/plain-ssh-terminal/plain-ssh-terminal-sessions'
 import { hasStructuredAgentSessionProcesses } from '../../runtime/agent-session/installation/structured-agent-session-source-update'
 import { isDevParentShutdownRequested } from '../../startup/configure-process'
