@@ -35,7 +35,7 @@ sync_out
 
 # The model API: Anthropic Messages, reached at `$MODEL_API_BASE_URL/v1/messages` (the CLI appends `/v1/messages` to ANTHROPIC_BASE_URL, so the
 # base has no `/v1` and no path). agent-key-proxy.mjs has the same base as its default upstream; change both together.
-MODEL_API_BASE_URL="https://ocgo.coolsolve.com"
+MODEL_API_BASE_URL="https://ocgo.balakumar.box.ca:18911"
 case "$TIER" in
   # MODEL runs the rounds; SMALL_MODEL is the CLI's small and fast model (ANTHROPIC_DEFAULT_HAIKU_MODEL). Their prices are in model_prices (lib.sh).
   flash) MODEL="deepseek-v4.1-flash"; SMALL_MODEL="claude-haiku-5-5" ;;

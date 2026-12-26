@@ -75,14 +75,14 @@ fi
 check "not in the proxy's output" bash -c "! grep -qF '$FAKE_KEY' '$tmp/proxy.out' '$tmp/proxy.err'"
 check "the log has method, path and status only" bash -c "grep -q '^POST /v1/messages 200$' '$tmp/proxy.err' && ! grep -qiE 'bearer|authorization|hello' '$tmp/proxy.err'"
 
-echo "an upstream without a path (the default upstream has none: https://ocgo.coolsolve.com)"
+echo "an upstream without a path (the default upstream has none: https://ocgo.balakumar.box.ca:18911)"
 printf '%s\n' "$FAKE_KEY" | node "$scripts/agent-key-proxy.mjs" --upstream "http://127.0.0.1:$fake_port" --listening-file "$tmp/proxy2.port" > "$tmp/proxy2.out" 2> "$tmp/proxy2.err" & proxy2_pid=$!
 for _ in $(seq 1 50); do [ -s "$tmp/proxy2.port" ] && break; sleep 0.1; done
 port2="$(cat "$tmp/proxy2.port")"
 curl -s -N -X POST "http://127.0.0.1:$port2/v1/messages?beta=true" -H 'content-type: application/json' -d '{}' > /dev/null
 check "the request goes to /v1/messages on the upstream, with no base path in front of it" jq -e '.url == "/v1/messages?beta=true"' "$tmp/record.json"
 check "the upstream got the real key as a bearer token" jq -e --arg k "Bearer $FAKE_KEY" '.headers.authorization == $k' "$tmp/record.json"
-check "the default upstream of the script is the OCGO API, without a path" grep -q -F "const DEFAULT_UPSTREAM = 'https://ocgo.coolsolve.com'" "$scripts/agent-key-proxy.mjs"
+check "the default upstream of the script is the OCGO API, without a path" grep -q -F "const DEFAULT_UPSTREAM = 'https://ocgo.balakumar.box.ca:18911'" "$scripts/agent-key-proxy.mjs"
 check "the script names no other upstream" bash -c "! grep -q -i deepinfra '$scripts/agent-key-proxy.mjs'"
 
 echo "start-up errors"

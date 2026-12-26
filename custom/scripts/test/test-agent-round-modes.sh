@@ -193,7 +193,7 @@ check "read-only shell: the prompt keeps the read-only command rule" grep -q 'Re
 check "read-only shell: no sandbox text" test -z "$(grep -F 'scratch copy' "$tmp/r1.out/agent-prompt.txt" || true)"
 prepare_only r1sb first 1 flash AGENT_SANDBOX=1
 check "sandbox shell: the prompt tells the agent it may run checks" grep -q 'scratch copy of the checkout' "$tmp/r1sb.out/agent-prompt.txt"
-check "sandbox shell: and which ones" grep -q 'pnpm check:e2e-typecheck-ratchet' "$tmp/r1sb.out/agent-prompt.txt"
+check "sandbox shell: and which ones" grep -q 'check-e2e-typecheck-ratchet.mjs' "$tmp/r1sb.out/agent-prompt.txt"
 check "sandbox shell: the read-only rule is gone" test -z "$(grep -F 'You cannot and must not run installs' "$tmp/r1sb.out/agent-prompt.txt" || true)"
 check "sandbox shell: the upstream sha is filled in" bash -c "grep -q 'git grep -n \"export .*<name>\" $UPSTREAM_SHA' '$tmp/r1sb.out/agent-prompt.txt'"
 check "sandbox shell: no placeholder is left" test -z "$(grep -F '{{' "$tmp/r1sb.out/agent-prompt.txt" || true)"
