@@ -31,10 +31,7 @@ import { isFloatingWorkspaceId } from '../../../../../shared/workspace/identity/
 import { openFloatingWorkspace } from './worktree-activation-floating'
 import { findPendingWorktreeCreationId } from '../creation/pending-worktree-creation'
 import { buildActivationStateTransition, recordShownTabFocus } from './worktree-activation-visit'
-import {
-  activateAndRevealFolderWorkspaceWithOutcome,
-  activateAndRevealFolderWorkspaceWithOutcome as activateAndRevealFolderWorkspaceUpstream
-} from './folder-workspace-activation'
+import { activateAndRevealFolderWorkspaceWithOutcome as activateAndRevealFolderWorkspaceUpstream } from './folder-workspace-activation'
 import { structuredChatTabForWorktreeActivation } from './structured-chat-activation-surface'
 import { activateStructuredAgentSessionTab } from '@/lib/agent-session/structured-agent-session-tab-activation'
 import { beginWorkspaceOpen } from '@/diagnostics/telemetry/open-timing'

@@ -5,12 +5,14 @@ import { Store } from '../persistence/loading-store/store'
 import { ProfileStateSqliteAuthority } from '../persistence/profile-state/profile-state-sqlite-authority'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
-import { ALL_RPC_METHODS } from '../runtime/rpc/methods/rpc-method-registry'
+import { loadAllRpcMethods } from '../runtime/rpc/methods/rpc-method-registry'
 import {
   createFolderSearchTestTree,
   makeGitRoot,
   makePlainFolder
 } from './folder-search-tree.test-fixture'
+
+const ALL_RPC_METHODS = await loadAllRpcMethods()
 
 it('discovers from the persisted host catalog and resolves only its still-untracked offers across RPC calls', async () => {
   const tree = await createFolderSearchTestTree()

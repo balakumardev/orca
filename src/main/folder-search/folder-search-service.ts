@@ -12,7 +12,6 @@ import {
 import { normalizeRuntimePathForComparison } from '../../shared/file-access/cross-platform-path'
 import { getDefaultWorkspaceDir } from '../../shared/orca-profiles/constants'
 import { getFolderSearchLocations } from '../../shared/folder-search-settings'
-import { getEffectiveHostSetting } from '../../shared/execution-host/host-setting-overrides'
 import { buildKnownOrcaWorkspaceLayouts } from '../../shared/worktree/visibility/ownership'
 import { readGitMarker } from './git-marker'
 import {
@@ -62,12 +61,7 @@ export function managedWorkspaceDirs(
   home: string,
   repos: readonly Repo[]
 ): string[] {
-  const configured = getEffectiveHostSetting(
-    settings,
-    LOCAL_EXECUTION_HOST_ID,
-    'defaultWorktreeLocation',
-    settings.workspaceDir ?? ''
-  ).trim()
+  const configured = (settings.workspaceDir ?? '').trim()
   const layouts = [undefined, ...repos.filter(isLocalDiskRepo)].flatMap((repo) =>
     buildKnownOrcaWorkspaceLayouts(settings, repo).map((layout) => layout.path)
   )

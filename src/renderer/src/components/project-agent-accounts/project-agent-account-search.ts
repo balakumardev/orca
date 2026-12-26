@@ -6,7 +6,7 @@ import {
 } from '../../../../shared/project-agent-accounts'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import type { SettingsSearchEntry } from '../settings/search/settings-search'
-import { searchKeywordTranslator } from '../settings/search/settings-search-keywords'
+import { searchKeywords } from '../settings/search/settings-search-keywords'
 import { getProjectAgentAccountCopy } from './project-agent-account-copy'
 
 /** Starts with `repo-<id>-` so Settings resolves the project from it. */
@@ -18,13 +18,15 @@ export function getProjectAgentAccountSectionId(
 }
 
 function accountKeywords(t: Translate): string[] {
-  const translateSearchKeyword = searchKeywordTranslator(t)
-  return [
-    ...translateSearchKeyword('projectAgentAccounts.search.account', 'account'),
-    ...translateSearchKeyword('projectAgentAccounts.search.pin', 'pin'),
-    ...translateSearchKeyword('projectAgentAccounts.search.login', 'login'),
-    ...translateSearchKeyword('projectAgentAccounts.search.perProject', 'per project')
-  ]
+  return searchKeywords(
+    [
+      ['projectAgentAccounts.search.account', 'account'],
+      ['projectAgentAccounts.search.pin', 'pin'],
+      ['projectAgentAccounts.search.login', 'login'],
+      ['projectAgentAccounts.search.perProject', 'per project']
+    ],
+    t
+  )
 }
 
 export function getProjectAgentAccountSearchEntry(

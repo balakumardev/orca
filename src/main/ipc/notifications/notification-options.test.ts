@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mobilePushAlertContent } from '../../../shared/notifications/mobile-push-alert'
-import { buildNotificationOptions } from './notification-options'
+import { buildNotificationOptions } from '../../notifications/notification-options'
 
 const build = (extra: Partial<Parameters<typeof buildNotificationOptions>[0]>) =>
   buildNotificationOptions({

@@ -3,24 +3,32 @@ import { returnFocusFromBody } from '@/components/languages/focus-return'
 import { dismissVisibleSparsePresetEditor } from '@/components/sparse/sparse-preset-draft'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { getWorkspaceComposerInitialFocusTarget } from '@/lib/workspace/creation/workspace-composer-initial-focus'
+import type { composerAutoSubmitDialogProps } from '../composer-auto-submit-open'
+
+type AutoSubmitDialogProps = ReturnType<typeof composerAutoSubmitDialogProps>
 
 export function NewWorkspaceComposerDialog({
   opener,
   onDismiss,
   wasDismissed,
+  dialog,
+  content,
   children
 }: {
   opener: HTMLElement | null | undefined
   onDismiss: () => void
   wasDismissed: () => boolean
+  dialog: AutoSubmitDialogProps['dialog']
+  content: AutoSubmitDialogProps['content']
   children: ReactNode
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDivElement>(null)
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onDismiss()}>
+    <Dialog open {...dialog} onOpenChange={(open) => !open && onDismiss()}>
       <DialogContent
         ref={dialogRef}
+        {...content}
         className="flex max-h-[min(85vh,720px)] flex-col overflow-hidden sm:max-w-lg"
         onEscapeKeyDown={(event) => {
           if (dismissVisibleSparsePresetEditor(dialogRef.current)) {

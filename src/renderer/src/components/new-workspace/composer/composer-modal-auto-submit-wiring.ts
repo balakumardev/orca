@@ -2,6 +2,8 @@ import type { ComposerModalData } from './composer-modal-data'
 import type { ComposerCardProps } from '@/hooks/useComposerState'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import { composerRecoverySnapshot } from '../composer-auto-submit-open'
+import type { ParentBranchPrefill } from '@/hooks/composer-state/workspace-start-point/parent-branch-start-point'
+import { reopenedBaseBranch } from './reopened-base-branch'
 import { paletteProjectCreateGuard } from '@/components/cmd-j/palette-project-create-composer'
 
 /**
@@ -17,13 +19,14 @@ export function forkComposerTargetGuard(
 export function forkComposerRecoverySnapshot(
   modalData: ComposerModalData,
   cardProps: ComposerCardProps,
+  parentBranchPrefill: ParentBranchPrefill | undefined,
   quickAgentPick: Omit<NonNullable<ComposerModalData['recovery']>, 'note'>,
   quickAgent: TuiAgent | null
 ): ComposerModalData {
   return composerRecoverySnapshot(modalData, {
     prefilledName: cardProps.name,
     initialRepoId: cardProps.repoId,
-    initialBaseBranch: cardProps.baseBranch,
+    ...reopenedBaseBranch(modalData, parentBranchPrefill, cardProps),
     initialWorkspaceTarget:
       cardProps.selectedProjectId && cardProps.selectedRepoExecutionHostId
         ? {

@@ -26,7 +26,9 @@ export async function openAiVaultSessionLazily(...args: OpenArgs): Promise<boole
     }
     if ('error' in opener) {
       console.error('[chat-open] opener chunk failed to load', opener.error)
-      const retry = options?.retry ?? (() => openAiVaultSessionLazily(...args))
+      const retry =
+        (options && 'retry' in options ? options.retry : undefined) ??
+        (() => openAiVaultSessionLazily(...args))
       showChatOpenUnavailable(
         { detail: chunkFailureDetail(opener.error), retry: () => void retry().catch(() => {}) },
         session.agent
