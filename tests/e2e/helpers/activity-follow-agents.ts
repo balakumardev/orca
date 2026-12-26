@@ -3,7 +3,6 @@ import { expect } from '@stablyai/playwright-test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
-  isAgentHookEndpointFileName,
   parseAgentHookEndpointFile,
   type AgentHookEndpoint
 } from '../../../src/shared/agent-hook-listener/transport/agent-hook-endpoint-file'
@@ -28,8 +27,13 @@ function findEndpointEnvFile(root: string): string | null {
   const entries = readdirSync(root, { withFileTypes: true })
   for (const entry of entries) {
     const fullPath = path.join(root, entry.name)
-    if (entry.isFile() && isAgentHookEndpointFileName(entry.name)) {
-      return fullPath
+    if (entry.isFile()) {
+      try {
+        parseAgentHookEndpointFile(readFileSync(fullPath, 'utf8'))
+        return fullPath
+      } catch {
+        // Not a hook endpoint env file; keep searching.
+      }
     }
     if (entry.isDirectory()) {
       const nested = findEndpointEnvFile(fullPath)

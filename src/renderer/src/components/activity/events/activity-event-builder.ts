@@ -3,7 +3,7 @@ import {
   getStructuredAgentSessionTabsByPaneKey,
   structuredTabsByPaneKey,
   type StructuredTab
-} from '@/components/native-chat/session/status/structured-agent-session-tabs'
+} from '@/runtime/native-chat/tab-inventory/structured-agent-session-tabs'
 import type {
   AgentStatusEntry,
   AgentStatusOrchestrationContext
@@ -21,7 +21,6 @@ import type { PaneForegroundAgentEntry } from '@/store/slices/agent-status/pane-
 import type { Worktree } from '../../../../../shared/worktree/types'
 import type { ActivityLiveAgentSnapshot } from '../threads/activity-thread-types'
 import { capActivityEventsWithHistory } from './activity-event-cap'
-import './activity-pane-events'
 import {
   resolveActivityTabIndexes,
   type ActivityEventBuildCache
@@ -86,7 +85,8 @@ export type BuildActivityEventsArgs = {
   repoMap: Map<string, Repo>
   repos?: readonly Repo[]
   resolveWorktree?: (worktreeId: string, executionHostId?: ExecutionHostId) => Worktree | undefined
-  /** Every value resolveWorktree reads; without them a cached build cannot reuse any pane. */
+  confirmsWorktreeAbsence?: (worktreeId: string, hostId: ExecutionHostId) => boolean
+  /** Every value the worktree resolvers read; without them a cached build cannot reuse any pane. */
   resolveWorktreeInputs?: readonly unknown[]
   acknowledgedAgentsByPaneKey: Record<string, number>
   /** Per-pane "Clear completed" cutoffs; events stamped at or before the cutoff are hidden. */

@@ -4,6 +4,7 @@ import { installPRAutoRefreshCadenceObserver } from './github/refresh/pr-auto-re
 import { installProjectTodosWorktreeObserver } from '@/components/sidebar/project-todos/project-todos-worktree-observer'
 import { installTabGroupScopedStateRetirement } from '@/lib/workspace/tabs/tab-group-scoped-state'
 import { installDiffCommentFailureOwnerRetirement } from './slices/diff-comments/diff-comment-failure-owners'
+import { installAgentTurnRecentActivity } from './slices/worktrees/session/agent-turn-recent-activity'
 
 export type StoreObserverHost = {
   getState: () => AppState
@@ -18,5 +19,6 @@ export const STORE_OBSERVER_INSTALLERS: readonly StoreObserverInstaller[] = [
   installPRAutoRefreshCadenceObserver,
   installProjectTodosWorktreeObserver,
   installTabGroupScopedStateRetirement,
-  installDiffCommentFailureOwnerRetirement
+  installDiffCommentFailureOwnerRetirement,
+  installAgentTurnRecentActivity
 ]

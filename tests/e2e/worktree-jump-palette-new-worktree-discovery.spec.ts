@@ -111,7 +111,7 @@ test('Cmd+J shows where a new worktree can be made: footer, key hint on the high
       throw new Error('acme-web was not registered')
     }
     for (const name of ['auth-flow', 'docs-refresh']) {
-      await state.createWorktree(repoId, name, undefined, 'skip')
+      await state.createWorktree({ repoId, name, setupDecision: 'skip' })
     }
   })
   await expect

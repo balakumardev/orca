@@ -68,6 +68,7 @@ import { sharedBotHostsApi } from './api/shared-bot-hosts-bridge'
 import { avatarGenerationApi } from './api/avatar-generation-bridge'
 import { skillsApi } from './api/skills/skills-bridge'
 import { petApi } from './api/pets/pet-bridge'
+import { petWindowApi } from './api/pets/pet-window-bridge'
 import { appIconApi } from './api/window-ui/app-icon-bridge'
 import { browserPasswordsApi } from './api/browser/browser-passwords-bridge'
 import { browserApi } from './api/browser/browser-bridge'
@@ -122,6 +123,10 @@ const telemetryAssignBrowserExtensionsBannerApi: PreloadApi['telemetryAssignBrow
   () => ipcRenderer.invoke('telemetry:assignBrowserExtensionsBanner')
 const telemetryGetConsentStateApi: PreloadApi['telemetryGetConsentState'] = () =>
   ipcRenderer.invoke('telemetry:getConsentState')
+const healthSampled = process.argv.includes('--orca-health-sample')
+const telemetryCountOpenApi: NonNullable<PreloadApi['telemetryCountOpen']> = (count) => {
+  void ipcRenderer.invoke('telemetry:countOpen', count).catch(() => {})
+}
 
 const api = {
   app: appApi,
@@ -163,6 +168,7 @@ const api = {
   telemetryAcknowledgeBanner: telemetryAcknowledgeBannerApi,
   telemetryGetConsentState: telemetryGetConsentStateApi,
   telemetryAssignBrowserExtensionsBanner: telemetryAssignBrowserExtensionsBannerApi,
+  ...(healthSampled ? { telemetryCountOpen: telemetryCountOpenApi } : {}),
   diagnostics: diagnosticsApi,
   agentCliAutoUpdate: agentCliAutoUpdateApi,
   settings: settingsApi,
@@ -194,6 +200,7 @@ const api = {
   avatarGeneration: avatarGenerationApi,
   skills: skillsApi,
   pet: petApi,
+  petWindow: petWindowApi,
   appIcon: appIconApi,
   browser: browserApi,
   browserPasswords: browserPasswordsApi,

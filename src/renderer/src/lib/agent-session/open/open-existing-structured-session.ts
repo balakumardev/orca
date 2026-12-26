@@ -17,10 +17,10 @@ import { executionHostIdForStructuredTarget } from '@/runtime/native-chat/sessio
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { LocatedBotGroupMember } from './open-bot-group-member-room'
 import {
+  refreshLocalStructuredSessionTab,
   refreshPairedStructuredSessionTab,
   revealStructuredSession as revealSessionWithSignal,
-  type StructuredSessionInventoryReadOptions,
-  withStructuredSessionRestoreTimeout
+  type StructuredSessionInventoryReadOptions
 } from './structured-session-restore'
 import {
   refreshStructuredSessionTabs,
@@ -28,7 +28,6 @@ import {
   type StructuredSessionRevealOutcome
 } from './structured-session-host-requests'
 import { pairedBotThreadRecovery } from './paired-bot-thread-recovery'
-import { refreshLocalStructuredSessionWorktreeTabs } from '@/runtime/local-structured-session-tabs-sync/inventory-refresh'
 import { historyChatOpenKey, watchChatOpenIntent } from './chat-open-intent'
 import { executeDesktopStructuredSession } from './execute-desktop-structured-session'
 import { withChatOpenPickFence } from './chat-open-still-wanted'
@@ -80,7 +79,7 @@ export const defaultDeps: StructuredSessionOpenAdapterDeps = {
     }
     await (owner.kind === 'environment'
       ? refreshPairedStructuredSessionTab(owner.environmentId, worktreeId, sessionId, options)
-      : withStructuredSessionRestoreTimeout(refreshLocalStructuredSessionWorktreeTabs(worktreeId)))
+      : refreshLocalStructuredSessionTab(worktreeId))
   },
   reveal: revealStructuredSession
 }

@@ -34,7 +34,7 @@ vi.mock('./custom/custom-updater-defaults', () => ({
 vi.mock('electron', () => moduleFactories.electron())
 vi.mock('electron-updater', () => moduleFactories.electronUpdater())
 vi.mock('./electron-updater-loader', () => moduleFactories.electronUpdaterLoader())
-vi.mock('../ipc/pty/provider/kill-all', () => moduleFactories.ptyKillAll())
+vi.mock('../providers/pty/kill-all', () => moduleFactories.ptyKillAll())
 vi.mock('./linux-package/linux-update-package-type', () => moduleFactories.linuxUpdatePackageType())
 vi.mock('./updater-lifecycle-diagnostics', () => moduleFactories.updaterLifecycleDiagnostics())
 vi.mock('./releases/updater-changelog', () => moduleFactories.updaterChangelog())
@@ -322,6 +322,11 @@ describe('updater hooks for the self-updater patch', () => {
   })
 
   describe('on builds that are not custom builds', () => {
+    const originalPlatform = process.platform
+
+    beforeEach(() => setPlatform('linux'))
+    afterEach(() => setPlatform(originalPlatform))
+
     it.each(['1.4.258', '1.4.258-rc.1'])(
       'never starts or consults the module for %s',
       async (version) => {

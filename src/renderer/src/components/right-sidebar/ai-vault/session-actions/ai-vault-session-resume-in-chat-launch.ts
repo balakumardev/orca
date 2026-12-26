@@ -8,6 +8,7 @@ import { agentLabel } from '../../../../../../shared/ai-vault/session-display/ai
 import { CLI_CONVERSATION_ADOPTING_AGENTS } from '../../../../../../shared/agent-session/view/structured-agent-cli-conversation-adoption'
 import type { CliConversationRowAgent } from '../../../../../../shared/agent-session/view/structured-agent-cli-conversation-adoption'
 import { hasRuntimeRpcErrorCode } from '../../../../../../shared/remote-runtime/rpc/runtime-rpc-error-code'
+import { isLegacySharedCodexHome } from '../../../../../../shared/ai-vault/resume/ai-vault-resume-preparation'
 import { prepareAiVaultSessionForResume } from '@/lib/agent-session/resume/history/ai-vault-session-resume-preparation'
 import { guardedAiVaultResumeRequest } from '@/lib/agent-session/resume/history/ai-vault-session-resume-host-request'
 import { adoptAgentSessionLaunchVerdict } from '@/lib/agent-session/launch/routing/agent-session-launch-plan'
@@ -27,7 +28,7 @@ import type { AiVaultSession } from '../../../../../../shared/ai-vault/contracts
 
 import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
 import type { StructuredAgentLaunchSettlement } from '@/lib/agent-session/launch/continuation/structured-agent-launch-settlement'
-import type { NativeChatComposerFocusIntent } from '@/components/native-chat/composer/focus/native-chat-composer-focus-intent'
+import type { NativeChatComposerFocusIntent } from '@/lib/text-input/focus/native-chat-composer-focus-intent'
 import type { RuntimeTargetGuard } from '@/runtime/rpc/targets/runtime-target-guard'
 
 const toastTranslated = (...args: Parameters<typeof translate>) => toast.error(translate(...args))
@@ -88,13 +89,15 @@ export async function resumeAiVaultSessionInNewChat(
       throw new Error('The conversation workspace is no longer on its recording host.')
     }
     const activate = () => activateAiVaultResumeWorkspace(worktreeId, executionHostId, targetGuard)
+    // Only legacy shared homes need readying; the create picks the account, and its refusal names the owning chat.
+    const fromLegacyHome = !isPrepared && isLegacySharedCodexHome(session.codexHome)
     // Watch before preparation: legacy Codex repinning can mutate the selected host's filesystem.
     const controller = owner ? new AbortController() : undefined
     if (controller) {
       stopWatching = useAppStore.subscribe(() => (isCurrent() ? undefined : controller.abort()))
     }
     // Reuse terminal preparation to repin Codex rows from legacy shared homes before host lookup.
-    const prepared = isPrepared
+    const prepared = !fromLegacyHome
       ? session
       : prepareAiVaultSessionForResume(
           session,

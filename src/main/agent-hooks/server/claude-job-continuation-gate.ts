@@ -1,7 +1,5 @@
-import {
-  isClaudeSessionId,
-  type ClaudeSessionContinuationTracker
-} from '../../../shared/agent-hook-listener/claude-session-continuation'
+import type { ClaudeSessionContinuationTracker } from '../../../shared/agent-hook-listener/claude-session-continuation'
+import { isClaudeSessionId } from '../../../shared/agent-hook-listener/claude-job-state'
 import { readClaudeJobMarker } from '../../../shared/agent-hook-listener/claude-job-marker'
 import { parseAgentHookJson } from '../../../shared/agent-hook-listener/request-body'
 import { readLocalHookOwnerRow } from '../../../shared/agent-hook-listener/presence/agent-hook-owner-presence'

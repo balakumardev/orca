@@ -46,6 +46,8 @@ export function WorktreeJumpPaletteSurface({
   const t = useTranslate()
   const filterMenuRef = useRef<PaletteFilterMenuHandle>(null)
   const { resultsReady, settingsStatus, visible, includesSettings } = controller
+  // React Compiler skips the whole component if `controller.<ref>` is passed to `ref` directly.
+  const { inputRef, listRef, setDialogElementFromNode } = controller
   const pendingEnter = usePalettePendingEnter(controller)
   const handleFilterChange = (filter: typeof controller.filter): void => {
     pendingEnter.cancel()
@@ -57,12 +59,8 @@ export function WorktreeJumpPaletteSurface({
   const modKey = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'
   const emptyState = getWorktreeJumpPaletteEmptyState(controller, t)
   const resultCount = getWorktreeJumpPaletteResultCount(controller)
-  const showLoadingSkeleton =
-    !resultsReady ||
-    (controller.isLoading &&
-      controller.selectableItems.length === 0 &&
-      !controller.showCreateAction)
   const noLocalResults = controller.selectableItems.length === 0 && !controller.showCreateAction
+  const showLoadingSkeleton = !resultsReady || (controller.isLoading && noLocalResults)
   // Task sources may still answer: say so now instead of implying nothing matched.
   const awaitingTaskResults = resultCount === 0 && controller.taskSearchPending
   const { scoped, botsEnabled } = controller.botScope
@@ -110,8 +108,8 @@ export function WorktreeJumpPaletteSurface({
             event.defaultPrevented ||
             isImeCompositionKeyDown(event) ||
             (event.target !== event.currentTarget &&
-              event.target !== controller.inputRef.current &&
-              event.target !== controller.listRef.current)
+              event.target !== inputRef.current &&
+              event.target !== listRef.current)
           ) {
             return
           }
@@ -147,7 +145,7 @@ export function WorktreeJumpPaletteSurface({
       }}
     >
       <CommandInput
-        ref={controller.inputRef}
+        ref={inputRef}
         variant="palette"
         placeholder={placeholder}
         truncatePlaceholder
@@ -197,7 +195,7 @@ export function WorktreeJumpPaletteSurface({
           ) : null
         }
         trailing={
-          <div ref={controller.setDialogElementFromNode} className="shrink-0">
+          <div ref={setDialogElementFromNode} className="shrink-0">
             <PaletteFilterMenu
               key={controller.openingKey}
               ref={filterMenuRef}
@@ -217,7 +215,7 @@ export function WorktreeJumpPaletteSurface({
         {...nameStep.inputProps}
       />
       <WorkspaceEmojiSuggestionPopover
-        anchorRef={controller.inputRef}
+        anchorRef={inputRef}
         open={controller.emojiInput.open}
         commandValue={controller.emojiInput.commandValue}
         heading={t('auto.components.new.workspace.SmartWorkspaceNameField.emoji', 'Emoji')}
@@ -242,7 +240,7 @@ export function WorktreeJumpPaletteSurface({
       <PaletteList
         visible={visible}
         {...nameStep.hiddenProps}
-        ref={controller.listRef}
+        ref={listRef}
         aria-busy={showLoadingSkeleton || undefined}
         onPointerMoveCapture={keyboardSelectionReveal.onPointerSelection}
         onPointerDownCapture={keyboardSelectionReveal.onPointerSelection}

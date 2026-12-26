@@ -18,7 +18,7 @@ import { branchName } from '@/lib/source-control/branches/branch-name'
 import { activateWorktreeFromSidebar } from '@/lib/workspace/activation/sidebar-worktree-activation'
 import { useAppStore } from '@/store'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
-import { getHeaderCreateWorkspaceTarget } from '../worktree-list/rows/header-create-workspace-target'
+import { getHeaderCreateWorkspaceTarget } from '../../../lib/workspace/creation/header-create-workspace-target'
 
 export type AssignableProjectWorktreeOption = {
   worktreeId: string

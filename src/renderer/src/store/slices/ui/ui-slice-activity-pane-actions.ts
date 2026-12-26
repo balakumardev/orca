@@ -1,7 +1,8 @@
-import type { UISlice, UISliceSet } from './ui-slice-contract'
+import type { AppStoreSet } from '../../types'
+import type { UISlice } from './ui-slice-contract'
 
 /** Sidebar body and Activity pane state: Activity opens inside the sidebar, expanding it when folded. */
-export function createActivityPanePreferenceActions(set: UISliceSet): Partial<UISlice> {
+export function createActivityPanePreferenceActions(set: AppStoreSet): Partial<UISlice> {
   return {
     sidebarBody: 'workspaces',
     setSidebarBody: (body) => set({ sidebarBody: body }),

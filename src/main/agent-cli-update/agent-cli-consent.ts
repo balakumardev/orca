@@ -47,7 +47,11 @@ export function allowed(fence: Fence): boolean {
 }
 
 function consentKeys(settings: GlobalSettings) {
-  return JSON.stringify([settings.agentCliUpdateMode, settings.checkAgentCliUpdates])
+  return JSON.stringify([
+    settings.agentCliUpdateMode,
+    settings.checkAgentCliUpdates,
+    settings.agentCliAutoUpdateDefault
+  ])
 }
 
 // A reopened writer accepts only the last acknowledged SQLite revision.
@@ -178,7 +182,10 @@ export function prepareAgentCliConsent(
     throw new AgentCliConsentRefused(denied)
   }
   Object.assign(updates, agentCliUpdateSettingsForMode(mode))
-  return async (originWebContentsId?: number) => {
+  return async (
+    originWebContentsId?: number,
+    deriveUpdates?: (current: GlobalSettings) => Partial<GlobalSettings>
+  ) => {
     if (uncertain.has(store)) {
       await reconcile(store)
     }
@@ -191,11 +198,16 @@ export function prepareAgentCliConsent(
       const result = await store.updateSettingsAndFlush(updates, {
         notifyListeners: true,
         originWebContentsId,
+        deriveUpdates,
         shouldUpdate: (current) => {
           // Throwing inside a durable mutation freezes all profile writes.
           refused = refusal(current)
           if (!refused) {
             prior = consentKeys(current)
+            // Neither dismissing the notice nor replaying its Auto value grants new consent.
+            if (mode === 'auto' && !stillWanted && current.agentCliUpdateMode !== 'auto') {
+              updates.agentCliAutoUpdateDefault = undefined
+            }
           }
           return !refused
         }

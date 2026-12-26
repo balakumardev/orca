@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CREATE_WORKTREE_ITEM_ID } from '@/lib/workspace/search/worktrees/worktree-palette-create-action'
 import { parseCmdJTaskSourceUrl } from '@/lib/workspace/search/worktrees/worktree-palette-task-url-match'
 import { useAppStore } from '@/store/index'
+import { PendingWorkspaceEmojiShortcodes } from '@/lib/workspace/display/pending-workspace-emoji-shortcodes'
 import { useWorktreeJumpPaletteProjectCreateShortcut } from './use-worktree-jump-palette-project-create-shortcut'
 import {
   endProjectNameStep,
@@ -336,6 +337,7 @@ describe('Create row for <project>/<name>', () => {
     expect(getProjectNameStep()).toBeNull()
     expect(useAppStore.getState().modalData).toEqual({
       prefilledName: 'acme-w/fix',
+      prefilledNameShortcodes: expect.any(PendingWorkspaceEmojiShortcodes),
       telemetrySource: 'command_palette'
     })
   })
@@ -345,6 +347,7 @@ describe('Create row for <project>/<name>', () => {
     expect(getProjectNameStep()).toBeNull()
     expect(useAppStore.getState().modalData).toEqual({
       prefilledName: 'acme/fix-login',
+      prefilledNameShortcodes: expect.any(PendingWorkspaceEmojiShortcodes),
       telemetrySource: 'command_palette'
     })
     cleanup()
@@ -352,6 +355,7 @@ describe('Create row for <project>/<name>', () => {
     await createFor('plain-name')
     expect(useAppStore.getState().modalData).toEqual({
       prefilledName: 'plain-name',
+      prefilledNameShortcodes: expect.any(PendingWorkspaceEmojiShortcodes),
       telemetrySource: 'command_palette'
     })
   })

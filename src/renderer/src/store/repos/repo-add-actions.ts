@@ -1,12 +1,12 @@
-import type { StateCreator } from 'zustand'
 import { toast } from 'sonner'
-import type { AppState } from '../types'
+import type { AppStoreGet, AppStoreSet } from '../types'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import { getRepoKind, isGitRepoKind } from '../../../../shared/repository/repo-kind'
 import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
 import { callRuntimeRpc } from '../../runtime/rpc/calls/runtime-rpc-call'
 import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runtime-client-target'
 import { defaultCreationHost } from '@/runtime/hosts/selection/default-creation-host'
+import { runtimeTargetGuardRequestOptions } from '../../runtime/rpc/targets/runtime-target-guard'
 import { markOnboardingProjectAdded } from '@/components/onboarding/onboarding-project-checklist'
 import { translate } from '@/i18n/i18n'
 import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
@@ -29,14 +29,15 @@ import {
 } from './pending-runtime-repo-removals'
 import { RuntimeRpcCallError } from '../../runtime/rpc/calls/runtime-rpc-result'
 import { readWslHostWindowsDriveRefusal } from '../../../../shared/remote-runtime/wsl-hosts/wsl-host-windows-drive-refusal'
+import { errorMessage } from '../../../../shared/errors/error-message'
 import { showWslHostWindowsDriveRefusal } from '@/lib/workspace/creation/wsl-host-windows-drive-refusal-toast'
 import { selectWslHostEnvironmentUnavailableReason } from '@/runtime/hosts/wsl/wsl-host-connect-gate'
 import { oneClickAddHost, pickDefaultWslHostFolder } from './pick-default-wsl-host-folder'
 import { showAddProjectFailure } from './wsl-host-ready-for-add'
 
 export function createRepoAddActions(
-  set: Parameters<StateCreator<AppState>>[0],
-  get: Parameters<StateCreator<AppState>>[1]
+  set: AppStoreSet,
+  get: AppStoreGet
 ): Pick<RepoSlice, 'addRepoPath' | 'addRepo' | 'addNonGitFolder'> {
   return {
     addRepoPath: async (path, kind = 'git', options) => {
@@ -81,15 +82,7 @@ export function createRepoAddActions(
                     // Adding a repo is the user's act: it may wake an idle-stopped WSL host (#46567).
                     wake: true,
                     // Main rechecks the captured runtime after this request leaves its queue.
-                    ...(options?.targetGuard
-                      ? {
-                          beforeSend: options.targetGuard.assertCurrent,
-                          expectedEnvironmentPairingRevision:
-                            options.targetGuard.expectedEnvironmentPairingRevision,
-                          expectedEnvironmentRuntimeId:
-                            options.targetGuard.expectedEnvironmentRuntimeId
-                        }
-                      : {})
+                    ...runtimeTargetGuardRequestOptions(options?.targetGuard)
                   }
                 )
               ).repo
@@ -101,7 +94,7 @@ export function createRepoAddActions(
           }
         } catch (err) {
           options?.targetGuard?.assertCurrent()
-          const message = err instanceof Error ? err.message : String(err)
+          const message = errorMessage(err)
           if (kind !== 'git' || !message.includes('Not a valid git repository')) {
             throw err
           }
@@ -128,12 +121,16 @@ export function createRepoAddActions(
             }
           }
           // Why: folder mode is a capability downgrade (no worktrees/SCM/PRs/checks), so confirm via dialog rather than silently falling back.
-          const { openModal } = get()
-          openModal('confirm-non-git-folder', {
+          const folder = {
             folderPath: path,
             ...(displayName ? { displayName } : {}),
             ...(target.kind === 'environment' ? { runtimeEnvironmentId: target.environmentId } : {})
-          })
+          }
+          if (options?.onNonGitFolder) {
+            options.onNonGitFolder(folder)
+          } else {
+            get().openModal('confirm-non-git-folder', folder)
+          }
           return null
         }
         options?.targetGuard?.assertCurrent()
@@ -276,6 +273,9 @@ export function createRepoAddActions(
               ? toRuntimeExecutionHostId(options.runtimeEnvironmentId)
               : LOCAL_EXECUTION_HOST_ID
         await get().fetchWorktrees(repo.id, executionHostId ? { executionHostId } : undefined)
+        if (options?.activateFolder === false) {
+          return repo
+        }
         options?.targetGuard?.assertCurrent()
         const folderWorktree = selectWorktreesByRepo(get())[repo.id]?.find(
           (worktree) => executionHostId === undefined || worktree.hostId === executionHostId

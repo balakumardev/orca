@@ -1,4 +1,5 @@
 import { useWorktreeJumpPaletteStoreState } from './state/use-worktree-jump-palette-store-state'
+import { useWorktreeJumpPaletteTypedQuery } from './state/use-worktree-jump-palette-typed-query'
 import { useWorktreeJumpPaletteLocalState } from './state/use-worktree-jump-palette-local-state'
 import { useWorktreeJumpPaletteFilter } from './results/use-worktree-jump-palette-filter'
 import { useWorktreeJumpPaletteWorktrees } from './workspaces/use-worktree-jump-palette-worktrees'
@@ -23,7 +24,8 @@ import { useWorktreeJumpPaletteBotScopeEntries } from './worktree-jump-palette-b
 import { useWorkspaceEmojiShortcodeInput } from '@/components/workspace-emoji/useWorkspaceEmojiShortcodeInput'
 import { usePaletteSearchEvaluationContext } from '@/lib/workspace/search/palette/use-palette-search-evaluation-context'
 import type { WorktreePaletteRequestGuard } from '@/lib/workspace/search/worktrees/worktree-palette-create-action'
-import { useMemo } from 'react'
+import { PendingWorkspaceEmojiShortcodes } from '@/lib/workspace/display/pending-workspace-emoji-shortcodes'
+import { useMemo, useState } from 'react'
 
 export function useWorktreeJumpPaletteController({
   visible,
@@ -200,12 +202,22 @@ export function useWorktreeJumpPaletteController({
     useWorktreeJumpPaletteNameStepSelection(selectionActions.handleSelectItem),
     worktrees.resolveWorktree
   )
+  const [pendingShortcodes] = useState(() => new PendingWorkspaceEmojiShortcodes())
   const emojiInput = useWorkspaceEmojiShortcodeInput({
     inputRef: localState.inputRef,
     onValueChange: selectionLifecycle.handleQueryChange,
+    pendingShortcodes,
     value: localState.query
   })
+  const handleOpenAutoFocus = useWorktreeJumpPaletteTypedQuery({
+    inputRef: localState.inputRef,
+    openSession: localState.openSession,
+    botsEnabled: botScope.botsEnabled,
+    enterBotScope: botScope.enterBotScope,
+    handleValueChange: emojiInput.handleValueChange
+  })
   const createAction = useWorktreeJumpPaletteCreateAction({
+    pendingShortcodes,
     revealResultsNow,
     recentTabsReady: recentTabs.recentTabsReady,
     ...storeState,
@@ -240,6 +252,7 @@ export function useWorktreeJumpPaletteController({
     botScopeNote: botScopeEntries.botScopeNote,
     paletteNowMs: worktrees.hasQuery ? paletteSearchContext.nowMs : storeState.paletteNowMs,
     emojiInput,
+    handleOpenAutoFocus,
     ...createAction
   }
 }

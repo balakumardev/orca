@@ -8,6 +8,7 @@ import { projectPendingStructuredWorktreeRequest } from '@/lib/workspace/creatio
 import { retainWorktreeCreationChatInput } from '@/lib/workspace/creation/worktree-creation-chat-retained-input'
 import { beginStructuredAgentSessionProvisionalLaunch } from '@/lib/agent-session/structured-agent-session-provisional-tab'
 import '@/components/native-chat/composer/focus/use-native-chat-composer-reveal-focus'
+
 import {
   applyCrossWindowWorktreeChatHandoffInput,
   resolveStructuredSessionHandoffSource,
@@ -122,7 +123,7 @@ export async function launchStructuredWorktreeSession(
   // Reuse composer-fixed route/delivery through retries; later host changes must not re-resolve this create.
   const plan = adoptAgentSessionLaunchVerdict({
     route: args.agentLaunchRoute,
-    ...(needsChat() ? { requestedSurface: 'chat' as const } : {}),
+    requestedSurface: request.requestedSurface ?? (needsChat() ? 'chat' : undefined),
     requestId: args.creationId,
     agent,
     ...(request.launchInputs?.sessionOptions
