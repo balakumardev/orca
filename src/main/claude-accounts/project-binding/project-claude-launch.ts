@@ -12,7 +12,6 @@ import type { ClaudeProfileSetupReport } from '../profiles/setup/claude-profile-
 import type { ClaudeRuntimeAuthPreparation } from '../runtime-auth/runtime-auth-types'
 import type { ClaudeAccountSelectionTarget } from '../selection/runtime-selection'
 import type { ProjectClaudeBinding } from './project-claude-binding'
-import { getProjectClaudeBinding } from './project-claude-binding-state'
 import { writeProjectClaudePointer } from './project-claude-pointer'
 import {
   applyProjectClaudeRouteEnv,
@@ -101,10 +100,16 @@ export function createProjectClaudeLaunch(
   }
 }
 
-export {
-  getProjectClaudeBinding,
-  installProjectClaudeBinding
-} from './project-claude-binding-state'
+let installed: ProjectClaudeBinding | undefined
+
+/** Installed only in the desktop process, beside the Claude profile router. */
+export function installProjectClaudeBinding(binding: ProjectClaudeBinding | undefined): void {
+  installed = binding
+}
+
+export function getProjectClaudeBinding(): ProjectClaudeBinding | undefined {
+  return installed
+}
 
 /** Both PTY preflights: null means the project is not pinned and the spawn is left as it is. */
 export function resolveProjectClaudeLaunch(
@@ -112,5 +117,5 @@ export function resolveProjectClaudeLaunch(
   args: { worktreeId?: string; connectionId?: string | null },
   target: ClaudeAccountSelectionTarget
 ): ProjectClaudeLaunch | null {
-  return getProjectClaudeBinding()?.resolve(deps.store, args, target) ?? null
+  return installed ? installed.resolve(deps.store, args, target) : null
 }

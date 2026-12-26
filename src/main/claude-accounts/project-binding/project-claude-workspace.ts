@@ -8,7 +8,7 @@ import { claudeRoutedHomeAsync } from '../profiles/routing/claude-profile-routed
 import type { ClaudeProfileRouter } from '../profiles/routing/claude-profile-router'
 import type { ClaudeRuntimeAuthPreparation } from '../runtime-auth/runtime-auth-types'
 import type { ProjectClaudeLocation } from './project-claude-binding'
-import { getProjectClaudeBinding } from './project-claude-binding-state'
+import { getProjectClaudeBinding } from './project-claude-launch'
 import { projectClaudePreparation } from './project-claude-route'
 
 /** Chat launches: null keeps the active account; a pinned project fails closed instead. */
