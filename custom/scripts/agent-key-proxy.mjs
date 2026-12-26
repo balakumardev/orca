@@ -12,8 +12,8 @@ import http from 'node:http'
 import https from 'node:https'
 
 // The OCGO Anthropic-compatible API. No path: the CLI's `/v1/messages` is appended to the upstream's path (empty here), so the request
-// goes to https://ocgo.coolsolve.com/v1/messages. agent-round.sh (MODEL_API_BASE_URL) has the same base for the run without a sandbox.
-const DEFAULT_UPSTREAM = 'https://ocgo.coolsolve.com'
+// goes to https://ocgo.balakumar.box.ca:18911/v1/messages. agent-round.sh (MODEL_API_BASE_URL) has the same base for the run without a sandbox.
+const DEFAULT_UPSTREAM = 'https://ocgo.balakumar.box.ca:18911'
 const DROPPED_REQUEST_HEADERS = new Set([
   'host',
   'authorization',

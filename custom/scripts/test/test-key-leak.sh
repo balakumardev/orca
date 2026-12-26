@@ -170,7 +170,7 @@ done
 check "the leaked stdout, transcript and stderr of the CLI are named too" jq -e '[.key_leak_files[] | select(startswith("CLI output: "))] | sort == ["CLI output: agent-out.err", "CLI output: agent-out.json", "CLI output: agent-out.stream.1.jsonl"]' "$run_json"
 check "the model never saw the runner's environment" test -z "$(grep -E '^(PROBE_SECRET|RUNNER_TEMP|GITHUB_)' "$tmp/leak.runner/claude-config-round-1/env-names.txt" || true)"
 check "the model got the key through ANTHROPIC_AUTH_TOKEN only" grep -qx ANTHROPIC_AUTH_TOKEN "$tmp/leak.runner/claude-config-round-1/env-names.txt"
-check "without a sandbox the CLI talks to the OCGO API (no path: the CLI adds /v1/messages)" grep -qx 'ANTHROPIC_BASE_URL=https://ocgo.coolsolve.com' "$tmp/leak.runner/claude-config-round-1/model-env.txt"
+check "without a sandbox the CLI talks to the OCGO API (no path: the CLI adds /v1/messages)" grep -qx 'ANTHROPIC_BASE_URL=https://ocgo.balakumar.box.ca:18911' "$tmp/leak.runner/claude-config-round-1/model-env.txt"
 check "the main model is deepseek-v4.1-flash on every alias" test "$(grep -c -x -E 'ANTHROPIC_(MODEL|DEFAULT_SONNET_MODEL|DEFAULT_OPUS_MODEL)=deepseek-v4.1-flash' "$tmp/leak.runner/claude-config-round-1/model-env.txt")" = 3
 check "the small and fast model is claude-haiku-5-5" grep -qx 'ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5' "$tmp/leak.runner/claude-config-round-1/model-env.txt"
 
