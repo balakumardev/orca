@@ -136,7 +136,7 @@ test('Cmd+J starts a worktree in a project from the keyboard, with a name typed 
       throw new Error('acme-web was not registered')
     }
     for (const name of ['auth-flow', 'docs-refresh']) {
-      await state.createWorktree(repoId, name, undefined, 'skip')
+      await state.createWorktree({ repoId, name, setupDecision: 'skip' })
     }
   })
   await expect

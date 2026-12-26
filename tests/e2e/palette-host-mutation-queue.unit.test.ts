@@ -357,12 +357,14 @@ it('refuses queued palette opens, resumes, creates, and checkout updates after t
     isCurrent: () => isPaletteSearchHostCurrent(host)
   })
   const createWorktree = useAppStore.getState().createWorktree
-  const createArgs: Parameters<typeof createWorktree> = ['repo-web', 'queued-fix']
-  createArgs[25] = {
-    executionHostId: host.executionHostId,
-    targetGuard: paletteProjectCreateGuard(host)
-  }
-  const creation = createWorktree(...createArgs).then(
+  const creation = createWorktree({
+    repoId: 'repo-web',
+    name: 'queued-fix',
+    options: {
+      executionHostId: host.executionHostId,
+      targetGuard: paletteProjectCreateGuard(host)
+    }
+  }).then(
     () => 'created',
     () => 'failed'
   )

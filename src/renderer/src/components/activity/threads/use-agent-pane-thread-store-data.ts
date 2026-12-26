@@ -182,7 +182,7 @@ export function subscribeActivityProjectionStore(
   const stops = [
     appRuntimeStatusSubscriptions().subscribeStatuses(checkConnections),
     useAppStore.subscribeKeys(['environmentSshStateEpoch'], checkConnections),
-    useAppStore.subscribeKeys(activityProjectionKeys, (next, prev) => {
+    useAppStore.subscribeKeys(activityProjectionSubscriptionKeys, (next, prev) => {
       if (!sameActivityProjectionStoreInputs(prev, next)) {
         notify()
       }

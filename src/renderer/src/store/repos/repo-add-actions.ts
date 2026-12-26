@@ -6,6 +6,7 @@ import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-ide
 import { callRuntimeRpc } from '../../runtime/rpc/calls/runtime-rpc-call'
 import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runtime-client-target'
 import { defaultCreationHost } from '@/runtime/hosts/selection/default-creation-host'
+import { runtimeTargetGuardRequestOptions } from '../../runtime/rpc/targets/runtime-target-guard'
 import { markOnboardingProjectAdded } from '@/components/onboarding/onboarding-project-checklist'
 import { translate } from '@/i18n/i18n'
 import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
@@ -81,15 +82,7 @@ export function createRepoAddActions(
                     // Adding a repo is the user's act: it may wake an idle-stopped WSL host (#46567).
                     wake: true,
                     // Main rechecks the captured runtime after this request leaves its queue.
-                    ...(options?.targetGuard
-                      ? {
-                          beforeSend: options.targetGuard.assertCurrent,
-                          expectedEnvironmentPairingRevision:
-                            options.targetGuard.expectedEnvironmentPairingRevision,
-                          expectedEnvironmentRuntimeId:
-                            options.targetGuard.expectedEnvironmentRuntimeId
-                        }
-                      : {})
+                    ...runtimeTargetGuardRequestOptions(options?.targetGuard)
                   }
                 )
               ).repo

@@ -6,7 +6,6 @@ import { MOBILE_HOST_UPDATE_RPC_METHODS } from './runtime-rpc-mobile-host-update
 import { MOBILE_MCP_SERVER_RPC_METHODS } from './runtime-rpc-mobile-mcp-server-methods'
 import { MOBILE_ORCA_ACCOUNT_RPC_METHODS } from './runtime-rpc-mobile-orca-account-methods'
 import { MOBILE_PROJECT_RPC_METHODS } from './runtime-rpc-mobile-project-methods'
-import { MOBILE_FOLDER_RPC_METHODS } from './runtime-rpc-mobile-folder-methods'
 import { DEFAULT_SCOPE_HOST_METHODS } from './runtime-rpc-mobile-tracker-methods'
 
 // Execution-host routes follow the configured target; paired-desktop routes stay with the relaying Mac;
@@ -130,7 +129,6 @@ export const EXECUTION_HOST_METHODS = [
   'files.statTerminalArtifact',
   // Phone edits of workspace files; the host's disk precondition refuses a save over a newer desktop change.
   'files.writeTerminalArtifact',
-  ...MOBILE_FOLDER_RPC_METHODS,
   'git.abortMerge',
   'git.abortRebase',
   // Read-only: the delete confirm names ignored files (.env) that removing the worktree would lose.

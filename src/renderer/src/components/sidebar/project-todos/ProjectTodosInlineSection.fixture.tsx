@@ -150,5 +150,5 @@ export const ExpandedWithCompletedVisible = defineFixture({
     repos: [repo],
     worktreesByRepo: { [repo.id]: [worktree] }
   },
-  render: () => <SidebarTodosPreview expandDone={true} />
+  render: () => <SidebarTodosPreview expandDone />
 })

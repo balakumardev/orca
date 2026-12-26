@@ -96,7 +96,7 @@ function renderPane(options: {
           onGroupByChange={vi.fn()}
           readFilter="all"
           onReadFilterChange={vi.fn()}
-          compactMode={true}
+          compactMode
           hasUnreadThreads={false}
           onCompactModeChange={vi.fn()}
           visibleThreadGroups={threadGroups}

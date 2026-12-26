@@ -1,7 +1,5 @@
 import { useMemo } from 'react'
 import { getStructuredChatWorktreeIds } from '@/components/sidebar/worktree-list/listing/visible-worktree-activity-inputs'
-import { filterWorkspaceRows } from '../../../../../shared/workspace-view/workspace-row-filters'
-import { buildDesktopWorkspaceRowFactReader } from '@/components/sidebar/worktree-list/listing/desktop-workspace-row-facts'
 import { sortWorktreesSmart } from '../../../../../shared/sidebar-list/sorting/smart-sort'
 import { buildWorktreeChecksReviewIndex } from '@/components/cmd-j/worktree-checks-review-index'
 import { getLiveAgentStatusByWorktreeId } from '@/lib/workspace/activity/worktree-activity-state'
@@ -29,6 +27,7 @@ import {
   createPaletteWorktreeArrayReuse
 } from './worktree-jump-palette-worktree-maps'
 import type { WorktreeJumpPaletteWorktreesInput } from './worktree-jump-palette-worktrees-input'
+import { useWorktreeJumpPaletteEmptyRows } from './use-worktree-jump-palette-empty-rows'
 
 export function useWorktreeJumpPaletteWorktrees({
   paletteSearchQuery,
@@ -99,35 +98,7 @@ export function useWorktreeJumpPaletteWorktrees({
     () => indexHiddenProjects(repos, defaultHostId),
     [repos, defaultHostId]
   )
-  const emptyQueryRows = useMemo(() => {
-    // Why no project or host scope: the palette ignores the sidebar's scope; filterPredicate scopes it.
-    const visible = filterWorkspaceRows(
-      workspaces,
-      {
-        hideSleepingWorkspaces: !showSleepingWorkspaces,
-        alwaysShowDefaultBranchWorkspace,
-        hideDefaultBranchWorkspace,
-        hideAutomationGeneratedWorkspaces,
-        hideCliCreatedWorkspaces,
-        hideDetachedHeadWorkspaces,
-        hideWorkspacesFromOtherDevices,
-        filterRepoIds: [],
-        visibleHostIds: null
-      },
-      buildDesktopWorkspaceRowFactReader({
-        repoMap,
-        hiddenProjects,
-        defaultHostId,
-        pairedDeviceIdsByEnvironment,
-        tabsByWorktree,
-        ptyIdsByTabId,
-        browserTabsByWorktree,
-        worktreeIdsWithLiveAgent,
-        worktreeIdsWithStructuredChat
-      })
-    )
-    return filterPredicate ? visible.filter(filterPredicate.matchesWorktree) : visible
-  }, [
+  const emptyQueryRows = useWorktreeJumpPaletteEmptyRows({
     workspaces,
     alwaysShowDefaultBranchWorkspace,
     browserTabsByWorktree,
@@ -146,7 +117,7 @@ export function useWorktreeJumpPaletteWorktrees({
     tabsByWorktree,
     worktreeIdsWithLiveAgent,
     worktreeIdsWithStructuredChat
-  ])
+  })
   const emptyQueryVisibleWorktrees = useWithoutRelayedWslCopies(emptyQueryRows)
   const { visibleWorktreesForState, switchableWorktreesForRows } = useMemo(
     () =>

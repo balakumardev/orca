@@ -322,6 +322,11 @@ describe('updater hooks for the self-updater patch', () => {
   })
 
   describe('on builds that are not custom builds', () => {
+    const originalPlatform = process.platform
+
+    beforeEach(() => setPlatform('linux'))
+    afterEach(() => setPlatform(originalPlatform))
+
     it.each(['1.4.258', '1.4.258-rc.1'])(
       'never starts or consults the module for %s',
       async (version) => {
