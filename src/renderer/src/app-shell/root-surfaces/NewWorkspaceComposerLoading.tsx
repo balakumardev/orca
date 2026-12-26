@@ -25,11 +25,7 @@ export function NewWorkspaceComposerLoading({
     appStoreActions.closeModal()
   }
   return (
-    <Dialog
-      open
-      {...autoSubmit.dialog}
-      onOpenChange={(open) => !open && handleDismiss()}
-    >
+    <Dialog open {...autoSubmit.dialog} onOpenChange={(open) => !open && handleDismiss()}>
       <DialogContent
         {...autoSubmit?.content}
         showCloseButton={false}
