@@ -75,7 +75,7 @@ on:
     secrets:
       OCGO_API_KEY:
         description: >-
-          The OCGO API key (for https://ocgo.coolsolve.com). It is stored in the `agent` environment. GitHub only resolves a secret inside a called
+          The OCGO API key (for https://ocgo.balakumar.box.ca:18911). It is stored in the `agent` environment. GitHub only resolves a secret inside a called
           workflow when the caller passes it BY NAME, and then gives this job (which declares `environment: agent`) the
           environment's value. Never use `secrets: inherit` here: it would hand over every secret.
         required: true

@@ -284,7 +284,7 @@ gate_unit_related() { # pr mode only: tests that import the changed source files
 }
 
 gate_localization() { pnpm run verify:localization-coverage; }
-gate_e2e_ratchet() { pnpm check:e2e-typecheck-ratchet; }
+gate_e2e_ratchet() { node config/scripts/typecheck/e2e-admission/check-e2e-typecheck-ratchet.mjs; }
 
 # The mobile web bundle, as the release builds it (custom-release.yml: the mobile install, then build:mobile-web inside build:desktop).
 # No other gate built it, so an `import { z } from 'zod'` that reached the page (PR #45) passed every gate and failed the release.
