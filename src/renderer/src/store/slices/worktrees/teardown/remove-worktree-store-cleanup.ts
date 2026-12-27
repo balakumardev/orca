@@ -1,6 +1,7 @@
+import { withoutTextsOfRemovedWorkspaces } from '@/lib/workspace/persistence/stranded-editor-drafts'
 import { worktreeWorkspaceKey } from '../../../../../../shared/workspace/identity/workspace-scope'
 import { forgetCombinedDiffViewsForWorktrees } from '@/components/editor/combined-diff/remember-view/combined-diff-view-cache'
-import { forgetDisplayedPanesForWorktrees } from '@/components/sidebar/workspace-card/slots/worktree-card-slot-pane-index'
+import { forgetDisplayedPanesForWorktrees } from '@/lib/workspace/activity/worktree-card-slot-pane-index'
 import { forgetDiffCommentFailureOwners } from '../../diff-comments/diff-comment-failure-owners'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { selectWorktreesByRepo } from '@/store/workspaces/catalog/workspace-record-fields'
@@ -17,6 +18,7 @@ import {
   type ConfirmedUnsavedDiscards
 } from './removed-workspace-unsaved-files'
 import { completeProjectTodosForRemovedWorktrees } from '@/components/sidebar/project-todos/project-todos-store'
+import { dropKeptLateEdits } from '../../editor/buffers/editor-buffer-kept'
 import type { AppStoreSet } from '../../../types'
 
 /** Clears worktree-owned renderer state after successful removal so a reused identity cannot inherit stale preferences. */
@@ -66,6 +68,10 @@ export function applyRemoveWorktreeSuccessState(
     const removedActiveWorktree = s.activeWorktreeId === worktreeId
     return {
       editorBufferKeepRequest,
+      editorBufferKept: dropKeptLateEdits(
+        s.editorBufferKept,
+        (kept) => kept.worktreeId === worktreeId
+      ),
       ...removeWorkspaceUnreadState(s, [{ id: worktreeId }]),
       ...retireWorkspaceActivityStamps(s, [{ id: worktreeId }]),
       ...removeWorktreeLayout(s, {
@@ -120,6 +126,10 @@ export function applyRemoveWorktreeSuccessState(
       rightSidebarExplorerViewByWorktree: omitByWorktree(s.rightSidebarExplorerViewByWorktree),
       pendingReconnectTabByWorktree: omitByWorktree(s.pendingReconnectTabByWorktree),
       editorDrafts: omitByFileId(s.editorDrafts),
+      strandedEditorDrafts: withoutTextsOfRemovedWorkspaces(
+        s.strandedEditorDrafts,
+        (key) => key === worktreeId
+      ),
       markdownViewMode: omitByFileId(s.markdownViewMode),
       markdownRichModeSizeOverride: omitByFileId(s.markdownRichModeSizeOverride),
       editorViewMode: omitByFileId(s.editorViewMode),
@@ -135,6 +145,7 @@ export function applyRemoveWorktreeSuccessState(
       // Why: git status/compare caches stop refreshing once the worktree is deleted; remove them so no stale badges/diffs linger.
       gitStatusByWorktree: omitByWorktree(s.gitStatusByWorktree),
       gitStatusHeadByWorktree: omitByWorktree(s.gitStatusHeadByWorktree),
+      gitStatusIgnoreCaseByWorktree: omitByWorktree(s.gitStatusIgnoreCaseByWorktree),
       gitRebaseIndexObservationByWorktree: omitByWorktree(
         s.gitRebaseIndexObservationByWorktree ?? {}
       ),

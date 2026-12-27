@@ -7,6 +7,7 @@ export const SOURCE_UPDATE_HANDOFF_METHODS = [
     name: 'updater.quitForSourceUpdate',
     permission: 'host-admin',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: null,
     handler: (_params, { caller, plugin }) => requestSourceUpdateQuit(plugin ? undefined : caller)
   })

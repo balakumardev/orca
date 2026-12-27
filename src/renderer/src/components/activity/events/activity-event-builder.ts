@@ -46,9 +46,9 @@ import { appendUnsupportedEvents } from './activity-event-builder-sources'
 import {
   resolveActivityEventOwner,
   type ActivityEventOwner,
-  type ActivityTabContext,
-  type ActivityTabHostIndex
+  type ActivityTabContext
 } from './activity-event-builder-context'
+import type { ActivityTabHostIndex } from '@/lib/workspace/activity/activity-tab-hosts'
 import type { Translate } from '@/i18n/use-translate'
 import { hasLoadedChatReadMarkAliases } from '@/store/slices/agent-status/structured-sessions/chat-read-mark-aliases'
 

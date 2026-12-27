@@ -18,7 +18,7 @@ import {
   paletteRuntimeEnvironment,
   paletteRuntimeStatus
 } from '@/components/cmd-j/palette-runtime-host.test-fixture'
-import { registerNativeChatPane } from '@/components/native-chat/composer/focus/native-chat-composer-mount'
+import { registerNativeChatPane } from '@/store/native-chat/mounted-composers/native-chat-composer-mount'
 import {
   makeCreatedAgentWorktree,
   seedAlreadyActiveWorktree

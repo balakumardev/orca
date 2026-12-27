@@ -9,7 +9,7 @@ import type { ActivityThreadGroup, AgentPaneThread } from './threads/activity-th
 import type { TerminalTab } from '../../../../shared/workspace-layout/terminal-tab-types'
 import type { Worktree } from '../../../../shared/worktree/types'
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
+vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
 
 function makeTab(): TerminalTab {
   return {
@@ -103,6 +103,8 @@ function renderPane(options: {
           visibleThreadCount={threadGroups.flatMap((group) => group.threads).length}
           selectedPaneKey={options.selectedPaneKey}
           onSelectThread={onSelectThread}
+          onClearThread={vi.fn()}
+          onClearThreads={vi.fn()}
           onJumpToWorkspace={vi.fn()}
           onMarkThreadRead={vi.fn()}
           onMarkThreadUnread={vi.fn()}

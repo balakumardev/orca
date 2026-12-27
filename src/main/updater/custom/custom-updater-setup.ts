@@ -5,7 +5,10 @@ import type {
 } from '../../../shared/updater/update-status-types'
 import { isAutoUpdateDisabledForBuild, type UpdateInstallTrigger } from '../lifecycle/updater-state'
 import { UpdaterSetup, type UpdaterSetupOptions } from '../lifecycle/updater-setup'
-import { isMacInstallRequested } from '../mac-install/updater-mac-install'
+import {
+  abandonDeferredMacInstall,
+  isMacInstallRequested
+} from '../mac-install/updater-mac-install'
 import { createDefaultCustomUpdater } from './custom-updater-defaults'
 import type { CustomUpdaterPort } from './custom-updater-types'
 
@@ -44,11 +47,11 @@ export class CustomUpdaterSetup extends UpdaterSetup {
     super.checkForUpdatesFromMenu(options)
   }
 
-  override downloadUpdate(): void {
+  override downloadUpdate(automatic = false): void {
     if (this.customUpdater?.download()) {
       return
     }
-    super.downloadUpdate()
+    super.downloadUpdate(automatic)
   }
 
   override quitAndInstall(
@@ -63,9 +66,12 @@ export class CustomUpdaterSetup extends UpdaterSetup {
 
   // A staged fork update swaps through Electron's native Squirrel. electron-updater is never loaded on a custom
   // build: with nothing staged this throws, and upstream's install catch restores the app and reports it.
-  protected override invokeNativeQuitAndInstall(supervisorOwnsRelaunch: boolean): void {
+  protected override invokeNativeQuitAndInstall(
+    silent: boolean,
+    supervisorOwnsRelaunch: boolean
+  ): void {
     if (!isAutoUpdateDisabledForBuild()) {
-      super.invokeNativeQuitAndInstall(supervisorOwnsRelaunch)
+      super.invokeNativeQuitAndInstall(silent, supervisorOwnsRelaunch)
       return
     }
     if (!this.customUpdater?.invokeNativeInstall()) {
@@ -76,31 +82,35 @@ export class CustomUpdaterSetup extends UpdaterSetup {
   // Upstream's own staging watch never runs on a custom build; the module's staging shows as `downloading`, and
   // Squirrel's update-downloaded then has to mark the installer ready so the install commits and arms the exit watchdog.
   private customStagingVersion(): string | null {
-    return this.currentStatus.state === 'downloading' ? this.currentStatus.version : null
+    const { status } = this.updater
+    return status.current.state === 'downloading' ? status.current.version : null
   }
 
   private startCustomUpdater(): void {
-    if (this.updateInstallMode !== 'interactive' || !isAutoUpdateDisabledForBuild()) {
+    const { settings, available, status, handoff, macStaging, downloads, installs, installer } =
+      this.updater
+    if (settings.installMode !== 'interactive' || !isAutoUpdateDisabledForBuild()) {
       return
     }
     this.customUpdater ??= this.createCustomUpdater()
     this.customUpdater?.start({
-      getCurrentStatus: () => this.currentStatus,
-      hasInstallableDownloadedVersion: () => this.hasInstallableDownloadedVersion(),
-      getPendingInstallVersion: () => this.getPendingInstallVersion(),
-      getKnownReleaseUrl: () => this.getKnownReleaseUrl(),
-      performQuitAndInstall: () => this.performQuitAndInstall(),
-      commitStagedMacInstall: () => this.commitStagedMacInstall(),
-      finishMacStaging: () => this.finishMacStaging() ?? this.customStagingVersion(),
-      failMacStaging: (error) => this.failMacStaging(error),
-      isAwaitingMacStaging: () => this.isAwaitingMacStaging(),
-      shouldDeferMacQuitForInstall: () => this.updateInstallMode === 'interactive',
-      sendStatus: (status) => this.sendStatus(status),
-      isInstalling: () =>
-        this.quitAndInstallInProgress ||
-        this.pendingQuitAndInstallTimer !== null ||
-        isMacInstallRequested(),
-      handleQuitAndInstallFailure: (error) => this.handleQuitAndInstallFailure(error)
+      getCurrentStatus: () => status.current,
+      hasInstallableDownloadedVersion: () => available.isInstallable(),
+      getPendingInstallVersion: () => status.pendingInstallVersion(),
+      getKnownReleaseUrl: () => available.releaseUrl ?? undefined,
+      performQuitAndInstall: () => installs.install('manual'),
+      commitStagedMacInstall: () => installer.commitStagedMacInstall(),
+      finishMacStaging: () => macStaging.finish() ?? this.customStagingVersion(),
+      failMacStaging: (error) => {
+        macStaging.finish()
+        abandonDeferredMacInstall()
+        installer.failMacStaging(error)
+      },
+      isAwaitingMacStaging: () => installer.isAwaitingMacStaging(),
+      shouldDeferMacQuitForInstall: () => settings.installMode === 'interactive',
+      sendStatus: (next) => downloads.publishProgress(next),
+      isInstalling: () => handoff.isAdmitted || isMacInstallRequested(),
+      handleQuitAndInstallFailure: (error) => installer.recoverFromFailure(error)
     })
   }
 }

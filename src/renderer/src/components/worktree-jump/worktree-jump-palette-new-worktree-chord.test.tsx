@@ -27,7 +27,7 @@ import {
 vi.mock('@/components/settings/navigation/useSettingsNavigationMetadata', () => ({
   useSettingsNavigationMetadata: () => []
 }))
-vi.mock('@/components/onboarding/onboarding-project-checklist', () => ({
+vi.mock('@/store/onboarding/onboarding-project-checklist', () => ({
   markOnboardingProjectAdded: vi.fn(async () => ({}))
 }))
 vi.mock('@/runtime/rpc/calls/runtime-rpc-call', async (importOriginal) =>

@@ -25,7 +25,7 @@ import {
   clearStructuredLaunchStateStoreForTests,
   getStructuredLaunchStateBySessionId,
   notifyStructuredLaunchListeners,
-  structuredLaunchSessionIds,
+  structuredLaunchStates,
   subscribeStructuredAgentLaunchStatus
 } from './structured-agent-session-launch-state-store'
 
@@ -38,8 +38,8 @@ export type StructuredAgentSessionLaunchLifecycle =
   | 'cancelled'
 
 export function resetStructuredAgentLaunchRegistryForTests(): void {
-  for (const sessionId of structuredLaunchSessionIds()) {
-    forgetStructuredSessionSelection(sessionId)
+  for (const state of structuredLaunchStates()) {
+    forgetStructuredSessionSelection(state.intent.sessionId)
   }
   clearStructuredLaunchStateStoreForTests()
   resetStructuredAgentLaunchCancellationForTests()
@@ -90,7 +90,7 @@ export function getStructuredAgentSessionLaunchOwner(
   )
 }
 
-export function getStructuredAgentSessionLaunchFailure(
+function getStructuredAgentSessionLaunchFailure(
   worktreeId: string,
   sessionId: string
 ): StructuredLaunchFailure | null {

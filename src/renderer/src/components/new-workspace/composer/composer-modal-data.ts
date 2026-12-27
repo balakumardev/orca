@@ -14,7 +14,7 @@ import type { TaskSourceContext } from '../../../../../shared/work-items/task-so
 import type { ProjectTodoComposerLink } from '../../../../../shared/project-todos-types'
 import type { WorkspaceCreationTargetHint } from '@/lib/workspace/creation/project-host-workspace-target'
 import type { PaletteSearchHost } from '../../cmd-j/palette-search-hosts'
-import type { BaseBranchStartPoint } from '@/hooks/composer-state/workspace-target/target-store-model'
+import type { BaseBranchStartPoint } from '@/hooks/composer-state/workspace-target/composer-target-store'
 
 export type ComposerModalData = {
   recovery?: {

@@ -37,7 +37,7 @@ const mock = vi.hoisted(() => ({
   send: vi.fn()
 }))
 vi.mock(
-  '@/components/native-chat/session/structured/delivery/structured-agent-session-message-sender',
+  '@/lib/agent-session/messaging/structured-delivery/structured-agent-session-message-sender',
   () => ({
     sendStructuredAgentSessionMessage: mock.send
   })

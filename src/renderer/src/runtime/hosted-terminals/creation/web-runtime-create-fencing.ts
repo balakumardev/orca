@@ -2,9 +2,9 @@ import type { CreateWebRuntimeSessionTerminalOnHostArgs } from './terminal-creat
 import {
   activateFrameDrawnCreatedTerminal,
   releaseTerminalCreateSelection,
-  settleWebRuntimeTerminalPlacement,
-  type TerminalCreateSelection
+  settleWebRuntimeTerminalPlacement
 } from '../placement/web-runtime-terminal-placement-settlement'
+import type { TerminalCreateSelection } from '../placement/web-runtime-terminal-create-selection'
 
 /** True unless the search owner that started this terminal create has been retired. */
 export function isWebRuntimeCreateOwnerCurrent(

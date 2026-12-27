@@ -9,7 +9,7 @@ import {
   recordManagedAgentHookOutcomes
 } from '../../../../agent-hooks/installation/managed-agent-hook-status-report'
 import { registerManagedHostAgentHookStatusReader } from '../../../hosts/management/managed-host-agent-hook-status-registry'
-import { readManagedHostAgentHookStatuses } from '../../../../ipc/runtime-environments/managed-orcad/managed-host-agent-hook-status'
+import { readManagedHostAgentHookStatuses } from '../../../environments/managed-orcad/managed-host-agent-hook-status'
 import { AGENT_HOOK_METHODS } from './agent-hooks'
 import { STATUS_METHODS } from '../host-management/status'
 import { OrcaRuntimeService } from '../../../orca-runtime'

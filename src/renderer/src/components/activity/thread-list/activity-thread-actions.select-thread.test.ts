@@ -108,7 +108,10 @@ it('acks the finished turn of a row whose tab is already on screen when the row 
       setActivePane: () => undefined
     },
     acknowledgeAgents: (paneKeys) => useAppStore.getState().acknowledgeAgents(paneKeys),
-    surfaceStaleAgentRow: () => undefined
+    surfaceStaleAgentRow: () => undefined,
+    expandedPaneIdRef: { current: null },
+    toggleExpandPane: () => undefined,
+    persistLayoutSnapshot: () => undefined
   })
 
   expect(unread()).toBe(false)

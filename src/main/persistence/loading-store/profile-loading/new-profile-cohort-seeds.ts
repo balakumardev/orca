@@ -1,3 +1,4 @@
+import type { ProfileLoadFindings } from './profile-load-findings'
 import { sidebarPreviewActive } from '../../../../shared/settings/sidebar-sections-intro'
 import { homedir } from 'node:os'
 import {
@@ -72,14 +73,14 @@ export function nextSidebarSectionsIntro(
 export function withSidebarSectionsIntro(
   state: PersistedState,
   existingProfile: boolean,
-  runtime: { loadNeedsSave: boolean }
+  runtime: { load: Pick<ProfileLoadFindings, 'requestSave'> }
 ): PersistedState {
   const saved = state.settings?.sidebarSectionsIntro
   const sidebarSectionsIntro = nextSidebarSectionsIntro(saved, existingProfile)
   if (saved === sidebarSectionsIntro) {
     return state
   }
-  runtime.loadNeedsSave = true
+  runtime.load.requestSave()
   return { ...state, settings: { ...state.settings, sidebarSectionsIntro } }
 }
 
@@ -101,6 +102,7 @@ export const ONE_SHOT_MIGRATION_MARKERS = {
   settings: { terminalMacOptionAsAltMigrated: true },
   ui: {
     _sortBySmartMigrated: true,
+    _agentsReadFilterDefaultedToUnread: true,
     _inlineAgentsDefaultedForAllUsers: true,
     _expandedWorktreeCardPropertiesDefaulted: true,
     _jiraIssueWorktreeCardPropertyDefaulted: true,
