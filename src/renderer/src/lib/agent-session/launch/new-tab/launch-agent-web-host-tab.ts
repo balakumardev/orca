@@ -13,6 +13,7 @@ import { isRuntimeCompatBlockError } from '@/runtime/rpc/compatibility/runtime-p
 import { getRuntimeEnvironmentRevision } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
 import { pairedAgentLaunchInputs } from '../routing/paired-agent-launch-inputs'
 import { createWebRuntimeSessionTerminalResult } from '@/runtime/hosted-terminals/creation/web-runtime-terminal-create-operation'
+import { launchAgentAsFirstTerminal } from '@/runtime/web-session-tabs-sync/initial-terminal/agent-launch-owns-first-terminal'
 import { toast } from 'sonner'
 import { readRuntimeHostStatusEntry } from '@/store/slices/runtime-status/views/runtime-status-owner'
 import { completeWebHostAgentLaunch } from '@/lib/agent-session/launch/new-tab/web-host-agent-launch-completion'
@@ -32,14 +33,10 @@ import type { AgentStartupShell } from '../../../../../../shared/agent-launch/st
 import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
 import { translate } from '@/i18n/i18n'
 import type { AgentTerminalLaunchCompletion } from '@/lib/agent-session/launch/structured-agent-session-launch-admission'
-import { toRuntimeExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
-import {
-  isRuntimeTargetCurrent,
-  type RuntimeTargetGuard
-} from '@/runtime/rpc/targets/runtime-target-guard'
+import type { RuntimeTargetGuard } from '@/runtime/rpc/targets/runtime-target-guard'
+import { createWebHostLaunchAuthority } from './web-host-launch-authority'
 
-/** Paired web tabs are host-owned; never create a local tab, and return tabId:null. */
-export async function launchAgentInWebHostTab(args: {
+type WebHostAgentLaunchArgs = {
   agent: TuiAgent
   worktreeId: string
   workspaceExecutionHostId?: LaunchAgentInNewTabArgs['workspaceExecutionHostId']
@@ -63,7 +60,25 @@ export async function launchAgentInWebHostTab(args: {
   selectWorktree?: boolean
   isCancelled?: () => boolean
   targetGuard?: RuntimeTargetGuard
-}): Promise<{ delivered: boolean; failureNotified: boolean } & AgentTerminalLaunchCompletion> {
+}
+
+type WebHostAgentLaunchResult = {
+  delivered: boolean
+  failureNotified: boolean
+} & AgentTerminalLaunchCompletion
+
+/** Paired web tabs are host-owned; never create a local tab, and return tabId:null. */
+export function launchAgentInWebHostTab(
+  args: WebHostAgentLaunchArgs
+): Promise<WebHostAgentLaunchResult> {
+  const { environmentId, worktreeId } = args
+  const launch = (): Promise<WebHostAgentLaunchResult> => openAgentInWebHostTab(args)
+  return environmentId ? launchAgentAsFirstTerminal(environmentId, worktreeId, launch) : launch()
+}
+
+async function openAgentInWebHostTab(
+  args: WebHostAgentLaunchArgs
+): Promise<WebHostAgentLaunchResult> {
   const {
     agent,
     worktreeId,
@@ -82,21 +97,10 @@ export async function launchAgentInWebHostTab(args: {
     { value0: structuredAgentLabel(agent) }
   )
   const hasPrompt = prompt.length > 0
-  // Preparation and prompt delivery share the caller's captured authority with terminal creation.
-  const isCancelled = () =>
-    Boolean(args.isCancelled?.()) ||
-    !isRuntimeTargetCurrent(
-      args.targetGuard,
-      environmentId ? toRuntimeExecutionHostId(environmentId) : args.workspaceExecutionHostId
-    )
-  const pairingRevision =
-    args.targetGuard?.expectedEnvironmentPairingRevision ??
-    (environmentId ? getRuntimeEnvironmentRevision(environmentId) : undefined)
-  const runtimeId =
-    args.targetGuard?.expectedEnvironmentRuntimeId ??
-    (environmentId
-      ? lastVerifiedRuntimeStatus(readRuntimeHostStatusEntry(environmentId))?.runtimeId
-      : undefined)
+  const { isCancelled, pairingRevision, runtimeId } = createWebHostLaunchAuthority(
+    args,
+    environmentId
+  )
   let legacyPreparationCancelled = false
   let startup: LaunchAgentStartupPromptPlan
   let launch: CreateWebRuntimeSessionTerminalOnHostArgs

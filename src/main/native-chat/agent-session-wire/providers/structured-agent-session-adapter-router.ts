@@ -1,5 +1,9 @@
 import type { StructuredAgentSessionAtRestCommands } from '../options/structured-agent-session-at-rest-commands'
-import * as sourceUpdate from '../../../updater/custom/source-update-chat-work'
+import {
+  routedSourceUpdate,
+  routeHasOwnedAcquisition,
+  routeStoppedAcquisition
+} from './structured-agent-session-router-source-update'
 import type { AgentChatPermissionChoice } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import type { AgentSessionJournalIdentity } from '../../../../shared/agent-session/journal/agent-session-journal-identity'
 import type { AgentSessionExecutionLocation } from '../../../../shared/agent-session/lifecycle/agent-session-record'
@@ -12,7 +16,6 @@ import type {
 
 import {
   acknowledgeSessionRouteRelease,
-  acquireSessionRoute,
   releaseSessionRoute,
   routeInterruptTurn,
   routeSupportsTurnInterrupt,
@@ -45,8 +48,11 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
       throw new Error('structured session adapter router is closed')
     }
     const registration = this.requireAgent(input.identity)
-    return sourceUpdate.start(() =>
-      acquireSessionRoute(input, registration, this.routes, () => this.allAdaptersClosed)
+    return routedSourceUpdate.acquire(
+      input,
+      registration,
+      this.routes,
+      () => this.allAdaptersClosed
     )
   }
 
@@ -74,8 +80,7 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   permissionPickedWhileStarting: NonNullable<Adapter['permissionPickedWhileStarting']> = (input) =>
     this.liveOwnerOrNull(input.sessionId)?.permissionPickedWhileStarting?.(input)
 
-  runningPermissionMode: NonNullable<Adapter['runningPermissionMode']> = (id) =>
-    this.liveOwnerOrNull(id)?.runningPermissionMode?.(id)
+  runningPermissionMode = (id: string) => this.liveOwnerOrNull(id)?.runningPermissionMode?.(id)
 
   permissionModeRefusedByPolicy: NonNullable<Adapter['permissionModeRefusedByPolicy']> = (id, m) =>
     this.liveOwnerOrNull(id)?.permissionModeRefusedByPolicy?.(id, m)
@@ -130,7 +135,9 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   renameProviderSession: NonNullable<Adapter['renameProviderSession']> = (input) => {
     const { sessionId, provider } = input.record
     const adapter = this.capabilityOwner(sessionId, provider)?.adapter
-    return sourceUpdate.start(() => adapter?.renameProviderSession?.(input) ?? Promise.resolve())
+    return routedSourceUpdate.start(
+      () => adapter?.renameProviderSession?.(input) ?? Promise.resolve()
+    )
   }
 
   recoverRewind: NonNullable<Adapter['recoverRewind']> = (input) =>
@@ -164,6 +171,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   private live = (id: string) => this.liveOwnerOrNull(id)
   holdsDispatch = (id: string) => this.live(id)?.holdsDispatch?.(id) ?? false
   confirmIdle = (id: string) => this.live(id)?.confirmIdle?.(id)
+  awaitsSchedule = (id: string, now: number, anyTime?: boolean) =>
+    !!this.live(id)?.awaitsSchedule?.(id, now, anyTime)
   reconcileStaleChildWork = (id: string) => !!this.live(id)?.reconcileStaleChildWork?.(id)
   relayOpenWork = (id: string, run: boolean) => this.live(id)?.relayOpenWork?.(id, run) ?? null
   liveTurnId = (id: string) => this.live(id)?.liveTurnId?.(id)
@@ -235,8 +244,7 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
 
   canSetOptionWhileIdle: Adapter['canSetOptionWhileIdle'] = (input) =>
     this.liveOwnerOrNull(input.sessionId)?.canSetOptionWhileIdle?.(input) === true
-  noteModelPick: Adapter['noteModelPick'] = (input) =>
-    this.liveOwnerOrNull(input.sessionId)?.noteModelPick?.(input)
+  noteModelPick: Adapter['noteModelPick'] = (i) => this.live(i.sessionId)?.noteModelPick?.(i)
   captureMessageSteeringInputs: Adapter['captureMessageSteeringInputs'] = (input) =>
     this.liveOwnerOrNull(input.sessionId)?.captureMessageSteeringInputs?.(input) ?? {
       kind: 'codex-unavailable'
@@ -255,20 +263,22 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
 
   // Independent tasks can own children without reserving a session route.
   generateText: NonNullable<Adapter['generateText']> = (input) =>
-    sourceUpdate.start(
+    routedSourceUpdate.start(
       () => this.requireAgent(input).adapter.generateText?.(input),
       `${input.agent} cannot run an independent text task`
     )
 
   // A copy may acquire a provider before its destination has a session route.
   copyConversation: NonNullable<Adapter['copyConversation']> = (input) =>
-    sourceUpdate.start(
+    routedSourceUpdate.start(
       () => this.requireAgent(input.identity).adapter.copyConversation?.(input),
       `${input.identity.agent} cannot copy a conversation`
     )
 
   prepareChatDelete: NonNullable<Adapter['prepareChatDelete']> = async (id, roots) =>
     this.liveOwnerOrNull(id)?.prepareChatDelete?.(id, roots)
+
+  readOwnTitle = async (id: string) => (await this.liveOwnerOrNull(id)?.readOwnTitle?.(id)) ?? null
 
   closeSession: NonNullable<Adapter['closeSession']> = (...args) =>
     this.stopSession(args[0], (adapter) => adapter.closeSession?.(...args))
@@ -298,20 +308,10 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     return stopSessionRoute(route, () => stop(route.registration.adapter))
   }
 
-  hasOwnedAcquisition = (sessionId: string): boolean => {
-    const route = this.routes.get(sessionId)
-    return (
-      ((route?.state === 'stopped' || route?.state === 'kill-delivered') && !!route.acquisition) ||
-      route?.registration.adapter.hasOwnedAcquisition?.(sessionId) === true
-    )
-  }
+  hasOwnedAcquisition = (sessionId: string): boolean =>
+    routeHasOwnedAcquisition(this.routes, sessionId)
 
-  stoppedAcquisition = (sessionId: string) => {
-    const route = this.routes.get(sessionId)
-    return route?.state === 'stopped' || route?.state === 'kill-delivered'
-      ? route.acquisition
-      : undefined
-  }
+  stoppedAcquisition = (sessionId: string) => routeStoppedAcquisition(this.routes, sessionId)
 
   async closeAll(): Promise<void> {
     if (this.allAdaptersClosed) {

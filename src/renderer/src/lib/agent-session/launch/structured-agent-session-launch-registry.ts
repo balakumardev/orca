@@ -1,5 +1,4 @@
 import { launchStateLifecycle } from './structured-agent-session-launch-lifecycle'
-import { forgetStructuredSessionSelection } from '../options/structured-agent-session-selection-controller'
 import { useSyncExternalStore } from 'react'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import type { StructuredLaunchFailure } from './structured-agent-session-launch-failure'
@@ -20,7 +19,6 @@ import {
   retireAbsentStructuredAgentLaunchCancellations,
   retireStructuredAgentLaunchCancellation
 } from './structured-agent-session-launch-cancellation'
-import { resetStructuredAgentLocalLaunchCancelsForTests } from './structured-agent-session-local-launch-cancel'
 import {
   clearStructuredLaunchStateStoreForTests,
   getStructuredLaunchStateBySessionId,
@@ -28,6 +26,8 @@ import {
   structuredLaunchSessionIds,
   subscribeStructuredAgentLaunchStatus
 } from './structured-agent-session-launch-state-store'
+import { resetStructuredAgentLocalLaunchCancelsForTests } from './structured-agent-session-local-launch-cancel'
+import { forgetStructuredSessionSelection } from '../options/structured-agent-session-selection-controller'
 
 export type StructuredAgentLaunchStatus = 'idle' | 'pending' | 'unknown'
 export type StructuredAgentSessionLaunchLifecycle =
@@ -36,15 +36,6 @@ export type StructuredAgentSessionLaunchLifecycle =
   | 'failed'
   | 'published'
   | 'cancelled'
-
-export function resetStructuredAgentLaunchRegistryForTests(): void {
-  for (const sessionId of structuredLaunchSessionIds()) {
-    forgetStructuredSessionSelection(sessionId)
-  }
-  clearStructuredLaunchStateStoreForTests()
-  resetStructuredAgentLaunchCancellationForTests()
-  resetStructuredAgentLocalLaunchCancelsForTests()
-}
 
 // Key by agent for concurrent Claude/Codex starts, and conversation so resumes never join unrelated blank launches.
 export function structuredLaunchIdentity(
@@ -90,7 +81,7 @@ export function getStructuredAgentSessionLaunchOwner(
   )
 }
 
-export function getStructuredAgentSessionLaunchFailure(
+function getStructuredAgentSessionLaunchFailure(
   worktreeId: string,
   sessionId: string
 ): StructuredLaunchFailure | null {
@@ -168,4 +159,13 @@ export function retireAbsentStructuredAgentSessionLaunchCancellationTombstones(
     notifyStructuredLaunchListeners(retired)
   }
   return retired.length > 0
+}
+
+export function resetStructuredAgentLaunchRegistryForTests(): void {
+  for (const sessionId of structuredLaunchSessionIds()) {
+    forgetStructuredSessionSelection(sessionId)
+  }
+  clearStructuredLaunchStateStoreForTests()
+  resetStructuredAgentLaunchCancellationForTests()
+  resetStructuredAgentLocalLaunchCancelsForTests()
 }

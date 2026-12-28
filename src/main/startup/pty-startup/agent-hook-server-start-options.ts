@@ -1,6 +1,6 @@
 import { isAgentStatusHooksEnabled } from '../../../shared/agent-hook-listener/configuration/agent-status-hooks-setting'
 import { isManagedSourceUpdateHost } from '../../updater/custom/source-update-host-mode'
-import type { HookServerStartOptions } from '../../agent-hooks/server/server-types'
+import type { HookServerStartOptions } from '../../agent-hooks/server/transport/hook-server-start-options'
 
 type AgentHookServerStartOptionsInput = {
   isPackaged: boolean

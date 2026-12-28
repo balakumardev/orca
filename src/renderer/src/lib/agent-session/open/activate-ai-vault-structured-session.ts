@@ -24,7 +24,7 @@ import {
 } from './remote-paired-server-redirect'
 import { cancelPendingBotThreadOpen } from './bot-thread-open-lifecycle'
 import { historyChatOpenKey, watchChatOpenIntent } from './chat-open-intent'
-import { isBotGroupMemberSession } from '../../../../../shared/bots/bot-group'
+import { isBotGroupMemberSession } from '../../../../../shared/bots/groups/bot-group'
 import {
   openBotGroupMemberRoom,
   openLocatedBotGroupMemberRoom,

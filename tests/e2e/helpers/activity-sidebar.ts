@@ -60,6 +60,9 @@ export async function showActivityPane(page: Page): Promise<void> {
     if (!state) {
       throw new Error('window.__store is not available')
     }
+    // These specs assert over every seeded finished row; the new upstream default ('unread')
+    // combined with foreground auto-ack would otherwise narrow the list as soon as it is focused.
+    state.setAgentsReadFilter('all')
     // Ungrouped rows keep every thread rendered, so DOM order is the walk order.
     state.setAgentsGroupBy('none')
     state.setSidebarOpen(true)

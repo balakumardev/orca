@@ -6,16 +6,14 @@ import { acceptedAgentStatuses } from '@/store/slices/agent-status/status-owners
 import { toRemoteRuntimePtyId } from '../../../../../shared/remote-runtime/remote-runtime-pty-id'
 import {
   BASE_NOW,
-  REMOTE_ENV_ID,
-  REMOTE_HOST_ID,
-  makeTerminalTab
-} from './activity-thread-projection.test-fixture'
-import {
   LEAF_ID,
   MIRROR_PANE_KEY,
   MIRROR_TAB_ID,
+  REMOTE_ENV_ID,
+  REMOTE_HOST_ID,
   TOPIC_TITLE,
   WORKTREE_ID,
+  makeTerminalTab,
   applyHostFrame,
   hostRow,
   hostSurface,

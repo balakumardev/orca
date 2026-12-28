@@ -15,7 +15,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.f
 vi.mock('@/i18n/i18n', () => ({
   translate: (_key: string, fallback: string) => fallback
 }))
-vi.mock('@/components/onboarding/onboarding-project-checklist', () => ({
+vi.mock('@/store/onboarding/onboarding-project-checklist', () => ({
   markOnboardingProjectAdded: vi.fn(async () => ({}))
 }))
 vi.mock('@/components/sidebar/project-admission/completion/project-added-default-checkout', () => ({

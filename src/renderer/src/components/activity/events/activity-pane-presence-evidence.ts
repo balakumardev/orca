@@ -1,6 +1,6 @@
 import type { PaneForegroundAgentEntry } from '@/store/slices/agent-status/pane-authority/pane-foreground-agent'
 import { resolveAgentRowPaneLiveTitle } from '../../dashboard/rows/agent-row-pane-live-title'
-import { resolveTitleDerivedPaneAgent } from '../../sidebar/workspace-card/activity/title-derived-pane-agent-identity'
+import { resolveTitleDerivedPaneAgent } from '../../../lib/workspace/activity/title-derived-pane-agent-identity'
 import type {
   AgentStatusEntry,
   AgentType

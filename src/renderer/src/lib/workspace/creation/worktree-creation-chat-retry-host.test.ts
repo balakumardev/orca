@@ -18,8 +18,8 @@ import {
 import {
   readNativeChatComposerDraft,
   updateNativeChatComposerDraft
-} from '@/components/native-chat/drafts/native-chat-composer-draft-store'
-import { clearNativeChatComposerDraftsForTests } from '@/components/native-chat/drafts/native-chat-draft-reset'
+} from '@/store/native-chat/drafts/native-chat-composer-draft-store'
+import { clearNativeChatComposerDraftsForTests } from '@/store/native-chat/drafts/native-chat-draft-reset'
 import {
   makeCreatedAgentWorktree,
   seedEmptyActivatableWorktree

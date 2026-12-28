@@ -7,8 +7,8 @@ import {
 import {
   selectFolderAncestors,
   selectFolderAncestorsByIdentity
-} from '@/components/bots/use-worktree-bot'
-import { isHome, type BotHomeOwner } from '../../../../../shared/bots/bot-homes'
+} from '@/components/bots/workspaces/use-worktree-bot'
+import { isHome, type BotHomeOwner } from '../../../../../shared/bots/workspaces/bot-homes'
 import type { Worktree } from '../../../../../shared/worktree/types'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 

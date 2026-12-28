@@ -21,14 +21,77 @@ import type { RuntimeMobileSessionTabsResult } from '../../../../../shared/remot
 import { makePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
 import { toWebTerminalSurfaceTabId } from '../../../../../shared/workspace-layout/terminal-surface-id'
 import { activityThreadStatusId } from './activity-thread-presentation'
-import {
-  BASE_NOW,
-  REMOTE_ENV_ID,
-  REMOTE_HOST_ID,
-  makeRepo,
-  makeWorktree
-} from './activity-thread-projection.test-fixture'
 import { useAgentPaneThreads } from './use-agent-pane-threads'
+import {
+  toRuntimeExecutionHostId,
+  type ExecutionHostId
+} from '../../../../../shared/execution-host/execution-host'
+import type { Repo } from '../../../../../shared/repository/repo-types'
+import type { TerminalTab } from '../../../../../shared/workspace-layout/terminal-tab-types'
+import type { Worktree } from '../../../../../shared/worktree/types'
+
+export const BASE_NOW = 1_700_000_000_000
+export const REMOTE_ENV_ID = 'env-remote-1'
+export const REMOTE_HOST_ID = toRuntimeExecutionHostId(REMOTE_ENV_ID)
+
+export function makeRepo(id: string, displayName: string, executionHostId?: ExecutionHostId): Repo {
+  return {
+    id,
+    path: `/repos/${id}`,
+    displayName,
+    badgeColor: '#6366f1',
+    addedAt: BASE_NOW - 100_000,
+    ...(executionHostId ? { executionHostId } : {})
+  }
+}
+
+export function makeWorktree(
+  id: string,
+  repoId: string,
+  displayName: string,
+  overrides: Partial<Worktree> = {}
+): Worktree {
+  return {
+    id,
+    repoId,
+    path: `/repos/${repoId}/${displayName}`,
+    head: 'abc1234',
+    branch: displayName,
+    isBare: false,
+    isMainWorktree: false,
+    displayName,
+    comment: '',
+    linkedIssue: null,
+    linkedPR: null,
+    linkedLinearIssue: null,
+    isArchived: false,
+    isUnread: false,
+    isPinned: false,
+    sortOrder: 0,
+    lastActivityAt: BASE_NOW - 10_000,
+    ...overrides
+  }
+}
+
+export function makeTerminalTab(
+  id: string,
+  worktreeId: string,
+  title: string,
+  overrides: Partial<TerminalTab> = {}
+): TerminalTab {
+  return {
+    id,
+    ptyId: `pty-${id}`,
+    worktreeId,
+    title,
+    customTitle: null,
+    color: null,
+    isPinned: false,
+    sortOrder: 0,
+    createdAt: BASE_NOW - 50_000,
+    ...overrides
+  }
+}
 
 export const WORKTREE_ID = 'repo-1::/worktree'
 export const LEAF_ID = '11111111-1111-4111-8111-111111111111'

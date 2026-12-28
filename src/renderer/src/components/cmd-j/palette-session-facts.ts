@@ -58,7 +58,8 @@ export function readPaletteSessionFacts(
   const ownerState = paletteSessionOwnerState(state, session.executionHostId)
   const worktrees = aiVaultSessionOwnerWorkspaces(
     getIndexedAllWorktrees(selectWorktreesByRepo(ownerState)),
-    selectFolderWorkspaces(ownerState)
+    selectFolderWorkspaces(ownerState),
+    null
   )
   const worktreeInfo = resolveAiVaultSessionWorktreeInfo({
     session,

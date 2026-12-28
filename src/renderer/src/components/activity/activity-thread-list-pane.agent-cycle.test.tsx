@@ -4,12 +4,13 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useAppStore } from '@/store/index'
 import { ActivityThreadListPane } from './thread-list/activity-thread-list-pane'
 import type { ActivityThreadGroup, AgentPaneThread } from './threads/activity-thread-types'
 import type { TerminalTab } from '../../../../shared/workspace-layout/terminal-tab-types'
 import type { Worktree } from '../../../../shared/worktree/types'
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
+vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
 
 function makeTab(): TerminalTab {
   return {
@@ -108,6 +109,8 @@ function renderPane(options: {
           onMarkThreadUnread={vi.fn()}
           onMarkThreadsRead={vi.fn()}
           onMarkThreadsUnread={vi.fn()}
+          onClearThread={vi.fn()}
+          onClearThreads={vi.fn()}
           canJumpToWorkspace={() => true}
           showFilterControls={false}
           showOptionsMenu={false}
@@ -139,6 +142,11 @@ const pressNext = (): boolean => pressChord('"', 'Quote')
 
 beforeEach(() => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)')
+  Object.defineProperty(window, 'api', {
+    configurable: true,
+    value: { ui: { set: vi.fn(() => Promise.resolve()) } }
+  })
+  useAppStore.setState({ agentsCollapsedGroups: new Set() })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)

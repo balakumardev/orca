@@ -54,7 +54,7 @@ vi.mock('./releases/updater-release-readiness', async (importOriginal) => ({
 }))
 vi.mock('../local-builds/local-build-switch', () => moduleFactories.localBuildSwitch())
 vi.mock('../local-builds/local-build-feed-server', () => moduleFactories.localBuildFeedServer())
-vi.mock('../startup/shell-environment/hydrate-shell-path', () => ({
+vi.mock('../shell-environment/hydrate-shell-path', () => ({
   runWithLaunchPath: (action: () => unknown): unknown => action()
 }))
 vi.mock('./mac-install/macos-shipit-scheduling', () => ({ configureMacShipItScheduling: vi.fn() }))

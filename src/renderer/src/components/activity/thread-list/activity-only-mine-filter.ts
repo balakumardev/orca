@@ -10,8 +10,8 @@ import {
   isCliCreatedWorkspace
 } from '../../../../../shared/worktree/visibility/workspace-kinds'
 import type { Bot } from '../../../../../shared/bot-types'
-import type { BotGroup } from '../../../../../shared/bots/bot-group'
-import type { BotHomeOwner } from '../../../../../shared/bots/bot-homes'
+import type { BotGroup } from '../../../../../shared/bots/groups/bot-group'
+import type { BotHomeOwner } from '../../../../../shared/bots/workspaces/bot-homes'
 import { createActivityStoredFlag } from '../activity-stored-flag'
 import { isChildWorkerEntry } from '../inbox/activity-inbox'
 import { botOfWorkspace } from '../inbox/activity-inbox-bot-workspace'

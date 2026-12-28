@@ -15,9 +15,9 @@ import {
   seedEmptyActivatableWorktree
 } from '@/lib/workspace/activation/worktree-activation-created-agent.test-fixture'
 import { replaceRuntimeEnvironmentRevisions } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
-import { callRuntimeEnvironment } from '../../src/main/ipc/runtime-environments/requests/runtime-environment-transport-routing'
-import { enqueueRuntimeCall } from '../../src/main/ipc/runtime-environments/requests/runtime-environment-call-queue'
-import { resetSharedControlSupport } from '../../src/main/ipc/runtime-environments/connections/runtime-environment-shared-control-support'
+import { callRuntimeEnvironment } from '../../src/main/runtime/environments/requests/runtime-environment-transport-routing'
+import { enqueueRuntimeCall } from '../../src/main/runtime/environments/requests/runtime-environment-call-queue'
+import { resetSharedControlSupport } from '../../src/main/runtime/environments/connections/runtime-environment-shared-control-support'
 import { encodePairingOffer } from '../../src/shared/remote-runtime/pairing/pairing'
 import {
   addEnvironmentFromPairingCode,
