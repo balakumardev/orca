@@ -97,15 +97,25 @@ describe('isFinishedThreadStartedByAnotherParty', () => {
     expect(isFinishedThreadStartedByAnotherParty(makeThread(), noBot)).toBe(false)
     expect(
       isFinishedThreadStartedByAnotherParty(
-        makeThread({ currentAgentState: 'idle', paneEntry: undefined }),
+        makeThread({
+          currentAgentState: null,
+          paneEntry: {
+            paneKey: 'tab-1:leaf-1',
+            state: 'done',
+            prompt: '',
+            updatedAt: 0,
+            stateStartedAt: 0,
+            stateHistory: []
+          }
+        }),
         noBot
       )
     ).toBe(false)
   })
 
-  it('hides finished or idle rows from bots, workers, botOwner, automation, and CLI workspaces', () => {
+  it('hides finished rows from bots, workers, botOwner, automation, and CLI workspaces', () => {
     expect(
-      isFinishedThreadStartedByAnotherParty(makeThread({ currentAgentState: 'idle' }), isBot)
+      isFinishedThreadStartedByAnotherParty(makeThread({ currentAgentState: null }), isBot)
     ).toBe(true)
     expect(
       isFinishedThreadStartedByAnotherParty(
@@ -149,15 +159,22 @@ describe('isFinishedThreadStartedByAnotherParty', () => {
     ).toBe(true)
   })
 
-  it('keeps working, monitoring, blocked, waiting, unverifiable, and migration-blocked rows visible', () => {
-    for (const state of ['working', 'monitoring', 'blocked', 'waiting', 'unverifiable'] as const) {
+  it('keeps working, monitoring, blocked, waiting, unverifiable, live idle, and migration-blocked rows visible', () => {
+    for (const state of [
+      'working',
+      'monitoring',
+      'blocked',
+      'waiting',
+      'unverifiable',
+      'idle'
+    ] as const) {
       const thread = makeThread({ currentAgentState: state })
       expect(isThreadActiveOrNeedsAttention(thread)).toBe(true)
       expect(isFinishedThreadStartedByAnotherParty(thread, isBot)).toBe(false)
     }
 
     for (const state of ['working', 'blocked', 'waiting'] as const) {
-      const thread = makeThread({ currentAgentState: 'idle', paneEntry: makeWorkerEntry(state) })
+      const thread = makeThread({ currentAgentState: null, paneEntry: makeWorkerEntry(state) })
       expect(isThreadActiveOrNeedsAttention(thread)).toBe(true)
       expect(isFinishedThreadStartedByAnotherParty(thread, noBot)).toBe(false)
     }
@@ -165,7 +182,7 @@ describe('isFinishedThreadStartedByAnotherParty', () => {
     expect(
       isFinishedThreadStartedByAnotherParty(
         makeThread({
-          currentAgentState: 'idle',
+          currentAgentState: null,
           migrationUnsupportedPtyId: 'pty-1'
         }),
         isBot

@@ -111,6 +111,21 @@ export async function closeFinishedAutomationRunSession(
   }
 }
 
+/** Releases an idle automation run and immediately retires clean succeeded background runs. */
+export async function releaseAndCloseAutomationRun(
+  runtime: OrcaRuntimeService,
+  host: StructuredAgentSessionHost | null | undefined,
+  sessionId: string,
+  reconcile: BotRunReconcile | undefined
+): Promise<void> {
+  await host
+    ?.releaseIdleSession(sessionId)
+    .catch((error: unknown) => console.warn('[bots] could not release a finished run', error))
+  if (host && reconcile) {
+    await closeFinishedAutomationRunSession(runtime, host, sessionId, reconcile)
+  }
+}
+
 /** Retires stale finished bot-home run tabs and orphaned released-worker tabs at host start. */
 export async function closeStaleFinishedBotTabsOnStart(
   runtime: OrcaRuntimeService

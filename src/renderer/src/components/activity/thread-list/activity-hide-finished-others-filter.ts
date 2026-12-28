@@ -7,7 +7,7 @@ const hideFinishedOthersFlag = createActivityStoredFlag(
   true
 )
 
-/** Whether Activity hides finished/idle bot and worker rows while keeping live ones visible; on by default. */
+/** Whether Activity hides finished (non-live) bot and worker rows while keeping confirmed-live ones visible; on by default. */
 export function useActivityHideFinishedOthers(): boolean {
   return hideFinishedOthersFlag.useValue()
 }
@@ -21,11 +21,11 @@ type ActiveCheckThread = Pick<
   'currentAgentState' | 'paneEntry' | 'latestEvent' | 'migrationUnsupportedPtyId'
 >
 
-/** True when a thread is working, monitoring, unverifiable, blocked/waiting, or blocked on migration. */
+/** True when a thread is confirmed live (including idle presence), awaiting attention, or blocked on migration. */
 export function isThreadActiveOrNeedsAttention(thread: ActiveCheckThread): boolean {
   const { currentAgentState, paneEntry, latestEvent, migrationUnsupportedPtyId } = thread
   return (
-    (currentAgentState !== null && currentAgentState !== 'idle') ||
+    currentAgentState !== null ||
     paneEntry?.state === 'working' ||
     paneEntry?.state === 'blocked' ||
     paneEntry?.state === 'waiting' ||
