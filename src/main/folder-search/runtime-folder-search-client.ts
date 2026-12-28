@@ -13,9 +13,9 @@ import {
 import {
   getRuntimeEnvironmentStatusSnapshot,
   isRemoteRuntimeConnectionReady
-} from '../ipc/runtime-environments/connections/runtime-environment-request-connections'
-import { isRuntimeEnvironmentManuallyDisconnected } from '../ipc/runtime-environments/connectivity/runtime-environment-manual-disconnect'
-import { callRuntimeEnvironment } from '../ipc/runtime-environments/requests/runtime-environment-transport-routing'
+} from '../runtime/environments/connections/runtime-environment-request-connections'
+import { isRuntimeEnvironmentManuallyDisconnected } from '../runtime/environments/connectivity/runtime-environment-manual-disconnect'
+import { callRuntimeEnvironment } from '../runtime/environments/requests/runtime-environment-transport-routing'
 import { DEFAULT_FOLDER_SCAN_LIMITS } from './folder-search-scan'
 
 type RemoteFolderSearchHost = Exclude<ParsedExecutionHost, { kind: 'local' }>

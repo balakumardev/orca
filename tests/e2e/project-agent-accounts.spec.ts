@@ -351,7 +351,8 @@ test.describe('Per-project Claude accounts', () => {
     })
     await expect.poll(() => readPointer(systemPointer)).toBe('')
 
-    // (e) Removing the pinned account drops its pin and its pointer.
+    // (e) Removing the pinned account drops its pin, its pointer and its saved login; upstream keeps
+    // the profile folder itself so shared transcript links stay available to running chats.
     await setPin(orcaPage, pinned.repoId, { kind: 'account', accountId: ACCOUNT_B })
     await expect.poll(() => readPointer(pointerB)).toBe(homeB)
     await orcaPage.evaluate(
@@ -364,9 +365,10 @@ test.describe('Per-project Claude accounts', () => {
         return {
           pin: snapshot.projects[pinned.repoId]?.claude ?? null,
           pointer: existsSync(pointerB),
+          login: existsSync(path.join(homeB, '.claude.json')),
           folder: existsSync(path.dirname(homeB))
         }
       })
-      .toEqual({ pin: null, pointer: false, folder: false })
+      .toEqual({ pin: null, pointer: false, login: false, folder: true })
   })
 })

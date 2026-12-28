@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { getStructuredChatWorktreeIds } from '@/components/sidebar/worktree-list/listing/visible-worktree-activity-inputs'
+import { getStructuredChatWorktreeIds } from '@/lib/workspace/sidebar-visibility/visible-worktree-activity-inputs'
 import { sortWorktreesSmart } from '../../../../../shared/sidebar-list/sorting/smart-sort'
 import { buildWorktreeChecksReviewIndex } from '@/components/cmd-j/worktree-checks-review-index'
 import { getLiveAgentStatusByWorktreeId } from '@/lib/workspace/activity/worktree-activity-state'

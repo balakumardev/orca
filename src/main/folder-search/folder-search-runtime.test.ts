@@ -96,7 +96,7 @@ it('discovers from the persisted host catalog and resolves only its still-untrac
       result: null
     })
   } finally {
-    store.freezeWrites()
+    await store.freezeWritesAsync()
     await store.flushAsync()
     authority.close()
     await tree.cleanup()

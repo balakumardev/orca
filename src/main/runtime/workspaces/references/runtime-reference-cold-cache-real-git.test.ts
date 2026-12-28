@@ -92,7 +92,7 @@ it('reports the real branch and workspace name from a cold worktree cache', asyn
     teammateHomeBots: () => []
   })
   onTestFinished(() => closeTestAgentSessionRecordStores())
-  vi.spyOn(runtime, 'openAgentSessionRecordStore').mockResolvedValue(store)
+  vi.spyOn(runtime.parts.host, 'openAgentSessionRecordStore').mockResolvedValue(store)
   const found = await runtime.findWorkspaceReferences({ query: url })
 
   expect(worktree).toMatchObject({ branch: 'refs/heads/topic-two', displayName: 'topic-two' })

@@ -1,5 +1,7 @@
-import { useContext, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
+import { appStoreActions } from '@/store/actions'
 import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { ActivityGroupBy } from '../../../../shared/agent-status/presentation/agents-view-thread-filters'
 import { getFollowedAgentPaneKey } from './activity-follow-agent-pane'
 import {
@@ -7,7 +9,6 @@ import {
   findCollapsedGroupKeyHolding,
   type ActivityFollowMemory
 } from './activity-follow-focused-agent'
-import { ActivityThreadCollapseContext } from './thread-list/activity-thread-collapse-context'
 import { requestActivityThreadReveal } from './activity-thread-reveal-request'
 import type { ActivityThreadGroup, AgentPaneThread } from './threads/activity-thread-types'
 
@@ -27,7 +28,8 @@ export function useActivityFollowFocusedAgent({
   selectedPaneKey: string | null
   setSelectedPaneKey: (paneKey: string | null) => void
 }): void {
-  const collapse = useContext(ActivityThreadCollapseContext)
+  const collapsedGroupKeys = useAppStoreKey('agentsCollapsedGroups')
+  const handleToggleGroup = appStoreActions.toggleAgentsCollapsedGroup
   const focusedPaneKey = useAppStore(getFollowedAgentPaneKey)
   const focusedRowListed =
     focusedPaneKey !== null && visibleThreads.some((thread) => thread.paneKey === focusedPaneKey)
@@ -58,12 +60,12 @@ export function useActivityFollowFocusedAgent({
     const collapsedGroupKey = findCollapsedGroupKeyHolding(
       visibleThreadGroups,
       groupBy,
-      collapse?.collapsedGroupKeys ?? new Set(),
+      collapsedGroupKeys,
       paneKey
     )
     if (collapsedGroupKey !== null) {
       // Only a group the committed state shows collapsed is toggled, so the toggle can only open it.
-      collapse?.onToggleGroupCollapse(collapsedGroupKey)
+      handleToggleGroup(collapsedGroupKey)
     }
     requestActivityThreadReveal(paneKey)
   }, [
@@ -73,7 +75,8 @@ export function useActivityFollowFocusedAgent({
     focusedRowListed,
     groupBy,
     visibleThreadGroups,
-    collapse,
+    collapsedGroupKeys,
+    handleToggleGroup,
     setSelectedPaneKey
   ])
 }

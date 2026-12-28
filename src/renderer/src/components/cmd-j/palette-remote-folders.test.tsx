@@ -12,7 +12,7 @@ import {
 import { usePaletteFolderSource } from './use-palette-folder-source'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }))
-vi.mock('@/components/onboarding/onboarding-project-checklist', () => ({
+vi.mock('@/store/onboarding/onboarding-project-checklist', () => ({
   markOnboardingProjectAdded: vi.fn(async () => ({}))
 }))
 

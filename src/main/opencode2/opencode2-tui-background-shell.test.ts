@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as realDelay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -128,14 +130,13 @@ const shellExited = (id: string): BusEvent => ({
 
 describe('OpenCode 2 TUI reporter: background shells keep a finished turn live', () => {
   let tempDir: string
-  let savedFetch: typeof globalThis.fetch
   let savedEnv: Record<string, string | undefined>
   let posts: Post[]
   let cleanup: (() => Promise<void>) | undefined
+  let hookServer: Server | undefined
 
-  beforeEach(() => {
+  beforeEach(async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'orca-opencode-background-shell-'))
-    savedFetch = globalThis.fetch
     savedEnv = {}
     for (const key of ENV_KEYS) {
       savedEnv[key] = process.env[key]
@@ -143,24 +144,36 @@ describe('OpenCode 2 TUI reporter: background shells keep a finished turn live',
     process.env.ORCA_PANE_KEY = PANE_KEY
     process.env.ORCA_OPENCODE_AGENT = 'opencode'
     delete process.env.ORCA_AGENT_HOOK_ENDPOINT
-    process.env.ORCA_AGENT_HOOK_PORT = '59999'
     process.env.ORCA_AGENT_HOOK_TOKEN = 'test-token'
     posts = []
-    globalThis.fetch = vi.fn(async (_input, init) => {
-      const body: Post = JSON.parse(String(init?.body))
-      // The sessionless start boundary of a fresh TUI is not about any session.
-      if (body.payload?.hook_event_name !== 'SessionStart' || body.payload.sessionID) {
-        posts.push(body)
-      }
-      return new Response('{}', { status: 200 })
+    // Agent plugins post over a plain socket, not fetch, so capture them on a local listener.
+    hookServer = createServer((request, response) => {
+      let raw = ''
+      request.setEncoding('utf8')
+      request.on('data', (chunk: string) => {
+        raw += chunk
+      })
+      request.on('end', () => {
+        const body: Post = JSON.parse(raw)
+        // The sessionless start boundary of a fresh TUI is not about any session.
+        if (body.payload?.hook_event_name !== 'SessionStart' || body.payload.sessionID) {
+          posts.push(body)
+        }
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end('{}')
+      })
     })
+    await new Promise<void>((resolve) => hookServer?.listen(0, '127.0.0.1', resolve))
+    const address = hookServer.address()
+    process.env.ORCA_AGENT_HOOK_PORT =
+      typeof address === 'object' && address ? String(address.port) : '59999'
   })
 
   afterEach(async () => {
     await cleanup?.()
     cleanup = undefined
     vi.useRealTimers()
-    globalThis.fetch = savedFetch
+    await new Promise<void>((resolve) => hookServer?.close(() => resolve()) ?? resolve())
+    hookServer = undefined
     for (const key of ENV_KEYS) {
       if (savedEnv[key] === undefined) {
         delete process.env[key]
@@ -190,6 +203,7 @@ describe('OpenCode 2 TUI reporter: background shells keep a finished turn live',
 
   const settle = async (ms = 300): Promise<void> => {
     await vi.advanceTimersByTimeAsync(ms)
+    await realDelay(5)
   }
   const pump = async (tui: ReturnType<typeof fakeTui>, events: BusEvent[]): Promise<void> => {
     for (const event of events) {

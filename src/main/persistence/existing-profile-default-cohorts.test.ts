@@ -5,30 +5,48 @@ import { join } from 'node:path'
 import { nativeChatMarksNewMessages } from '../../shared/native-chat/settings/native-chat-appearance-settings'
 import { nativeChatQueueFollowUps } from '../../shared/native-chat/input/composer/native-chat-follow-up-behavior'
 import { isOrcaChatHistoryNoticeEligible } from '../../shared/perf-notices/perf-notice-settings'
+import type { ChatUiLaunchTipVariant } from '../../shared/feature-education/chat-ui-launch-tip-audience'
 import { installFakeAppEnvironment } from '../../../config/scripts/test-runtime/environment/vitest-host-ports-setup'
 import {
   closeTestStores,
   createSqliteTestStore,
   createStore,
   dataFile,
+  makeRepo,
   readPersistedState,
   testState,
   writeDataFile,
   writePersistedStateJson
 } from './persistence-test-harness'
+import { Store } from './loading-store/store'
 import { profileStateDatabaseFile } from '../../shared/orca-profiles/profile-state-storage-paths'
-import { openProfileStateDatabase } from './profile-state/database/profile-state-database'
+import {
+  openProfileStateDatabase,
+  openProfileStateDatabaseReadOnly
+} from './profile-state/database/profile-state-database'
 import { readProfileStateRevision } from './profile-state/database/profile-state-revision'
 import { writeProfileStateDomains } from './profile-state/documents/profile-state-domain-writes'
 import * as versionedExport from './profile-state/legacy-json/profile-state-versioned-export'
+import { readProfileStateSnapshot } from './profile-state/documents/profile-state-documents'
+import { ProfileStateSqliteAuthority } from './profile-state/profile-state-sqlite-authority'
 import {
   updateAgentHookSettingsFromProfileState,
   updateAgentHookSettingsInProfileState
 } from './profile-state/offline-access/profile-state-offline-settings'
 import { initializeNewOrcaProfileState } from '../orca-profiles/storage/new-profile-state'
-import { getOrcaProfileDataFile } from '../orca-profiles/profile-storage-paths'
-import { Store } from './loading-store/store'
-import { runSavedOptInAndOfflineDefaultsSpreadScenario } from './existing-profile-offline-defaults-scenario'
+import {
+  getOrcaProfileDataFile,
+  getOrcaProfileStateDatabaseFile
+} from '../orca-profiles/profile-storage-paths'
+import {
+  createLocalOrcaProfile,
+  ensureActiveOrcaProfile
+} from '../orca-profiles/profile-index-store'
+import { transferOrcaProfileProject } from '../orca-profiles/project-transfer/profile-project-transfer'
+import {
+  legacyProfile,
+  registerNewProfileDefaultScenarios
+} from './existing-profile-new-profile-default-scenarios'
 
 vi.mock('electron', () => ({
   app: { getPath: () => testState.dir },
@@ -46,241 +64,7 @@ describe('existing-profile default cohorts', () => {
     rmSync(testState.dir, { recursive: true, force: true })
   })
 
-  const legacyProfile = (settings: Record<string, unknown>) => ({
-    schemaVersion: 1,
-    repos: [],
-    worktreeMeta: {},
-    settings,
-    ui: {},
-    githubCache: { pr: {}, issue: {} },
-    workspaceSession: {}
-  })
-
-  it('keeps a status bar selection saved on a fresh profile when the profile is reopened', async () => {
-    const store = createStore()
-    store.updateUI({ statusBarItems: ['claude', 'ssh'] })
-    await store.flushAsync()
-    await closeTestStores()
-    expect(createStore().getUI().statusBarItems).toEqual(['claude', 'ssh'])
-  })
-
-  it('starts App rail off and Activity Center on for a new profile, across restart, and keeps a saved opt-in and an offline defaults spread', async () => {
-    const store = createStore()
-    const newProfileDefaults = {
-      experimentalAppRail: false,
-      experimentalActivityCenter: true,
-      showPluginsButton: true,
-      skillsPageAvailable: false,
-      showMobileButton: false
-    }
-    expect(store.getSettings()).toMatchObject(newProfileDefaults)
-    await store.flushAsync()
-    await closeTestStores()
-
-    const reopened = createStore()
-    expect(reopened.getSettings()).toMatchObject(newProfileDefaults)
-    reopened.updateSettings({
-      experimentalAppRail: true,
-      showMobileButton: true,
-      showPluginsButton: false
-    })
-    await reopened.flushAsync()
-    await closeTestStores()
-
-    const { afterOptInSettings, afterActivityOffSettings, afterOfflineSettings } =
-      await runSavedOptInAndOfflineDefaultsSpreadScenario()
-    expect(afterOptInSettings).toMatchObject({
-      experimentalAppRail: true,
-      experimentalActivityCenter: true,
-      showPluginsButton: false,
-      showMobileButton: true
-    })
-    expect(afterActivityOffSettings).toMatchObject({
-      experimentalAppRail: true,
-      experimentalActivityCenter: false,
-      showPluginsButton: false,
-      showMobileButton: true
-    })
-    expect(afterOfflineSettings.experimentalAppRail).toBe(true)
-    expect(afterOfflineSettings.showMobileButton).toBe(true)
-  })
-
-  it('starts App rail off and Activity Center on for a profile created before its first load, through that load', async () => {
-    await initializeNewOrcaProfileState('persistence-test', undefined, testState.dir)
-    const createdFile = getOrcaProfileDataFile('persistence-test', testState.dir)
-    expect(readPersistedState(createdFile).settings).toMatchObject({
-      experimentalAppRail: false,
-      experimentalActivityCenter: true
-    })
-    for (let run = 0; run < 2; run++) {
-      const store = createSqliteTestStore(Store, { dataFile: createdFile })
-      expect(store.getSettings()).toMatchObject({
-        experimentalAppRail: false,
-        experimentalActivityCenter: true
-      })
-      await store.flushAsync()
-      await closeTestStores()
-    }
-  })
-
-  it('keeps first-session Recent sort, Option as Alt and card choices of a new profile across restart', async () => {
-    const store = createStore()
-    store.updateUI({ sortBy: 'recent', worktreeCardProperties: ['status', 'unread'] })
-    store.updateSettings({ terminalMacOptionAsAlt: 'true' })
-    await store.flushAsync()
-    await closeTestStores()
-
-    const reopened = createStore()
-    expect(reopened.getUI().sortBy).toBe('recent')
-    expect(reopened.getUI().worktreeCardProperties).toEqual(['status', 'unread'])
-    expect(reopened.getSettings().terminalMacOptionAsAlt).toBe('true')
-  })
-
-  it('keeps Activity Center coupled to App rail on settings updates', () => {
-    const store = createStore()
-    store.updateSettings({ experimentalAppRail: false })
-    expect(store.getSettings().experimentalActivityCenter).toBe(false)
-    store.updateSettings({ experimentalActivityCenter: true })
-    expect(store.getSettings().experimentalActivityCenter).toBe(false)
-
-    store.updateSettings({ experimentalAppRail: true, experimentalActivityCenter: true })
-    expect(store.getSettings().experimentalAppRail).toBe(true)
-    expect(store.getSettings().experimentalActivityCenter).toBe(true)
-
-    store.updateSettings({ experimentalAppRail: false })
-    expect(store.getSettings().experimentalAppRail).toBe(false)
-    expect(store.getSettings().experimentalActivityCenter).toBe(false)
-  })
-
-  it('keeps App rail and Activity Center off for an existing profile without a choice, keeps saved choices, and starts telemetry-only secondary profiles with the fork App rail off and Activity Center on', async () => {
-    const railAndActivity = (store: Store) => {
-      const { experimentalAppRail, experimentalActivityCenter } = store.getSettings()
-      return [experimentalAppRail, experimentalActivityCenter]
-    }
-    writeDataFile(legacyProfile({ theme: 'dark' }))
-    const existing = createStore()
-    expect(railAndActivity(existing)).toEqual([false, false])
-    await existing.flushAsync()
-    await closeTestStores()
-    expect(readPersistedState().settings).toMatchObject({
-      experimentalAppRail: false,
-      experimentalActivityCenter: false
-    })
-    expect(railAndActivity(createStore())).toEqual([false, false])
-    await closeTestStores()
-
-    writeDataFile(legacyProfile({ experimentalAppRail: false }))
-    expect(railAndActivity(createStore())).toEqual([false, false])
-    await closeTestStores()
-
-    // Rail opted in before Activity Center existed: Activity Center stays off.
-    writeDataFile(legacyProfile({ experimentalAppRail: true }))
-    expect(railAndActivity(createStore())).toEqual([true, false])
-    await closeTestStores()
-
-    writeDataFile(legacyProfile({ experimentalAppRail: true, experimentalActivityCenter: true }))
-    expect(railAndActivity(createStore())).toEqual([true, true])
-    await closeTestStores()
-
-    writeDataFile(legacyProfile({ experimentalAppRail: false, experimentalActivityCenter: false }))
-    expect(railAndActivity(createStore())).toEqual([false, false])
-    await closeTestStores()
-
-    writeDataFile({
-      settings: {
-        telemetry: { optedIn: true, existedBeforeTelemetryRelease: true, installId: 'install-1' }
-      }
-    })
-    const secondary = createStore()
-    expect(railAndActivity(secondary)).toEqual([false, true])
-    expect(secondary.getSettings().skillsPageAvailable).toBe(false)
-    expect(secondary.getSettings().showPluginsButton).toBe(true)
-  })
-
-  it('keeps legacy Skills, Mobile and Plugins visibility unless the profile saved a choice', async () => {
-    writeDataFile(legacyProfile({ theme: 'dark' }))
-    const existing = createStore()
-    expect(existing.getSettings().skillsPageAvailable).toBe(true)
-    expect(existing.getSettings().showMobileButton).toBe(true)
-    expect(existing.getSettings().showPluginsButton).toBe(false)
-    await existing.flushAsync()
-    await closeTestStores()
-    expect(readPersistedState().settings.showMobileButton).toBe(true)
-    expect(createStore().getSettings().showMobileButton).toBe(true)
-    await closeTestStores()
-
-    writeDataFile(legacyProfile({ showMobileButton: false, showPluginsButton: true }))
-    const customized = createStore().getSettings()
-    expect(customized.showMobileButton).toBe(false)
-    expect(customized.showPluginsButton).toBe(true)
-    await closeTestStores()
-
-    writeDataFile(legacyProfile({ showMobileButton: true }))
-    expect(createStore().getSettings().showMobileButton).toBe(true)
-    await closeTestStores()
-
-    writeDataFile({
-      settings: {
-        telemetry: { optedIn: true, existedBeforeTelemetryRelease: true, installId: 'install-1' }
-      }
-    })
-    expect(createStore().getSettings().showMobileButton).toBe(false)
-  })
-
-  it('marks the Agent Dashboard as enabled before only for profiles that turned it on', async () => {
-    const everEnabled = (settings: Record<string, unknown>) => {
-      writeDataFile(legacyProfile(settings))
-      return createStore().getSettings().experimentalAgentDashboardEverEnabled
-    }
-    expect(everEnabled({ theme: 'dark' })).toBe(false)
-    await closeTestStores()
-    // v1.4.156-v1.4.175 saved 'in-window' into every profile as the default.
-    expect(everEnabled({ experimentalAgentDashboardMode: 'in-window' })).toBe(false)
-    await closeTestStores()
-    expect(
-      everEnabled({
-        experimentalAgentDashboardPopout: false,
-        experimentalAgentDashboardMode: 'popout'
-      })
-    ).toBe(true)
-    await closeTestStores()
-
-    writeDataFile(legacyProfile({ experimentalAgentDashboardPopout: true }))
-    const enabled = createStore()
-    expect(enabled.getSettings().experimentalAgentDashboardEverEnabled).toBe(true)
-    enabled.updateSettings({ experimentalAgentDashboardPopout: false })
-    expect(enabled.getSettings().experimentalAgentDashboardEverEnabled).toBe(true)
-    await enabled.flushAsync()
-    await closeTestStores()
-    expect(createStore().getSettings()).toMatchObject({
-      experimentalAgentDashboardPopout: false,
-      experimentalAgentDashboardEverEnabled: true
-    })
-  })
-
-  it('deletes Orca chats with their workspace only for new profiles or an earlier opt-in', async () => {
-    expect(createStore().getSettings().deleteOrcaChatsWithWorkspace).toBe(true)
-    await closeTestStores()
-
-    await initializeNewOrcaProfileState('created', undefined, testState.dir)
-    expect(
-      readPersistedState(getOrcaProfileDataFile('created', testState.dir), 'created').settings
-        .deleteOrcaChatsWithWorkspace
-    ).toBe(true)
-
-    writeDataFile(legacyProfile({ theme: 'dark' }))
-    const existing = createStore()
-    expect(existing.getSettings().deleteOrcaChatsWithWorkspace).toBe(false)
-    await existing.flushAsync()
-    await closeTestStores()
-    expect(createStore().getSettings().deleteOrcaChatsWithWorkspace).toBe(false)
-    await closeTestStores()
-
-    writeDataFile(legacyProfile({ deleteChatHistoryWithWorkspace: true }))
-    const optedIn = createStore().getSettings()
-    expect(optedIn.deleteOrcaChatsWithWorkspace).toBe(true)
-    expect(optedIn.deleteAgentTranscriptsWithWorkspace).toBe(true)
-  })
+  registerNewProfileDefaultScenarios()
 
   it('keeps the combined switch older builds read on only while both parts are on', async () => {
     const store = createStore()
@@ -331,7 +115,7 @@ describe('existing-profile default cohorts', () => {
     newCards: boolean,
     notices: Record<string, boolean>,
     hooksEnabled?: boolean,
-    chatUiTip?: ReturnType<Store['getChatUiLaunchTipVariant']>
+    chatUiTip?: ChatUiLaunchTipVariant
   ): Promise<void> {
     for (let run = 0; run < 2; run++) {
       const store = open()
@@ -341,7 +125,7 @@ describe('existing-profile default cohorts', () => {
         expect(store.getSettings().agentStatusHooksEnabled).toBe(hooksEnabled)
       }
       if (chatUiTip !== undefined) {
-        expect(store.getChatUiLaunchTipVariant()).toBe(chatUiTip)
+        expect(store.parts.preferences.getChatUiLaunchTipVariant()).toBe(chatUiTip)
       }
       await store.flushAsync()
       await closeTestStores()
@@ -643,7 +427,7 @@ describe('existing-profile default cohorts', () => {
       expect(readPersistedState().chatUiLaunchTipAudience).toEqual(saved)
       for (let run = 0; run < 2; run++) {
         const store = createStore()
-        expect(store.getChatUiLaunchTipVariant()).toBe(variant)
+        expect(store.parts.preferences.getChatUiLaunchTipVariant()).toBe(variant)
         await store.flushAsync()
         await closeTestStores()
         expect(readPersistedState().chatUiLaunchTipAudience).toEqual(loaded)
@@ -659,7 +443,7 @@ describe('existing-profile default cohorts', () => {
     updateAgentHookSettingsFromProfileState(offlineLocation(), false)
     expect(readPersistedState().chatUiLaunchTipAudience).toBeUndefined()
     const store = createStore()
-    expect(store.getChatUiLaunchTipVariant()).toBe('chat-ui-off')
+    expect(store.parts.preferences.getChatUiLaunchTipVariant()).toBe('chat-ui-off')
     await store.flushAsync()
     expect(readPersistedState().chatUiLaunchTipAudience).toEqual({
       version: 1,
@@ -671,7 +455,7 @@ describe('existing-profile default cohorts', () => {
   it('keeps an existing Chat UI opt-in eligible when recording its audience', async () => {
     writeDataFile(legacyProfile({ experimentalNativeChat: true }))
     const store = createStore()
-    expect(store.getChatUiLaunchTipVariant()).toBe('chat-ui-on')
+    expect(store.parts.preferences.getChatUiLaunchTipVariant()).toBe('chat-ui-on')
     expect(store.getSettings().agentDefaultSurface).toBe('chat')
     await store.flushAsync()
     expect(readPersistedState().chatUiLaunchTipAudience).toEqual({
@@ -879,5 +663,207 @@ describe('existing-profile default cohorts', () => {
       orcaChatHistoryNoticeEligible: true
     })
     expect(isOrcaChatHistoryNoticeEligible(existingOn.getSettings())).toBe(false)
+  })
+
+  it('migrates legacy All and Unread profiles to unread once, preserves later explicit All across reloads, and leaves unrelated status filter intact', async () => {
+    const readRevision = () => {
+      const { db } = openProfileStateDatabaseReadOnly(
+        profileStateDatabaseFile(testState.dir),
+        'persistence-test'
+      )
+      try {
+        return readProfileStateSnapshot(db).revision
+      } finally {
+        db.close()
+      }
+    }
+
+    for (const initialFilter of ['all', 'unread'] as const) {
+      // Build a fully normalized profile first so only _agentsReadFilterDefaultedToUnread is absent.
+      const baseline = createStore()
+      baseline.updateUI({ activityInboxStatusFilter: 'attention' })
+      await baseline.flushAsync()
+      await closeTestStores()
+
+      const normalized = readPersistedState()
+      const { _agentsReadFilterDefaultedToUnread: _omitted, ...uiWithoutStamp } = normalized.ui
+      void _omitted
+      writeDataFile({
+        ...normalized,
+        ui: {
+          ...uiWithoutStamp,
+          agentsReadFilter: initialFilter
+        }
+      })
+      const revisionBeforeMigration = readRevision()
+
+      const firstLoad = createStore()
+      expect(firstLoad.getUI().agentsReadFilter).toBe('unread')
+      expect(firstLoad.getUI()._agentsReadFilterDefaultedToUnread).toBe(true)
+      expect(firstLoad.getUI().activityInboxStatusFilter).toBe('attention')
+      await firstLoad.flushAsync()
+      await closeTestStores()
+
+      // Missing _agentsReadFilterDefaultedToUnread alone triggers one coalesced save even for initialFilter='unread'.
+      const revisionAfterMigration = readRevision()
+      expect(revisionAfterMigration).toBeGreaterThan(revisionBeforeMigration)
+      expect(readPersistedState().ui).toMatchObject({
+        agentsReadFilter: 'unread',
+        _agentsReadFilterDefaultedToUnread: true,
+        activityInboxStatusFilter: 'attention'
+      })
+
+      // A clean reload after migration does not rewrite the profile again.
+      const steadyReload = createStore()
+      expect(steadyReload.getUI().agentsReadFilter).toBe('unread')
+      expect(steadyReload.getUI()._agentsReadFilterDefaultedToUnread).toBe(true)
+      await steadyReload.flushAsync()
+      await closeTestStores()
+      expect(readRevision()).toBe(revisionAfterMigration)
+
+      const chooseAll = createStore()
+      chooseAll.updateUI({ agentsReadFilter: 'all' })
+      await chooseAll.flushAsync()
+      await closeTestStores()
+      const revisionAfterExplicitAll = readRevision()
+      expect(revisionAfterExplicitAll).toBeGreaterThan(revisionAfterMigration)
+
+      const reloadOne = createStore()
+      expect(reloadOne.getUI().agentsReadFilter).toBe('all')
+      expect(reloadOne.getUI()._agentsReadFilterDefaultedToUnread).toBe(true)
+      expect(reloadOne.getUI().activityInboxStatusFilter).toBe('attention')
+      await reloadOne.flushAsync()
+      await closeTestStores()
+      expect(readRevision()).toBe(revisionAfterExplicitAll)
+
+      const reloadTwo = createStore()
+      expect(reloadTwo.getUI().agentsReadFilter).toBe('all')
+      expect(reloadTwo.getUI()._agentsReadFilterDefaultedToUnread).toBe(true)
+      expect(reloadTwo.getUI().activityInboxStatusFilter).toBe('attention')
+      await reloadTwo.flushAsync()
+      await closeTestStores()
+      expect(readRevision()).toBe(revisionAfterExplicitAll)
+    }
+  })
+
+  it('defaults fresh, telemetry-only, and invalid agentsReadFilter controls to unread and persists explicit All', async () => {
+    const fresh = createStore()
+    expect(fresh.getUI().agentsReadFilter).toBe('unread')
+    expect(fresh.getUI()._agentsReadFilterDefaultedToUnread).toBe(true)
+    fresh.updateUI({ agentsReadFilter: 'all' })
+    await fresh.flushAsync()
+    await closeTestStores()
+    expect(createStore().getUI().agentsReadFilter).toBe('all')
+    await closeTestStores()
+
+    await initializeNewOrcaProfileState('created', undefined, testState.dir)
+    expect(
+      readPersistedState(getOrcaProfileDataFile('created', testState.dir), 'created').ui
+    ).toMatchObject({
+      agentsReadFilter: 'unread',
+      _agentsReadFilterDefaultedToUnread: true
+    })
+
+    writeDataFile({ settings: { telemetry: { enabled: false } } })
+    const telemetryOnly = createStore()
+    expect(telemetryOnly.getUI().agentsReadFilter).toBe('unread')
+    expect(telemetryOnly.getUI()._agentsReadFilterDefaultedToUnread).toBe(true)
+    telemetryOnly.updateUI({ agentsReadFilter: 'all' })
+    await telemetryOnly.flushAsync()
+    await closeTestStores()
+    expect(createStore().getUI().agentsReadFilter).toBe('all')
+    await closeTestStores()
+
+    writeDataFile({
+      ...legacyProfile({ theme: 'dark' }),
+      ui: {
+        agentsReadFilter: 'bogus',
+        _agentsReadFilterDefaultedToUnread: true
+      }
+    })
+    expect(createStore().getUI().agentsReadFilter).toBe('unread')
+  })
+
+  it('does not stamp an inactive legacy SQLite target during full project transfer and isolates profiles on relaunch', async () => {
+    const { profile: sourceProfile } = ensureActiveOrcaProfile(testState.dir)
+    const target = await createLocalOrcaProfile({ name: 'Legacy Target' }, testState.dir)
+    const sourceRepo = makeRepo({ id: 'repo-1', path: '/tmp/orca-transfer-source' })
+
+    const seedProfileSqlite = (profileId: string, state: unknown) => {
+      const authority = new ProfileStateSqliteAuthority(
+        getOrcaProfileStateDatabaseFile(profileId, testState.dir),
+        profileId
+      )
+      try {
+        authority.writeSerializedState(Buffer.from(JSON.stringify(state)))
+      } finally {
+        authority.close()
+      }
+    }
+
+    seedProfileSqlite(sourceProfile.id, {
+      ...legacyProfile({ theme: 'dark' }),
+      repos: [sourceRepo],
+      ui: {
+        agentsReadFilter: 'all',
+        _agentsReadFilterDefaultedToUnread: true
+      }
+    })
+    seedProfileSqlite(target.profile.id, {
+      ...legacyProfile({ theme: 'dark' }),
+      ui: {
+        agentsReadFilter: 'all',
+        activityInboxStatusFilter: 'attention'
+      }
+    })
+
+    const transferResult = transferOrcaProfileProject(
+      {
+        mode: 'copy',
+        sourceProfileId: sourceProfile.id,
+        targetProfileId: target.profile.id,
+        repoId: sourceRepo.id
+      },
+      testState.dir
+    )
+    expect(transferResult.status).toBe('transferred')
+
+    const targetDataFile = getOrcaProfileDataFile(target.profile.id, testState.dir)
+    const rawTargetAfterTransfer = readPersistedState(targetDataFile, target.profile.id)
+    expect(rawTargetAfterTransfer.ui._agentsReadFilterDefaultedToUnread).not.toBe(true)
+    expect(rawTargetAfterTransfer.ui.agentsReadFilter).toBe('all')
+
+    class TestProfileAuthority extends ProfileStateSqliteAuthority {
+      override scheduleBackup(): void {}
+    }
+
+    const openProfileStore = (profileId: string) =>
+      new Store({
+        dataFile: getOrcaProfileDataFile(profileId, testState.dir),
+        profileStateAuthority: new TestProfileAuthority(
+          getOrcaProfileStateDatabaseFile(profileId, testState.dir),
+          profileId
+        )
+      })
+
+    // First real load of the transferred target still runs its one-time migration to unread.
+    const targetStore = openProfileStore(target.profile.id)
+    try {
+      expect(targetStore.getUI().agentsReadFilter).toBe('unread')
+      expect(targetStore.getUI()._agentsReadFilterDefaultedToUnread).toBe(true)
+      expect(targetStore.getUI().activityInboxStatusFilter).toBe('attention')
+      await targetStore.flushAsync()
+    } finally {
+      await targetStore.freezeWritesAsync()
+    }
+
+    // Source profile keeps its own explicit All choice independently.
+    const sourceStore = openProfileStore(sourceProfile.id)
+    try {
+      expect(sourceStore.getUI().agentsReadFilter).toBe('all')
+      expect(sourceStore.getUI()._agentsReadFilterDefaultedToUnread).toBe(true)
+    } finally {
+      await sourceStore.freezeWritesAsync()
+    }
   })
 })

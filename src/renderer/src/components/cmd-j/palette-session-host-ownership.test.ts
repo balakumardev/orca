@@ -4,10 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { useAppStore } from '@/store/index'
 import { acceptedAgentStatuses } from '@/store/slices/agent-status/status-ownership/accepted-agent-statuses'
 import { findOriginalAiVaultSessionPane } from '@/components/right-sidebar/ai-vault/session-actions/ai-vault-original-pane'
+import type { FolderWorkspace } from '../../../../shared/folder-workspaces/folder-workspace-types'
 import {
-  LEAF_ID,
   makeAgentEntry,
-  makeFolderWorkspace,
   makeRepo,
   makeTerminalTab,
   makeWorktree
@@ -15,6 +14,27 @@ import {
 import { paletteSessionOfHit, readPaletteSessionFacts } from './palette-session-facts'
 import { sessionHit } from './palette-session-hit.test-fixture'
 import { buildSessionPaletteResults } from './palette-session-results'
+
+const LEAF_ID = '11111111-2222-4333-8444-555555555555'
+
+function makeFolderWorkspace(overrides: Partial<FolderWorkspace> = {}): FolderWorkspace {
+  return {
+    id: 'folder-1',
+    projectGroupId: 'group-1',
+    name: 'Design workspace',
+    folderPath: '/tmp/design',
+    linkedTask: null,
+    comment: '',
+    isArchived: false,
+    isUnread: false,
+    isPinned: false,
+    sortOrder: 0,
+    lastActivityAt: 0,
+    createdAt: 0,
+    updatedAt: 0,
+    ...overrides
+  }
+}
 
 const initialState = useAppStore.getInitialState()
 afterEach(() => useAppStore.setState(initialState, true))

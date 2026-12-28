@@ -31,6 +31,7 @@ export const FOLDER_SEARCH_METHODS = [
     name: 'folderSearch.list',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     params: null,
     handler: (_params, { runtime }) => serviceFor(runtime.requireStore()).list()
   }),
@@ -38,6 +39,7 @@ export const FOLDER_SEARCH_METHODS = [
     name: 'folderSearch.resolve',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     params: FolderSearchResolveParams,
     handler: (params, { runtime }) => serviceFor(runtime.requireStore()).resolve(params.path)
   })

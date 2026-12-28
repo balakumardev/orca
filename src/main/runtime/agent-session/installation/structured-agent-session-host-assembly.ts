@@ -34,6 +34,7 @@ import {
   createStructuredAgentSessionOwnerProbes
 } from '../ownership/structured-agent-session-owner-probe'
 import { installProviderRelayDurability } from '../../../provider-relay/app-provider-relays'
+import { readProviderDetachedJobs } from '../../../provider-process/provider-detached-jobs'
 import { installProviderRelayRecords } from '../../../provider-relay/provider-relay-placed-records'
 import type { StructuredAgentAdapterContext } from './structured-agent-runtime-registration-types'
 import { STRUCTURED_AGENT_RUNTIME_REGISTRATIONS } from './structured-agent-runtime-registrations'
@@ -41,7 +42,7 @@ import { createStructuredAgentSessionLifecycleDelivery } from '../lifecycle/stru
 import { createStructuredAgentSessionDispatchFollowUps } from '../lifecycle/structured-agent-session-dispatch-followups'
 import type { CatalogOwner } from '../model-catalog/structured-agent-model-catalog-wiring'
 import type { StructuredAgentSessionRuntimeDeps } from './structured-agent-session-runtime-contract'
-import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
+import { createStructuredAgentProviderNamingGate } from './structured-agent-session-provider-naming-gate'
 import { observePRWatchCommittedRows } from '../lifecycle/pr-watch-runtime'
 import { wslMovedChatCheckpointFolder } from '../../../persistence/moving-wsl-projects/desktop-state/wsl-moved-chat-record-lookup'
 import { createHostSidecarPromptSuggestions } from '../../../native-chat/prompt-suggestions/structured-prompt-suggestion-host-factory'
@@ -87,13 +88,7 @@ export async function installOnJournal(
     adapter,
     logger: deps.logger
   })
-  const isReadOnly = (sessionId: string): boolean =>
-    (deps.readOnlySession?.(sessionId) ?? null) !== null
-  const nameProvider = (record: AgentSessionRecord, inheritance = false): void => {
-    if (!isReadOnly(record.sessionId)) {
-      void providerNaming.push(record, inheritance)
-    }
-  }
+  const { isReadOnly, nameProvider } = createStructuredAgentProviderNamingGate(deps, providerNaming)
   host = new StructuredAgentSessionHost({
     store,
     adapter,
@@ -126,13 +121,12 @@ export async function installOnJournal(
       : {}),
     logger: deps.logger,
     ...(deps.onRequestFailure ? { onRequestFailure: deps.onRequestFailure } : {}),
+    onKeptAgentGone: deps.onKeptAgentGone,
     ...(deps.onIdleProviderDeath ? { onIdleProviderDeath: deps.onIdleProviderDeath } : {}),
     ...(deps.onUserClosedProvider ? { onUserClosedProvider: deps.onUserClosedProvider } : {}),
     ...(deps.onProviderSwitched ? { onProviderSwitched: deps.onProviderSwitched } : {}),
     ...(deps.onContextCleared ? { onContextCleared: deps.onContextCleared } : {}),
-    ...(deps.resolveDefaultTargetSelection
-      ? { resolveDefaultTargetSelection: deps.resolveDefaultTargetSelection }
-      : {}),
+    resolveDefaultTargetSelection: deps.resolveDefaultTargetSelection,
     ...(deps.configuredPermissionMode
       ? { configuredPermissionMode: deps.configuredPermissionMode }
       : {}),
@@ -143,6 +137,7 @@ export async function installOnJournal(
     observeCommittedRows: observePRWatchCommittedRows,
     onSessionStatusChanged: structuredQuestionStatusObserver(deps, store),
     onSessionAtRest: deps.onSessionAtRest,
+    readDetachedJobs: readProviderDetachedJobs,
     bindWorkerRuntime: deps.bindWorkerRuntime,
     ...(deps.readWorkerDockPresence ? { readWorkerDockPresence: deps.readWorkerDockPresence } : {}),
     sessionMembershipCurrent: deps.sessionMembershipCurrent,
@@ -186,6 +181,7 @@ export async function installOnJournal(
     const delivery = deps.attentionDelivery
     installed.subscribeTurnCompletions({
       id: 'host-attention-delivery',
+      userNotifications: true,
       includePrompts: true,
       emit: (event) => {
         if (event.type === 'end') {
@@ -243,6 +239,7 @@ export async function installOnJournal(
       const onTurnAttention = turnAttention.onTurnAttention
       stopTurnAttention = installed.subscribeTurnCompletions({
         id: 'host-turn-attention',
+        routeWorkerPrompt: (event) => onTurnAttention(event, installed.readStatusSummary),
         includePrompts: true,
         emit: (event) => onTurnAttention(event, installed.readStatusSummary)
       })
@@ -262,7 +259,7 @@ export async function installOnJournal(
       listHeldSessionIds: () => (store.readOnly ? null : store.listHeldSessionIds()),
       listRecords: () => (store.readOnly ? null : store.listRecords()),
       getRecord: (sessionId) => store.getRecord(sessionId),
-      hasLiveChild: (sessionId) => installedHost.agentRunning(sessionId),
+      hasLiveChild: (sessionId) => installedHost.reads.agentRunning(sessionId),
       serialize: (sessionId, task) => installedHost.serialize(sessionId, task),
       reconcileRestartLeases: () => installedHost.reconcileRestartLeases(),
       deleteSessionCheckpoints: (sessionId) => installedHost.deleteSessionCheckpoints(sessionId),

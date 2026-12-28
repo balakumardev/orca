@@ -7,7 +7,8 @@ import { getAgentRowPrimaryText } from '../../../../../shared/agent-status/prese
 import { showsAgentToolPreview } from '../../../../../shared/agent-status/presentation/agent-row-tool-preview'
 import {
   agentMainAgentVerdict,
-  agentVerdictDisplayMark
+  agentVerdictDisplayMark,
+  type AgentMainAgentVerdictSource
 } from '../../../../../shared/agent-status/lifecycle/agent-main-agent-verdict'
 import {
   getActivityThreadTaskTitle,
@@ -175,33 +176,42 @@ export function activityThreadStatusId(thread: AgentPaneThread): ActivityThreadS
     return 'failed'
   }
   const state = threadCurrentState(thread) ?? 'done'
-  const verdictEntry = threadVerdictEntry(thread)
-  const verdictDot = verdictEntry ? agentVerdictDisplayMark(verdictEntry) : null
-  if (!threadShowsLiveState(thread) && state === 'done' && verdictDot) {
-    return verdictDot
+  if (!threadShowsLiveState(thread) && state === 'done') {
+    const row = settledThreadRow(thread)
+    if (!row) {
+      return 'done'
+    }
+    return row.state === 'done' ? (agentVerdictDisplayMark(row) ?? 'done') : row.state
   }
   return state
 }
 
-function threadVerdictEntry(thread: AgentPaneThread): AgentStatusEntry | undefined {
-  return paneActivityEntry(thread) ?? thread.latestEvent?.entry
-}
-
-// Why the pane's row: an answered ask's done predates the blocked event, and a clear can hide it.
-function paneActivityEntry(thread: AgentPaneThread): AgentStatusEntry | null {
-  return thread.paneEntry && isHistoricalActivityState(thread.paneEntry.state)
-    ? thread.paneEntry
-    : null
+/** What a thread without a live turn shows: its pane's row, else its newest event. */
+function settledThreadRow({
+  paneEntry,
+  latestEvent
+}: AgentPaneThread): AgentMainAgentVerdictSource | { state: 'idle' } | undefined {
+  // Why the pane's row: an answered ask's done predates the blocked event, and a clear can hide it.
+  if (paneEntry && isHistoricalActivityState(paneEntry.state)) {
+    return paneEntry
+  }
+  // An ask in history is over once its pane works again; the main agent's own state then speaks.
+  if (paneEntry && latestEvent && agentListStatusNeedsYou(latestEvent.state)) {
+    const { mainAgent } = paneEntry
+    return mainAgent && isHistoricalActivityState(mainAgent.state)
+      ? { state: mainAgent.state, mainAgent }
+      : { state: 'idle' }
+  }
+  return latestEvent?.entry
 }
 
 function threadCurrentState(
   thread: AgentPaneThread
-): ActivityLiveAgentState | AgentStatusState | null {
+): ActivityLiveAgentState | AgentStatusState | 'idle' | null {
   return (
     outstandingInputState(thread) ??
     (threadShowsLiveState(thread) ? thread.currentAgentState : null) ??
-    paneActivityEntry(thread)?.state ??
-    thread.latestEvent?.state ??
+    settledThreadRow(thread)?.state ??
     null
   )
 }

@@ -5,7 +5,7 @@ import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-s
 import { adoptsCliConversations } from '../../../../shared/agent-session/view/structured-agent-cli-conversation-adoption'
 import type { AiVaultSearchHit } from '../../../../shared/ai-vault/search/ai-vault-search-types'
 import { revealSessionWorkspace } from '@/components/right-sidebar/ai-vault/session-actions/ai-vault-original-pane-actions'
-import { resumeAiVaultSessionInNewChat } from '@/components/right-sidebar/ai-vault/session-actions/ai-vault-session-resume-in-chat-launch'
+import { resumeAiVaultSessionInNewChat } from '@/lib/agent-session/resume/history/ai-vault-session-resume-in-chat-launch'
 import { resolvePaletteSessionAction } from './palette-session-action'
 import { paletteSessionOfHit, readPaletteSessionFacts } from './palette-session-facts'
 import { resumePaletteSessionInTerminal } from './palette-session-terminal-resume'

@@ -14,7 +14,7 @@ import {
   noteWindowsInstallDirAclProbePending,
   startWindowsInstallDirAclRepairIfPoisoned
 } from '../windows-install-permissions/windows-install-dir-acl-recovery'
-import { logStartupMilestone } from '../diagnostics/startup-diagnostics'
+import { logStartupMilestone } from '../../diagnostics/startup-diagnostics'
 import {
   notifyMainWindowBecameVisible,
   notifyMainWindowFocused,
@@ -31,7 +31,6 @@ import {
   isFullTrustWindowSender,
   mainWindow
 } from '../../window/app-window-registry'
-import { abortMainProcessQuit } from '../quit/main-process-quit'
 import { freezeWindowOwnershipForQuit } from '../../window/ownership/window-ownership-quit'
 import {
   clearExpectedRendererReload,
@@ -63,7 +62,7 @@ import type { MainWindowOpenOptions } from '../../window/main-window/main-window
 import { installedBundleRestart } from '../quit/installed-bundle-restart'
 import { isCrashReportReason } from '../../../shared/crash-reporting/crash-reporting'
 import { argvRequestsBackgroundOpen } from '../../../shared/app-lifecycle/launch/background-open-argv'
-import { cancelSourceUpdateQuit } from '../../updater/custom/source-update-handoff'
+import { abortMainWindowQuit } from './main-window-quit-abort'
 
 const TRAY_CREATE_FALLBACK_MS = 12_000
 const AGENT_STATE_CRASH_BREADCRUMB_MIN_INTERVAL_MS = 30_000
@@ -119,11 +118,7 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
   }
   const window = createMainWindow(state.nativeSettings, {
     getIsQuitting: () => state.isQuitting,
-    onQuitAborted: () => {
-      abortMainProcessQuit()
-      // A veto must not leave nonpersistent sessions fenced by the source updater.
-      cancelSourceUpdateQuit()
-    },
+    onQuitAborted: abortMainWindowQuit,
     onSessionEnd: () => {
       freezeWindowOwnershipForQuit()
     },
@@ -160,6 +155,7 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
         reason: details.reason,
         expectedTeardown: getExpectedTeardownScope(webContentsId, false)
       }),
+    isRendererRecoveryHeld: installedBundleRestart.isReloadSuppressed,
     subscribeRendererRecoveryResume: installedBundleRestart.onReloadHoldReleased,
     onRendererRecoveryExhausted: ({ details, recentRecoveryCount, cause, lowCommit, retry }) => {
       // Name non-breaker failures separately so diagnostics do not misreport an opened breaker.

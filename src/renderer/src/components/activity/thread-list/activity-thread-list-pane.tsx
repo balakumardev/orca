@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import {
   defaultRangeExtractor,
   measureElement as measureVirtualElementSize,
@@ -24,7 +24,8 @@ import {
   getActivityHeaderItemIndexes,
   getActivityVirtualItemKey
 } from './activity-thread-virtual-items'
-import { ActivityThreadCollapseContext } from './activity-thread-collapse-context'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { appStoreActions } from '@/store/actions'
 import { useActivityThreadSelection } from './use-activity-thread-selection'
 import { useActivityAgentCycleShortcut } from '../use-activity-agent-cycle-shortcut'
 import { useActivityListRemeasure } from '../use-activity-list-remeasure'
@@ -71,6 +72,8 @@ export function ActivityThreadListPane({
   onMarkThreadUnread,
   onMarkThreadsRead,
   onMarkThreadsUnread,
+  onClearThread,
+  onClearThreads,
   canJumpToWorkspace,
   allowMarkUnreadWhenSelected = false,
   showJumpAction = true,
@@ -79,8 +82,6 @@ export function ActivityThreadListPane({
   showFilterControls = true,
   showOptionsMenu = true,
   showInlineActions = true,
-  collapsedGroupKeys,
-  onToggleGroupCollapse,
   scrollTopRef,
   cycleShortcutEnabled = false
 }: {
@@ -110,6 +111,8 @@ export function ActivityThreadListPane({
   onMarkThreadUnread: (thread: AgentPaneThread) => void
   onMarkThreadsRead: (threads: readonly AgentPaneThread[]) => void
   onMarkThreadsUnread: (threads: readonly AgentPaneThread[]) => void
+  onClearThread: (thread: AgentPaneThread) => void
+  onClearThreads: (threads: readonly AgentPaneThread[]) => void
   canJumpToWorkspace: (thread: AgentPaneThread) => boolean
   allowMarkUnreadWhenSelected?: boolean
   showJumpAction?: boolean
@@ -118,37 +121,15 @@ export function ActivityThreadListPane({
   showFilterControls?: boolean
   showOptionsMenu?: boolean
   showInlineActions?: boolean
-  collapsedGroupKeys?: ReadonlySet<string>
-  onToggleGroupCollapse?: (groupKey: string) => void
   /** Optional view-local scroll memory; updated without triggering React renders. */
   scrollTopRef?: React.MutableRefObject<number>
   /** Previous/next agent chords walk this list; only the sidebar's displayed Activity view enables them. */
   cycleShortcutEnabled?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
-  const [internalCollapsedGroupKeys, setInternalCollapsedGroupKeys] = useState<Set<string>>(
-    () => new Set()
-  )
-  // Prefer explicit collapse props, then retained caller context, then pane-local state.
-  const contextCollapse = useContext(ActivityThreadCollapseContext)
-  const isControlled = collapsedGroupKeys !== undefined && onToggleGroupCollapse !== undefined
-  const effectiveCollapsedGroupKeys = isControlled
-    ? collapsedGroupKeys
-    : (contextCollapse?.collapsedGroupKeys ?? internalCollapsedGroupKeys)
-  const handleToggleGroup = isControlled
-    ? onToggleGroupCollapse
-    : (contextCollapse?.onToggleGroupCollapse ??
-      ((groupKey: string) => {
-        setInternalCollapsedGroupKeys((prev) => {
-          const next = new Set(prev)
-          if (next.has(groupKey)) {
-            next.delete(groupKey)
-          } else {
-            next.add(groupKey)
-          }
-          return next
-        })
-      }))
+  // Why: the store, not the pane, owns folds so they survive sidebar remounts, Activity visits and restarts.
+  const effectiveCollapsedGroupKeys = useAppStoreKey('agentsCollapsedGroups')
+  const handleToggleGroup = appStoreActions.toggleAgentsCollapsedGroup
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const hasRestoredScrollRef = useRef(false)
@@ -386,6 +367,8 @@ export function ActivityThreadListPane({
                     onMarkThreadUnread={onMarkThreadUnread}
                     onMarkThreadsRead={onMarkThreadsRead}
                     onMarkThreadsUnread={onMarkThreadsUnread}
+                    onClearThread={onClearThread}
+                    onClearThreads={onClearThreads}
                     canJumpToWorkspace={canJumpToWorkspace}
                     canMarkThreadUnread={canMarkThreadUnread}
                     compactMode={compactMode}

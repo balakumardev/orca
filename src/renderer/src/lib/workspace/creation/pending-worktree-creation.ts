@@ -1,7 +1,6 @@
 import type { LaunchAgentStartupPromptPlan } from '@/lib/agent-session/launch/prompt/launch-agent-startup-prompt-plan'
 import type { agentPickerLaunchInputs } from '../../../../../shared/agent-launch/picker/agent-launch-picker'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import { worktreeIdsEqual } from '../../../../../shared/worktree/id'
 import type {
   WorkspaceLinkedItem as FolderWorkspaceLinkedTask,
   GitPushTarget,
@@ -18,6 +17,7 @@ import type {
 } from '../../../../../shared/worktree/create-types'
 import type { WorktreeStartupLaunch } from '../../../../../shared/worktree/creation/launch-types'
 
+import type { ActiveWorkspaceSelection } from '@/store/slices/worktrees/create/worktree-create-payload'
 import type { AgentStartupPlan } from '../../../../../shared/agent-launch/startup/tui-agent-startup'
 import type { AgentStartedTelemetry } from '@/lib/workspace/creation/worktree-startup-payload'
 import type {
@@ -29,7 +29,7 @@ import type { AgentLaunchSurface } from '@/lib/agent-session/launch/routing/agen
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import type { EnvironmentDoctorCheck } from '../../../../../shared/workspace-setup/environment-doctor/environment-doctor-types'
-import type { NativeChatComposerDraftImage } from '@/components/native-chat/drafts/native-chat-composer-draft-storage'
+import type { NativeChatComposerDraftImage } from '@/store/native-chat/drafts/native-chat-composer-draft-storage'
 import type { AgentJournalSkillRef } from '../../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { CreateWorktreeCallOptions } from '@/store/slices/worktrees/create/worktree-create-payload'
 
@@ -66,6 +66,7 @@ export type WorktreeCreationRequest = {
     recipeId: string
     projectId: string
     checkoutMode?: 'orca-worktree' | 'provisioned-root'
+    approvedRecipeHash?: string
   }
   // Capture local/runtime progress routing at submit so focus changes cannot alter Retry behavior.
   worktreeCreateProgressMode?: WorktreeCreationProgressMode
@@ -132,6 +133,8 @@ export type WorktreeCreationRequest = {
   selectedGitMemberIds?: string[]
   /** Parent picked in the composer's Advanced drawer. Sidebar nesting only, no git effect. */
   parentWorktreeId?: string
+  /** Captured at submit so a workspace activated since, or before Retry, cannot change the folder parent. */
+  submittedActiveWorkspace?: ActiveWorkspaceSelection
   workspaceStatus?: WorkspaceStatus
   linkedGitLabMR?: number
   linkedGitLabIssue?: number
@@ -287,45 +290,10 @@ export function pendingCreationOpensNativeChat(
   )
 }
 
-export function findPendingWorktreeCreationId(
-  pendingCreations: Readonly<Record<string, PendingWorktreeCreation>> | undefined,
-  worktreeId: string | null
-): string | null {
-  if (!pendingCreations || !worktreeId) {
-    return null
-  }
-  return (
-    Object.values(pendingCreations).find(
-      (entry) =>
-        entry.status === 'creating' &&
-        entry.worktreeId !== undefined &&
-        worktreeIdsEqual(entry.worktreeId, worktreeId)
-    )?.creationId ?? null
-  )
-}
-
-export function findPendingLinkedWorkItemCreationId(
-  pendingCreations: Readonly<Record<string, PendingWorktreeCreation>>,
-  request: Pick<
-    WorktreeCreationRequest,
-    'repoId' | 'linkedIssue' | 'linkedPR' | 'workspaceRunContext'
-  >
-): string | null {
-  if (request.linkedIssue == null && request.linkedPR == null) {
-    return null
-  }
-  const hostId = request.workspaceRunContext?.hostId ?? null
-  const match = Object.values(pendingCreations).find((entry) => {
-    const pending = entry.request
-    return (
-      pending.repoId === request.repoId &&
-      pending.linkedIssue === request.linkedIssue &&
-      pending.linkedPR === request.linkedPR &&
-      (pending.workspaceRunContext?.hostId ?? null) === hostId
-    )
-  })
-  return match?.creationId ?? null
-}
+export {
+  findPendingLinkedWorkItemCreationId,
+  findPendingWorktreeCreationId
+} from './pending-worktree-creation-lookups'
 
 /** Show checkout progress only in its live phase so retries/errors cannot display stale meters. */
 export function getVisibleCheckoutProgress(
@@ -353,12 +321,11 @@ export function getCreationProgressLabel(
     )
   }
   if (entry.phase === 'provisioning-vm') {
-    if (entry.environmentCheck?.status === 'failed') {
-      return t('auto.lib.pendingWorktreeCreation.vmChecksFailed', 'Environment checks failed')
-    }
-    return entry.environmentCheck
-      ? t('auto.lib.pendingWorktreeCreation.checkingVmEnvironment', 'Checking VM environment…')
-      : t('auto.lib.pendingWorktreeCreation.provisioningVm', 'Provisioning VM…')
+    return entry.environmentCheck?.status === 'failed'
+      ? t('auto.lib.pendingWorktreeCreation.vmChecksFailed', 'Environment checks failed')
+      : entry.environmentCheck
+        ? t('auto.lib.pendingWorktreeCreation.checkingVmEnvironment', 'Checking VM environment…')
+        : t('auto.lib.pendingWorktreeCreation.provisioningVm', 'Provisioning VM…')
   }
   if (entry.indeterminate) {
     return t('auto.lib.pendingWorktreeCreation.settingUpWorkspace', 'Setting up your workspace…')

@@ -7,12 +7,77 @@ import { readAgentAttentionTurnRecords } from '@/attention/agent-auto-ack-surfac
 import { FOCUS_TERMINAL_PANE_EVENT, type FocusTerminalPaneDetail } from '@/constants/terminal'
 import { handleFocusTerminalPaneDetail } from '@/components/terminal-pane/input/focus/focus-terminal-pane-event'
 import { makePaneKey, parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
-import {
-  makeStatusEntry,
-  makeTerminalTab,
-  makeWorktree
-} from '../threads/activity-thread-projection.test-fixture'
+import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
+import type { TerminalTab } from '../../../../../shared/workspace-layout/terminal-tab-types'
+import type { Worktree } from '../../../../../shared/worktree/types'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
+
+const BASE_NOW = 1_700_000_000_000
+
+function makeWorktree(
+  id: string,
+  repoId: string,
+  displayName: string,
+  overrides: Partial<Worktree> = {}
+): Worktree {
+  return {
+    id,
+    repoId,
+    path: `/repos/${repoId}/${displayName}`,
+    head: 'abc1234',
+    branch: displayName,
+    isBare: false,
+    isMainWorktree: false,
+    displayName,
+    comment: '',
+    linkedIssue: null,
+    linkedPR: null,
+    linkedLinearIssue: null,
+    isArchived: false,
+    isUnread: false,
+    isPinned: false,
+    sortOrder: 0,
+    lastActivityAt: BASE_NOW - 10_000,
+    ...overrides
+  }
+}
+
+function makeTerminalTab(
+  id: string,
+  worktreeId: string,
+  title: string,
+  overrides: Partial<TerminalTab> = {}
+): TerminalTab {
+  return {
+    id,
+    ptyId: `pty-${id}`,
+    worktreeId,
+    title,
+    customTitle: null,
+    color: null,
+    isPinned: false,
+    sortOrder: 0,
+    createdAt: BASE_NOW - 50_000,
+    ...overrides
+  }
+}
+
+function makeStatusEntry(
+  paneKey: string,
+  overrides: Partial<AgentStatusEntry> = {}
+): AgentStatusEntry {
+  return {
+    state: 'working',
+    prompt: `prompt for ${paneKey}`,
+    updatedAt: BASE_NOW - 1_000,
+    stateStartedAt: BASE_NOW - 2_000,
+    agentType: 'claude',
+    paneKey,
+    terminalTitle: 'claude',
+    stateHistory: [],
+    ...overrides
+  }
+}
 import { createActivityThreadActions } from './activity-thread-actions'
 
 vi.mock('@/store', async () => {
@@ -108,7 +173,10 @@ it('acks the finished turn of a row whose tab is already on screen when the row 
       setActivePane: () => undefined
     },
     acknowledgeAgents: (paneKeys) => useAppStore.getState().acknowledgeAgents(paneKeys),
-    surfaceStaleAgentRow: () => undefined
+    surfaceStaleAgentRow: () => undefined,
+    expandedPaneIdRef: { current: null as number | null },
+    toggleExpandPane: vi.fn(),
+    persistLayoutSnapshot: vi.fn()
   })
 
   expect(unread()).toBe(false)

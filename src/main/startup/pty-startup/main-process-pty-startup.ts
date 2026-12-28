@@ -1,7 +1,6 @@
 import { scheduleRebootRecovery } from './reboot-recovery'
 import { initializeAppProviderOwnerScope } from '../../daemon/process-scopes/terminal-scopes-runtime'
 import { recordCodexMigrationPtySpawn } from '../../codex/history/backfill/desktop-codex-session-migration'
-import { app } from 'electron'
 import { parseWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 import { isLocalExecutionHost } from '../../../shared/execution-host/execution-host'
 import { registerDesktopDaemonRetry, reportDaemonError } from './desktop-daemon-retry'
@@ -13,7 +12,7 @@ import {
   getHostDaemonLaunchSignal,
   isHostQuitPending,
   isHostStoppingOrShuttingDown
-} from '../quit/host-shutdown-state'
+} from '../../host/host-shutdown-state'
 import {
   getDaemonEndpointFacts,
   getDaemonLifecycleEpoch,
@@ -31,10 +30,7 @@ import { resolveTerminalSpawnAdmissionMode } from '../../daemon/admission/termin
 import { reconcileCodexPaneAccountsWithLivePtys } from '../../codex/configuration/homes/codex-pane-account-registry'
 import { inspectRecordedRetainedCodexPanes } from '../../codex/configuration/homes/codex-retained-pane-inspection'
 import type { CodexPaneHomeRoute } from '../../codex/configuration/homes/codex-pane-account-registry-types'
-import {
-  applyHookSettings,
-  hookServerSettings
-} from '../../agent-hooks/installation/agent-hook-host-settings'
+import { applyHookSettings } from '../../agent-hooks/installation/agent-hook-host-settings'
 import { pendingAgentHookBirthProof } from '../../agent-hooks/installation/agent-hook-birth-proof'
 import { agentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import { createLocalTmuxManagedPtyResolver } from '../../agent-hooks/observations/local-tmux-managed-pty'
@@ -45,14 +41,14 @@ import {
   retireRestoredStatusesWithDeadTerminals
 } from '../../agent-hooks/observations/restored-status-dead-terminal-sweep'
 import { startFirstWindowStartupServices } from './first-window-startup-services'
-import { logStartupMilestone } from '../diagnostics/startup-diagnostics'
-import type { WindowsDesktopStartupServices } from '../shell-environment/windows-desktop-shell-path-startup'
+import { logStartupMilestone } from '../../diagnostics/startup-diagnostics'
+import type { WindowsDesktopStartupServices } from '../../shell-environment/windows-desktop-shell-path-startup'
 import type { RuntimeWorktreeLifecycleEvent } from '../../runtime/workspaces/lifecycle/worktree-lifecycle-event'
 import { mainProcessState as state } from '../main-process-state'
 import { shortPluginBranchName } from '../../../shared/plugins/events/plugin-events'
 import { notifyWorkspaceCreatedPluginHook } from '../../plugins/hooks/workspace-create-plugin-hook'
 import { pluginListedWorkspaceId } from '../../plugins/workers/host-api/plugin-workspace-projection'
-import { agentHookServerStartOptions } from './agent-hook-server-start-options'
+import { agentHookServerStartupOptions } from './agent-hook-server-startup-options'
 
 export function emitPluginWorktreeLifecycle(event: RuntimeWorktreeLifecycleEvent): void {
   const folder = parseWorkspaceKey(event.worktreeId)?.type === 'folder'
@@ -106,7 +102,9 @@ async function sweepRestoredStatusesAgainstLocalPtys(): Promise<void> {
   const provider = getDaemonProvider()
   if (!provider) {
     state.core.runtime?.agentTransitions.seedRestoredRows()
-    await state.core.runtime?.sidebarFacts?.reconcileSortStampTiers(getLocalPtyProvider())
+    await state.core.runtime?.parts.sidebar.sidebarFacts?.reconcileSortStampTiers(
+      getLocalPtyProvider()
+    )
     return
   }
   await scheduleRebootRecovery(state.core.runtime, store, agentHookServer, provider)
@@ -122,7 +120,7 @@ async function sweepRestoredStatusesAgainstLocalPtys(): Promise<void> {
     getPersistedPtyIdForPaneKey: (paneKey) => persistedPtyIdByPaneKey.get(paneKey)
   })
   state.core.runtime?.agentTransitions.seedRestoredRows()
-  await state.core.runtime?.sidebarFacts?.reconcileSortStampTiers(provider)
+  await state.core.runtime?.parts.sidebar.sidebarFacts?.reconcileSortStampTiers(provider)
 }
 
 export function startTerminalRuntimeStartupServices(): WindowsDesktopStartupServices {
@@ -154,7 +152,8 @@ export function startTerminalRuntimeStartupServices(): WindowsDesktopStartupServ
         manualRestart: options.manualRestart,
         shouldInstall: options.shouldInstall,
         shouldKillOnAbort: options.shouldKillOnAbort,
-        onCommitted: lazy ? options.onCommitted : undefined
+        onCommitted: lazy ? options.onCommitted : undefined,
+        onOnlyOlderDaemonsAdopted: lazy ? undefined : reportDaemonError
       })
     } finally {
       // Failed and unscoped launches still need standalone provider isolation.
@@ -276,6 +275,9 @@ export function startTerminalRuntimeStartupServices(): WindowsDesktopStartupServ
       agentHookServer.setTransportInterferenceListener((report) => {
         track('agent_hook_transport_blocked', { count: report.count })
       })
+      agentHookServer.setLateHookListener((report) => {
+        track('agent_hook_ran_long', report)
+      })
       const proof = pendingAgentHookBirthProof()
       if (proof) {
         void proof.then(() => {
@@ -283,14 +285,7 @@ export function startTerminalRuntimeStartupServices(): WindowsDesktopStartupServ
         })
       }
       await agentHookServer.start({
-        ...agentHookServerStartOptions({
-          isPackaged: app.isPackaged,
-          isServeMode: state.isServeMode,
-          settings,
-          userDataPath: app.getPath('userData'),
-          devAgentHookEndpointNamespace: state.devAgentHookEndpointNamespace
-        }),
-        ...hookServerSettings(settings, () => state.core.runtime)
+        ...agentHookServerStartupOptions(settings)
       })
       logStartupMilestone('startup-service-done', { service: 'agent-hook-server' })
     },

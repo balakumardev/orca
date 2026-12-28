@@ -1,6 +1,8 @@
+import { useAppStore } from '@/store/index'
+import type { ActivateAndRevealResult } from '@/lib/workspace/activation/worktree-activation-outcome'
 import type { WorktreeCreationRequest } from './pending-worktree-creation'
 import type { WorktreeCreationCrossWindowHandoff } from './worktree-creation-cross-window-input-sync'
-import { handOffWorktreeCreationChatDraft } from '../../../components/native-chat/drafts/worktree-creation-chat-draft-handoff'
+import { handOffWorktreeCreationChatDraft } from '../../../store/native-chat/drafts/worktree-creation-chat-draft-handoff'
 import {
   watchCreationChatHost,
   worktreeCreationChatTargetError
@@ -57,4 +59,19 @@ export function createWorktreeCreationDraftHandoff(
       revealAbandonedSignal: revealAbandoned.signal,
       isTargetCurrent
     })
+}
+
+/** Whether the still-open pending creation panel is the only surface left for this chat. */
+export function isWorktreeCreationChatStillVisible(
+  activation: ActivateAndRevealResult | false,
+  creationId: string,
+  request: WorktreeCreationRequest
+): boolean {
+  const state = useAppStore.getState()
+  return (
+    !activation &&
+    isWorktreeCreationChatTargetCurrent(request) &&
+    state.activeView === 'terminal' &&
+    state.activePendingCreationId === creationId
+  )
 }

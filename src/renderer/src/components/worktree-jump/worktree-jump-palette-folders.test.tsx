@@ -7,7 +7,8 @@ import { createWorktreePaletteRequestGuard } from '@/lib/workspace/search/worktr
 import { useAppStore } from '@/store/index'
 import type { FolderSearchEntry } from '../../../../shared/folder-search-types'
 import { useWorktreeJumpPaletteController } from './use-worktree-jump-palette-controller'
-import { makeRecentTabState, makeRepo } from './worktree-jump-palette-test-fixtures'
+import { makeRecentTabState } from './worktree-jump-palette-recent-tab-state'
+import { makeRepo } from './worktree-jump-palette-test-fixtures'
 
 vi.mock('@/components/settings/navigation/useSettingsNavigationMetadata', () => ({
   useSettingsNavigationMetadata: () => []

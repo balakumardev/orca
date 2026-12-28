@@ -29,10 +29,10 @@ import { createWebRuntimeSessionTerminalResult } from '@/runtime/hosted-terminal
 import { beginStructuredAgentLaunchSettlement } from '@/lib/agent-session/launch/continuation/structured-agent-launch-settlement'
 import { resetStructuredAgentLaunchRegistryForTests } from '@/lib/agent-session/launch/structured-agent-session-launch-registry'
 import { replaceRuntimeEnvironmentRevisions } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
-import { callRuntimeEnvironment } from '../../src/main/ipc/runtime-environments/requests/runtime-environment-transport-routing'
+import { callRuntimeEnvironment } from '../../src/main/runtime/environments/requests/runtime-environment-transport-routing'
 import { prepareRuntimeAiVaultSessionResume } from '../../src/main/ai-vault/runtime-hosts/runtime-session-scanner'
-import { enqueueRuntimeCall } from '../../src/main/ipc/runtime-environments/requests/runtime-environment-call-queue'
-import { resetSharedControlSupport } from '../../src/main/ipc/runtime-environments/connections/runtime-environment-shared-control-support'
+import { enqueueRuntimeCall } from '../../src/main/runtime/environments/requests/runtime-environment-call-queue'
+import { resetSharedControlSupport } from '../../src/main/runtime/environments/connections/runtime-environment-shared-control-support'
 import { encodePairingOffer } from '../../src/shared/remote-runtime/pairing/pairing'
 import {
   addEnvironmentFromPairingCode,

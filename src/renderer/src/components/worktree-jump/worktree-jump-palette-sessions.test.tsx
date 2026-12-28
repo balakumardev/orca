@@ -13,7 +13,8 @@ import type {
 } from '../../../../shared/ai-vault/search/ai-vault-search-types'
 import { sessionHit } from '../cmd-j/palette-session-hit.test-fixture'
 import { useWorktreeJumpPaletteController } from './use-worktree-jump-palette-controller'
-import { makeRecentTabState, makeRepo } from './worktree-jump-palette-test-fixtures'
+import { makeRecentTabState } from './worktree-jump-palette-recent-tab-state'
+import { makeRepo } from './worktree-jump-palette-test-fixtures'
 
 vi.mock('@/components/settings/navigation/useSettingsNavigationMetadata', () => ({
   useSettingsNavigationMetadata: () => []
@@ -83,9 +84,10 @@ function usePalette() {
     revealResultsNow: () => {},
     createLookupGuard
   })
+  const { openSession, setSettingsState } = controller
   useEffect(() => {
-    controller.setSettingsState([])
-  }, [controller.openSession, controller.setSettingsState])
+    setSettingsState([])
+  }, [openSession, setSettingsState])
   return controller
 }
 
