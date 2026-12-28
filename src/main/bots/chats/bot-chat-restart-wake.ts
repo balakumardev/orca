@@ -7,6 +7,7 @@ import type { StructuredAgentSessionLaunchContinuationOnce } from '../../runtime
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { BotController } from '../core/bot-controller'
 import { closeFinishedBotChatsOnStart } from './bot-finished-chat-sweeps'
+import { closeStaleFinishedBotTabsOnStart } from './bot-finished-run-cleanup'
 import { isBotOwnChat } from './bot-own-chat'
 import { botOfSession } from './bot-session-tabs'
 
@@ -63,6 +64,11 @@ export function closeFinishedThenWakeBotChats(runtime: OrcaRuntimeService): void
   void closeFinishedBotChatsOnStart(runtime)
     .catch((error: unknown) =>
       console.warn('[bots] could not close finished task chats at host start', error)
+    )
+    .then(() =>
+      closeStaleFinishedBotTabsOnStart(runtime).catch((error: unknown) =>
+        console.warn('[bots] could not close stale bot tabs at host start', error)
+      )
     )
     .then(() => wakeRestartHeldBotChats(runtime))
 }

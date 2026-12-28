@@ -22146,7 +22146,8 @@
           "markManyUnread": "Mark {{count}} Agents Unread"
         },
         "ActivityOnlyMineFilterItem": {
-          "showOnlyMine": "Show only agents I started"
+          "showOnlyMine": "Show only agents I started",
+          "hideFinishedOthers": "Hide finished bot & worker agents"
         }
       },
       "confirmation": {

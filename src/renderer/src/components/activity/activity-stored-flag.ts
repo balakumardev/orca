@@ -7,17 +7,21 @@ export type ActivityStoredFlag = {
   useValue: () => boolean
 }
 
-/** An Activity view preference kept in localStorage as '1' or '0'; off until set, and off when storage is unreadable. */
-export function createActivityStoredFlag(storageKey: string): ActivityStoredFlag {
+/** An Activity view preference kept in localStorage as '1' or '0'; defaults to `defaultValue` when unset or unreadable. */
+export function createActivityStoredFlag(
+  storageKey: string,
+  defaultValue = false
+): ActivityStoredFlag {
   const listeners = new Set<() => void>()
   let value: boolean | null = null
 
   const get = (): boolean => {
     if (value === null) {
       try {
-        value = window.localStorage.getItem(storageKey) === '1'
+        const stored = window.localStorage.getItem(storageKey)
+        value = stored === null ? defaultValue : stored === '1'
       } catch {
-        value = false
+        value = defaultValue
       }
     }
     return value
@@ -40,5 +44,5 @@ export function createActivityStoredFlag(storageKey: string): ActivityStoredFlag
     }
   }
 
-  return { get, set, useValue: () => useSyncExternalStore(subscribe, get, () => false) }
+  return { get, set, useValue: () => useSyncExternalStore(subscribe, get, () => defaultValue) }
 }

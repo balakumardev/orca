@@ -29,6 +29,7 @@ import { runtimeBotGroups } from '../groups/bot-group-runtime'
 import { automationHome } from '../access/bot-conversation-acts-for'
 import { closeSupersededLooks } from '../look-around/bot-superseded-look-close'
 import { isBotSessionThreadLinked } from '../chats/bot-chat-replacement'
+import { releaseAndCloseAutomationRun } from '../chats/bot-finished-run-cleanup'
 import { botHomeRootOf } from '../workspaces/bot-home-chat-name'
 
 const MAX_TRACKED_AUTOMATIONS = 512
@@ -226,9 +227,7 @@ export function runtimeBotAutomationSessions(
           (error: unknown) => console.warn('[bots] could not reconcile superseded runs', error)
         )
       }
-      await host
-        ?.releaseIdleSession(sessionId)
-        .catch((error: unknown) => console.warn('[bots] could not release a finished run', error))
+      await releaseAndCloseAutomationRun(runtime, host, sessionId, reconcile)
     }
   }
 }

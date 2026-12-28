@@ -17,6 +17,10 @@ import { isChildWorkerEntry } from '../inbox/activity-inbox'
 import { botOfWorkspace } from '../inbox/activity-inbox-bot-workspace'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
 import { isBotGroupWorkspace, selectBotHomeWorkspaceIdsKey } from './activity-only-mine-bot-homes'
+import {
+  isFinishedThreadStartedByAnotherParty,
+  useActivityHideFinishedOthers
+} from './activity-hide-finished-others-filter'
 
 const onlyMineFlag = createActivityStoredFlag('orca-custom.activity.onlyAgentsIStarted')
 const NO_BOTS: readonly Bot[] = []
@@ -64,34 +68,41 @@ export function isStartedByAnotherParty(
   )
 }
 
-/** The rows another party did not start, judged against the store as it is now. */
+/** The rows another party did not start (or, when only hiding finished, rows still active or user-started). */
 function keepThreadsStartedByMe(
   threads: AgentPaneThread[],
   bots: readonly Bot[],
-  groups: readonly BotGroup[]
+  groups: readonly BotGroup[],
+  onlyMine: boolean
 ): AgentPaneThread[] {
   // Read here, outside the hook, so React Compiler still compiles the hook that calls this.
   const state = useAppStore.getState()
   const isBotWorkspace = (worktree: AgentPaneThread['worktree']): boolean =>
     botOfWorkspace(state, bots, worktree) !== null || isBotGroupWorkspace(state, groups, worktree)
-  return threads.filter((thread) => !isStartedByAnotherParty(thread, isBotWorkspace))
+  return threads.filter((thread) =>
+    onlyMine
+      ? !isStartedByAnotherParty(thread, isBotWorkspace)
+      : !isFinishedThreadStartedByAnotherParty(thread, isBotWorkspace)
+  )
 }
 
-/** The threads left while the filter is on; the same array while it is off, so later memos reuse it. */
+/** The threads left while either filter is on; the same array while both are off, so later memos reuse it. */
 export function useThreadsStartedByMe(threads: AgentPaneThread[]): AgentPaneThread[] {
   const onlyMine = useActivityOnlyMine()
+  const hideFinishedOthers = useActivityHideFinishedOthers()
+  const active = onlyMine || hideFinishedOthers
   // The bot and group catalogs are read only while filtering, so they never re-render the list otherwise.
   const allBots = useSyncExternalStore(
-    onlyMine ? subscribeToBotChanges : subscribeToNothing,
-    onlyMine ? readBots : readNoBots
+    active ? subscribeToBotChanges : subscribeToNothing,
+    active ? readBots : readNoBots
   )
   const allGroups = useSyncExternalStore(
-    onlyMine ? subscribeToBotGroupChanges : subscribeToNothing,
-    onlyMine ? readBotGroups : readNoGroups
+    active ? subscribeToBotGroupChanges : subscribeToNothing,
+    active ? readBotGroups : readNoGroups
   )
   const botsEnabled = useAppStore(selectBotsEnabled)
-  const bots = onlyMine && botsEnabled ? allBots : NO_BOTS
-  const groups = onlyMine && botsEnabled ? allGroups : NO_GROUPS
+  const bots = active && botsEnabled ? allBots : NO_BOTS
+  const groups = active && botsEnabled ? allGroups : NO_GROUPS
   const owners = useMemo(
     (): readonly BotHomeOwner[] => (groups.length === 0 ? bots : [...bots, ...groups]),
     [bots, groups]
@@ -101,10 +112,12 @@ export function useThreadsStartedByMe(threads: AgentPaneThread[]): AgentPaneThre
     selectBotHomeWorkspaceIdsKey(s, statuses, owners)
   )
   return useMemo(() => {
-    if (!onlyMine) {
+    if (!active) {
       return threads
     }
     // The key is an input it never reads: a workspace can move under a home while bots, groups and rows stay.
-    return recomputeOn([homeWorkspaceKey], () => keepThreadsStartedByMe(threads, bots, groups))
-  }, [threads, onlyMine, bots, groups, homeWorkspaceKey])
+    return recomputeOn([homeWorkspaceKey], () =>
+      keepThreadsStartedByMe(threads, bots, groups, onlyMine)
+    )
+  }, [threads, active, onlyMine, bots, groups, homeWorkspaceKey])
 }
