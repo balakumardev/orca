@@ -1,16 +1,15 @@
+import { isPendingCreationInFront } from '@/lib/workspace/creation/worktree-creation-surface'
 import { useAppStore } from '@/store/index'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import type { ActivateAndRevealResult } from '@/lib/workspace/activation/worktree-activation-outcome'
 import { adoptAgentSessionLaunchVerdict } from '@/lib/agent-session/launch/routing/agent-session-launch-plan'
 import type { AgentLaunchRoute } from '@/lib/agent-session/launch/routing/agent-launch-routing'
 import type { WorktreeCreationRequest } from '@/lib/workspace/creation/pending-worktree-creation'
-import { projectPendingStructuredWorktreeRequest } from '@/lib/workspace/creation/pending-worktree-structured-request'
 import { retainWorktreeCreationChatInput } from '@/lib/workspace/creation/worktree-creation-chat-retained-input'
 import { beginStructuredAgentSessionProvisionalLaunch } from '@/lib/agent-session/structured-agent-session-provisional-tab'
 import '@/components/native-chat/composer/focus/use-native-chat-composer-reveal-focus'
 import {
   applyCrossWindowWorktreeChatHandoffInput,
-  resolveStructuredSessionHandoffSource,
   type WorktreeCreationCrossWindowHandoff
 } from '@/lib/workspace/creation/worktree-creation-cross-window-input-sync'
 import {
@@ -18,13 +17,11 @@ import {
   openLayoutRefusedWorktreeTerminalFallback
 } from '@/lib/workspace/creation/worktree-creation-background-mount'
 import {
-  captureNativeChatStagedInput,
   detachNativeChatStagedFiles,
   hasNativeChatStagedFiles
 } from '@/store/native-chat/drafts/native-chat-draft-attachment-staging'
 import { placeCreatedChatBeforeSetup } from '@/lib/workspace/creation/worktree-creation-chat-tab-placement'
-import { capturePendingCreationQueuedChatMessages } from '@/lib/workspace/creation/worktree-creation-queued-chat-messages'
-import { nativeChatComposerHasUserContent } from '@/store/native-chat/attachments/native-chat-pending-attachment-cache'
+import { prepareStructuredWorktreeInput } from './worktree-creation-structured-input'
 import {
   createWorktreeCreationDraftHandoff,
   isWorktreeCreationChatStillVisible,
@@ -78,38 +75,28 @@ export async function launchStructuredWorktreeSession(
       chatHandedOffAt: Date.now()
     })
   }
-  const pending = handoff
-    ? undefined
-    : useAppStore.getState().pendingWorktreeCreations[args.creationId]
-  const request = handoff
-    ? args.request
-    : projectPendingStructuredWorktreeRequest(pending, args.request)
-  const { agent } = request
-  if (!agent) {
+  const prepared = prepareStructuredWorktreeInput({
+    creationId: args.creationId,
+    request: args.request,
+    worktreeId: args.worktreeId,
+    handoff
+  })
+  if (!prepared) {
     return { ...settled, activation, primaryTabId }
   }
-  const promptSkills = handoff?.heldChatSkills ?? pending?.heldChatSkills
-  const { sourceScope, queuedSource } = resolveStructuredSessionHandoffSource(
-    args.creationId,
+  const {
+    pending,
+    request,
     agent,
-    handoff,
-    pending
-  )
-  const queued = capturePendingCreationQueuedChatMessages(sourceScope, queuedSource)
-  const promptAttachments = queued.heldAttachments
-  const prepareInput = captureNativeChatStagedInput(sourceScope, {
-    text: request.launchDraftPrompt ?? request.quickPrompt,
-    attachments: promptAttachments
-  })
-  const needsChat = (): boolean =>
-    Boolean(
-      handoff?.hasPendingChatInput ||
-      promptAttachments?.length ||
-      promptSkills?.length ||
-      queued.count > 0 ||
-      (!handoff && nativeChatComposerHasUserContent(sourceScope)) ||
-      hasNativeChatStagedFiles(sourceScope)
-    )
+    promptSkills,
+    sourceScope,
+    queued,
+    promptAttachments,
+    prepareInput,
+    agentText,
+    needsChat,
+    launchInput
+  } = prepared
   const retainInput = (): WorktreeCreationStructuredSessionResult =>
     retainWorktreeCreationChatInput({
       creationId: args.creationId,
@@ -135,7 +122,7 @@ export async function launchStructuredWorktreeSession(
     ...(request.launchInputs?.chatSessionOptions !== undefined
       ? { chatLaunchOptions: request.launchInputs.chatSessionOptions }
       : {}),
-    prompt: request.launchDraftPrompt ?? request.quickPrompt,
+    prompt: launchInput.text,
     promptAttachments,
     promptSkills,
     ...(hasNativeChatStagedFiles(sourceScope)
@@ -143,8 +130,7 @@ export async function launchStructuredWorktreeSession(
           preparePrompt: async (sessionId, target) =>
             prepareInput.prepare(
               {
-                text: request.launchDraftPrompt ?? request.quickPrompt,
-                attachments: promptAttachments,
+                ...launchInput,
                 skills: promptSkills
               },
               {
@@ -167,7 +153,8 @@ export async function launchStructuredWorktreeSession(
     args.creationId,
     request,
     abandoned,
-    revealAbandoned
+    revealAbandoned,
+    (state) => state.activeView === 'terminal' && isPendingCreationInFront(state, args.creationId)
   )
   const handOffDraft = createWorktreeCreationDraftHandoff(args, handoff, {
     sourceScope,
@@ -196,9 +183,9 @@ export async function launchStructuredWorktreeSession(
         : {
             onHostDeclined: (host) =>
               openBackgroundDeclinedTerminal(
-                { ...args, request },
+                { ...args, request: { ...request, quickPrompt: agentText(request.quickPrompt) } },
                 host,
-                pending?.heldChatMessage,
+                pending?.heldChatMessage && agentText(pending.heldChatMessage),
                 abandoned.signal
               )
           }),
@@ -248,7 +235,8 @@ export async function launchStructuredWorktreeSession(
         (!layoutRefused && launch.tab === null && (await launch.settlement).kind === 'terminal')
     }
     const stillVisible = (): boolean =>
-      isWorktreeCreationChatStillVisible(activation, args.creationId, request)
+      isWorktreeCreationChatStillVisible(activation, args.creationId, request) &&
+      isPendingCreationInFront(useAppStore.getState(), args.creationId)
     if (
       launch &&
       args.shouldActivateOnCompletion &&

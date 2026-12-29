@@ -8,7 +8,13 @@ import { parseAgentStatusPaneIdentity } from '../../../../../shared/agent-status
 import type { ActivityLiveAgentSnapshot } from '../threads/activity-thread-types'
 import { resolvePaneBuild, type ActivityEventBuildCache } from './activity-event-build-cache'
 import type { BuildActivityEventsArgs } from './activity-event-builder'
-import type { ActivityEventOwner, ActivityTabContext } from './activity-event-builder-context'
+import type { ActivityTabHostIndex } from '@/lib/workspace/activity/activity-tab-hosts'
+import type { Translate } from '@/i18n/use-translate'
+import {
+  resolveActivityEventOwner,
+  type ActivityEventOwner,
+  type ActivityTabContext
+} from './activity-event-builder-context'
 import { resolvePanePresenceAgent } from './activity-pane-presence-evidence'
 import { isSettledAgentRow } from './activity-terminal-presence-inputs'
 
@@ -19,9 +25,20 @@ export function appendActivityAgentPresence(context: {
   seenCacheKeys: Set<string> | null
   tabContext: Map<string, ActivityTabContext>
   liveAgentByPaneKey: Record<string, ActivityLiveAgentSnapshot>
-  resolveOwner: (tab: ActivityTabContext, entry: AgentStatusEntry) => ActivityEventOwner
+  tabHostIndex: ActivityTabHostIndex
+  ownerCache: Map<string, ActivityEventOwner>
+  t: Translate | undefined
 }): void {
-  const { args, cache, seenCacheKeys, tabContext, liveAgentByPaneKey, resolveOwner } = context
+  const {
+    args,
+    cache,
+    seenCacheKeys,
+    tabContext,
+    liveAgentByPaneKey,
+    tabHostIndex,
+    ownerCache,
+    t
+  } = context
   const statuses = args.agentStatusByPaneKey
   const structuredTabs = args.structuredTabs
     ? structuredTabsByPaneKey(args.structuredTabs)
@@ -81,7 +98,15 @@ export function appendActivityAgentPresence(context: {
           tabId: tabEntry.tab.id,
           worktreeId: tabEntry.worktreeId
         }
-    const owner = resolveOwner(tabEntry, presenceEntry)
+    const owner = resolveActivityEventOwner(
+      args,
+      tabEntry,
+      presenceEntry,
+      tabEntry.tab.ptyId,
+      tabHostIndex,
+      ownerCache,
+      t
+    )
     const cacheKey = `presence:${paneKey}`
     presenceKeys.add(cacheKey)
     const { live } = resolvePaneBuild(

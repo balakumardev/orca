@@ -222,6 +222,10 @@ async function openDesktopStructuredSessionWhileCurrent(
         ? selectPairedOpenRedirect(answer, owner, options.pairedServer)
         : undefined
       if (!redirect) {
+        // Another desktop window owns the chat and already shows it; this one has nothing to reveal.
+        if (answer.kind === 'opened' && answer.tab.inOwnerWindow) {
+          return
+        }
         presentDesktopStructuredSession(
           answer,
           source,

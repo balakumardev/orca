@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import { getDefaultPersistedState } from '../../shared/orca-profiles/constants'
 import { Store } from '../persistence/loading-store/store'
 import { ProfileStateSqliteAuthority } from '../persistence/profile-state/profile-state-sqlite-authority'
+import { noClientBrowserPages } from '../runtime/rpc/testing/no-client-browser-pages.test-fixtures'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { loadAllRpcMethods } from '../runtime/rpc/methods/rpc-method-registry'
@@ -54,7 +55,8 @@ it('discovers from the persisted host catalog and resolves only its still-untrac
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Folder RPC dispatch only needs these runtime methods; discovery uses the real reopened store.
   const runtime = {
     getRuntimeId: () => 'folder-search-host',
-    requireStore: () => store
+    requireStore: () => store,
+    parts: { browser: noClientBrowserPages }
   } as unknown as OrcaRuntimeService
   const dispatcher = new RpcDispatcher({
     runtime,

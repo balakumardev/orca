@@ -75,6 +75,7 @@ const NOOP_WARP_THEMES: UseWarpThemeImportReturn = {
 
 describe('TerminalAppearanceSection remote host scoping', () => {
   beforeEach(() => {
+    vi.stubGlobal('api', { app: { onAutomaticUnload: () => () => {} } })
     callRuntimeRpcMock.mockReset()
     useAppStore.setState({
       settingsSearchQuery: '',
@@ -102,6 +103,7 @@ describe('TerminalAppearanceSection remote host scoping', () => {
 
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
   })
 
   it('reads and updates the selected remote host without touching local settings', async () => {

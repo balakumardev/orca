@@ -89,7 +89,7 @@ it('lets only a person at a paired desktop app change the settings that limit ag
   // Pin the start state `before` names: the fork's new-profile defaults turn agent skill sharing on.
   store.updateSettings({ artifactSharingEnabled: false, agentSkillSharingEnabled: false })
   const runtime = new OrcaRuntimeService(store)
-  runtime.artifacts.setService(
+  runtime.parts.commands.artifacts.setService(
     new ArtifactCloudService(directory, () => store.getSettings().artifactSharingEnabled === true)
   )
   runtime.setSkillCloudService(new SkillCloudService(directory))

@@ -9,7 +9,7 @@ import {
 import {
   UpdaterCheckParams,
   UpdaterInstallParams
-} from '../../../../../shared/rpc-contract/updater/updater-params'
+} from '#shared/rpc-contract/updater/updater-params'
 import { readUpdateRestartImpact } from '../../../hosts/management/update-restart-impact'
 
 export const UPDATER_METHODS = [

@@ -79,8 +79,12 @@ describe('bot-finished-run-cleanup', () => {
       getOrchestrationDb: () => d,
       getExistingOrchestrationDb: () => d,
       listAutomations: () => automations,
-      chatTabPeople: () => ['owner'],
-      teammateChatTabSessionIds: () => new Set<string>(),
+      parts: {
+        chats: {
+          chatTabPeople: () => ['owner'],
+          teammateChatTabSessionIds: () => new Set<string>()
+        }
+      },
       botItems: {
         existingStore: async () => asyncItemsRemote(store),
         itemWrites

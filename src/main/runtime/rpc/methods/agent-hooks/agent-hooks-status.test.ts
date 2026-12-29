@@ -13,6 +13,7 @@ import { readManagedHostAgentHookStatuses } from '../../../environments/managed-
 import { AGENT_HOOK_METHODS } from './agent-hooks'
 import { STATUS_METHODS } from '../host-management/status'
 import { OrcaRuntimeService } from '../../../orca-runtime'
+import { noClientBrowserPages } from '../../testing/no-client-browser-pages.test-fixtures'
 import { OrcaRuntimeRpcServer } from '../../server/runtime-rpc'
 import { addEnvironmentFromPairingCode } from '../../../../../shared/remote-runtime/host-store/runtime-environment-store'
 import { writeRuntimeEnvironmentSidecarEntry } from '../../../../../shared/remote-runtime/host-store/runtime-environment-sidecar'
@@ -42,14 +43,20 @@ function stubSettingsStore(settings: Partial<GlobalSettings>): TestRuntimeStore 
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test passes minimal settings store to OrcaRuntimeService.
   const fullSettings = settings as GlobalSettings
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test passes minimal settings store to OrcaRuntimeService.
-  return {
+  const store = {
     getSettings: () => fullSettings,
     getWorkspaceSession: () => undefined,
     getWorkspaceSessions: () => ({}),
     getRepos: () => [],
     getAllWorktreeMeta: () => ({}),
-    parts: { mobileTabSelections: { getMobileClientTabSelections: () => undefined } }
+    getWorkspaceSessionHostIds: () => [],
+    getBots: () => [],
+    parts: {
+      mobileTabSelections: { getMobileClientTabSelections: () => undefined },
+      browser: noClientBrowserPages
+    }
   } as unknown as TestRuntimeStore
+  return { ...store, requireStore: () => store } as unknown as TestRuntimeStore
 }
 
 describe('agentHooks.status across managed SSH hosts (#27399)', () => {

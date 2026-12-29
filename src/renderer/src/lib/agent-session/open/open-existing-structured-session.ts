@@ -30,6 +30,7 @@ import {
 import { pairedBotThreadRecovery } from './paired-bot-thread-recovery'
 import { historyChatOpenKey, watchChatOpenIntent } from './chat-open-intent'
 import { executeDesktopStructuredSession } from './execute-desktop-structured-session'
+import { withOwnerWindowHandling } from './open-existing-structured-session-owner-window'
 import { withChatOpenPickFence } from './chat-open-still-wanted'
 
 type RevealArgs = Parameters<typeof revealStructuredSession>[0]
@@ -40,7 +41,9 @@ type RefreshOptions = StructuredSessionInventoryReadOptions & {
 }
 
 export type StructuredSessionOpenAdapterDeps = {
-  activate: typeof activateStructuredAgentSessionById
+  activate: (
+    args: Parameters<typeof activateStructuredAgentSessionById>[0]
+  ) => boolean | Promise<boolean>
   locate?: StructuredSessionOpenDeps['locate']
   tabs: (
     target: { sessionId: string; worktreeId: string },
@@ -216,7 +219,7 @@ export async function openDesktopStructuredSessionInteraction(
       ? executeDesktopStructuredSession(
           source,
           owner,
-          { ...deps, current: authority.current },
+          withOwnerWindowHandling({ ...deps, current: authority.current }, owner),
           authority,
           options,
           transportAuthority

@@ -207,6 +207,16 @@ export function patchActivityTabIndexes(
   return { changedTabIds, hostsChanged }
 }
 
+export function activityPresenceOwner(
+  args: BuildActivityEventsArgs,
+  tabHostIndex: ActivityTabHostIndex,
+  ownerCache: Map<string, ActivityEventOwner>,
+  t: Translate | undefined
+): (context: ActivityTabContext, entry: AgentStatusEntry) => ActivityEventOwner {
+  return (context, entry) =>
+    resolveActivityEventOwner(args, context, entry, context.tab.ptyId, tabHostIndex, ownerCache, t)
+}
+
 export function resolveActivityEventOwner(
   args: BuildActivityEventsArgs,
   context: ActivityTabContext,
