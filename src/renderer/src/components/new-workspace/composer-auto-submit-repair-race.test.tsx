@@ -13,7 +13,7 @@ import {
   replaceProjectCreateRuntime,
   seedHostCollisionProjects
 } from '../worktree-jump/worktree-jump-palette-project-create-test-fixtures'
-import NewWorkspaceComposerModal from './composer/NewWorkspaceComposerModal'
+import NewWorkspaceComposerModal from '../../app-shell/workspace-creation/NewWorkspaceComposerModal'
 
 // Presentation is irrelevant to the modal's real auto-submit and creation flow.
 vi.mock('./composer/NewWorkspaceComposerCard', () => ({ default: () => null }))

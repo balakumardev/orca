@@ -7,6 +7,7 @@ import {
   watchCreationChatHost,
   worktreeCreationChatTargetError
 } from './worktree-creation-chat-authority'
+import { isPendingCreationInFront } from './worktree-creation-surface'
 
 /** The saved chat authority for a creation request; a retry must confirm it is still current. */
 export function isWorktreeCreationChatTargetCurrent(request: WorktreeCreationRequest): boolean {
@@ -72,6 +73,6 @@ export function isWorktreeCreationChatStillVisible(
     !activation &&
     isWorktreeCreationChatTargetCurrent(request) &&
     state.activeView === 'terminal' &&
-    state.activePendingCreationId === creationId
+    isPendingCreationInFront(state, creationId)
   )
 }

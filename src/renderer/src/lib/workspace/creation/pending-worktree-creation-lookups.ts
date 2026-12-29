@@ -29,8 +29,7 @@ export function findPendingLinkedWorkItemCreationId(
     return null
   }
   const hostId = request.workspaceRunContext?.hostId ?? null
-  const match = Object.values(pendingCreations).find((entry) => {
-    const pending = entry.request
+  const match = Object.values(pendingCreations).find(({ request: pending }) => {
     return (
       pending.repoId === request.repoId &&
       pending.linkedIssue === request.linkedIssue &&

@@ -2,16 +2,20 @@ import type { CSSProperties } from 'react'
 import { defaultRangeExtractor, type Range, type VirtualItem } from '@tanstack/react-virtual'
 import { PINNED_GROUP_KEY } from '../../../../../../shared/sidebar-list/sections/group-keys'
 import { isProjectTodosSlotRow, type RenderRow } from '../listing/render-row'
-
-export const GROUP_HEADER_ROW_HEIGHT = 28
-// Why: HostSectionHeader wraps its h-8 (32px) card in pt-1 (4px), so the row is 36px.
-export const HOST_HEADER_ROW_HEIGHT = 36
-export const WORKTREE_SIDEBAR_VIRTUAL_ROW_GAP = 0
-const SECONDARY_GROUP_HEADER_TOP_MARGIN = 4
-const IMPORTED_WORKTREES_LINE_ROW_HEIGHT = 36
-const PENDING_CREATION_ROW_HEIGHT = 56
-const FOLDER_WORKSPACE_ROW_HEIGHT = 64
-const PROJECT_WINDOW_MARKER_ROW_HEIGHT = 36
+import {
+  FOLDER_WORKSPACE_ROW_HEIGHT,
+  GROUP_HEADER_ROW_HEIGHT,
+  HOST_HEADER_ROW_HEIGHT,
+  IMPORTED_WORKTREES_LINE_ROW_HEIGHT,
+  PENDING_CREATION_ROW_HEIGHT,
+  PROJECT_WINDOW_MARKER_ROW_HEIGHT,
+  SECONDARY_GROUP_HEADER_TOP_MARGIN
+} from './worktree-virtual-row-heights'
+export {
+  GROUP_HEADER_ROW_HEIGHT,
+  HOST_HEADER_ROW_HEIGHT,
+  WORKTREE_SIDEBAR_VIRTUAL_ROW_GAP
+} from './worktree-virtual-row-heights'
 
 export function shouldUseHeaderTopSpacing(args: {
   rows: readonly RenderRow[]
@@ -94,28 +98,7 @@ export function getWorktreeVirtualRowTransform(start: number, previewOffset: num
   return previewOffset === 0 ? base : `${base} translateY(${previewOffset}px)`
 }
 
-type VirtualRowElementCache<TElement extends Element> = {
-  elementsCache: Map<unknown, TElement>
-  measureElement: (node: TElement | null) => void
-}
-
-export function pruneStaleVirtualRowElementCache<TElement extends Element>({
-  activeRowKeys,
-  virtualizer
-}: {
-  activeRowKeys: Pick<ReadonlySet<string>, 'has'>
-  virtualizer: VirtualRowElementCache<TElement>
-}): void {
-  virtualizer.measureElement(null)
-  for (const [key, element] of virtualizer.elementsCache) {
-    const rowKey = String(key)
-    if (activeRowKeys.has(rowKey) || element.isConnected) {
-      continue
-    }
-    // Drop disconnected measured nodes after TanStack cleanup so their React fibers cannot retain old card scopes.
-    virtualizer.elementsCache.delete(key)
-  }
-}
+export { pruneStaleVirtualRowElementCache } from './worktree-virtual-row-element-cache'
 
 export function getStickyHeaderIndexes(rows: readonly RenderRow[]): number[] {
   const indexes: number[] = []
@@ -148,12 +131,15 @@ export type ActiveStickyIndexes = {
 
 // Why: a scroll-driven animation (main.css) pushes the pinned header out on the compositor, with no per-scroll JS or React render.
 export function getStickyHeaderRowProps(
-  item: Pick<VirtualItem, 'start' | 'size'>,
+  item: Pick<VirtualItem, 'start' | 'size' | 'end'>,
   pinned: boolean,
-  push: StickyPushRange | null
+  push: StickyPushRange | null,
+  /** Lower edge of the lowest pinned header, where rows fade as they pass under it; null when another pins below. */
+  pinnedBottom: number | null
 ): Record<`data-worktree-virtual-row-${'start' | 'size'}`, number> & {
   style?: CSSProperties
   'data-worktree-sticky-push'?: ''
+  'data-worktree-sticky-fade'?: ''
 } {
   const slot = {
     'data-worktree-virtual-row-start': item.start,
@@ -162,14 +148,21 @@ export function getStickyHeaderRowProps(
   if (!pinned) {
     return { ...slot, style: { transform: getVirtualRowTransform(item.start) } }
   }
-  if (!push) {
-    return slot
-  }
   const style: CSSProperties & Record<`--${string}`, string> = {
-    '--worktree-sticky-push-range': `${push.start}px ${push.end}px`,
-    '--worktree-sticky-push': `${push.start - push.end}px`
+    ...(push && {
+      '--worktree-sticky-push-range': `${push.start}px ${push.end}px`,
+      '--worktree-sticky-push': `${push.start - push.end}px`
+    }),
+    ...(pinnedBottom !== null && {
+      '--worktree-sticky-fade-start': `${item.end - pinnedBottom}px`
+    })
   }
-  return { ...slot, style, 'data-worktree-sticky-push': '' }
+  return {
+    ...slot,
+    style,
+    ...(push && { 'data-worktree-sticky-push': '' }),
+    ...(pinnedBottom !== null && { 'data-worktree-sticky-fade': '' })
+  }
 }
 
 const getHostStickyIndexes = (rows: readonly RenderRow[], sticky: readonly number[]): number[] =>

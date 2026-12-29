@@ -1,3 +1,4 @@
+import { showsThreadListOnly } from '#shared/settings/unified-sidebar-view'
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -50,18 +51,28 @@ const SidebarHeader = React.memo(function SidebarHeader({
     scopedWindow ? 'workspaces' : (sidebarBody ?? 'workspaces')
   )
   const groupBy = useAppStoreKey('groupBy')
+  const unified = useAppStoreKey(
+    'settings',
+    (settings) => !scopedWindow && settings?.experimentalUnifiedSidebar === true
+  )
+  const threadListOnly = useAppStoreKey(
+    'settings',
+    (settings) => !scopedWindow && showsThreadListOnly(settings)
+  )
+  const agentsViewActive = (!unified || activityInbox) && sidebarBody === 'agents'
   const projectsCollapsed = useAppStoreKey(
     'collapsedGroups',
     (collapsedGroups) => collapsible && collapsedGroups.has(PROJECTS_SECTION_GROUP_KEY)
   )
   const toggleCollapsedGroup = appStoreActions.toggleCollapsedGroup
-  const agentsViewActive = sidebarBody === 'agents'
   const inboxShowing = !scopedWindow && activityInbox && agentsViewActive
   const sidebarTitle = inboxShowing
     ? t('appRail.activity', 'Activity')
-    : scopedWindow && groupBy !== 'repo'
-      ? t('dashboard.sidebar.workspaces', 'Workspaces')
-      : t('dashboard.sidebar.projects', 'Projects')
+    : threadListOnly
+      ? t('threads.title', 'Threads')
+      : scopedWindow && groupBy !== 'repo'
+        ? t('dashboard.sidebar.workspaces', 'Workspaces')
+        : t('dashboard.sidebar.projects', 'Projects')
 
   const fold = collapsible
     ? {
@@ -111,6 +122,9 @@ const SidebarHeader = React.memo(function SidebarHeader({
           activityOptionsTarget={activityOptionsTarget}
           projectScoped={projectScoped}
           windowScoped={scopedWindow}
+          createInSearchRow={unified}
+          threadListOnly={threadListOnly}
+          folded={projectsCollapsed}
         />
       }
     />

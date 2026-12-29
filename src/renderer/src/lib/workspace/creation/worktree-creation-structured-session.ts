@@ -1,29 +1,35 @@
 import { useAppStore } from '@/store/index'
+import type {
+  LaunchStructuredWorktreeSessionArgs,
+  WorktreeCreationStructuredSessionResult
+} from './worktree-creation-structured-session-types'
+export type { WorktreeCreationStructuredSessionResult } from './worktree-creation-structured-session-types'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
-import type { ActivateAndRevealResult } from '@/lib/workspace/activation/worktree-activation-outcome'
 import { adoptAgentSessionLaunchVerdict } from '@/lib/agent-session/launch/routing/agent-session-launch-plan'
-import type { AgentLaunchRoute } from '@/lib/agent-session/launch/routing/agent-launch-routing'
-import type { WorktreeCreationRequest } from '@/lib/workspace/creation/pending-worktree-creation'
+import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { projectPendingStructuredWorktreeRequest } from '@/lib/workspace/creation/pending-worktree-structured-request'
 import { retainWorktreeCreationChatInput } from '@/lib/workspace/creation/worktree-creation-chat-retained-input'
 import { beginStructuredAgentSessionProvisionalLaunch } from '@/lib/agent-session/structured-agent-session-provisional-tab'
 import '@/components/native-chat/composer/focus/use-native-chat-composer-reveal-focus'
 import {
   applyCrossWindowWorktreeChatHandoffInput,
-  resolveStructuredSessionHandoffSource,
-  type WorktreeCreationCrossWindowHandoff
+  resolveStructuredSessionHandoffSource
 } from '@/lib/workspace/creation/worktree-creation-cross-window-input-sync'
 import {
   openBackgroundDeclinedTerminal,
   openLayoutRefusedWorktreeTerminalFallback
 } from '@/lib/workspace/creation/worktree-creation-background-mount'
 import {
+  holdNativeChatStagedInput,
   captureNativeChatStagedInput,
   detachNativeChatStagedFiles,
   hasNativeChatStagedFiles
 } from '@/store/native-chat/drafts/native-chat-draft-attachment-staging'
 import { placeCreatedChatBeforeSetup } from '@/lib/workspace/creation/worktree-creation-chat-tab-placement'
-import { capturePendingCreationQueuedChatMessages } from '@/lib/workspace/creation/worktree-creation-queued-chat-messages'
+import {
+  batchPendingChatMessages,
+  capturePendingCreationQueuedChatMessages
+} from '@/lib/workspace/creation/worktree-creation-queued-chat-messages'
 import { nativeChatComposerHasUserContent } from '@/store/native-chat/attachments/native-chat-pending-attachment-cache'
 import {
   createWorktreeCreationDraftHandoff,
@@ -31,28 +37,6 @@ import {
   isWorktreeCreationChatTargetCurrent,
   watchCreationChatHostUnlessHandoff
 } from './worktree-creation-chat-session-guard'
-
-export type WorktreeCreationStructuredSessionResult = {
-  accepted: boolean
-  cancelled: boolean
-  retainedInput?: true
-  activation: ActivateAndRevealResult | false
-  primaryTabId: string | null
-}
-
-type LaunchStructuredWorktreeSessionArgs = {
-  creationId: string
-  request: WorktreeCreationRequest
-  /** Required: a non-structured route opens no session here, so the caller must have gated on it. */
-  agentLaunchRoute: AgentLaunchRoute
-  worktreeId: string
-  shouldActivateOnCompletion: boolean
-  activation: ActivateAndRevealResult | false
-  primaryTabId: string | null
-  /** The Setup tab this create opened. */
-  setupTabId?: string
-  crossWindowHandoff?: WorktreeCreationCrossWindowHandoff
-}
 
 export async function launchStructuredWorktreeSession(
   args: LaunchStructuredWorktreeSessionArgs
@@ -78,9 +62,10 @@ export async function launchStructuredWorktreeSession(
       chatHandedOffAt: Date.now()
     })
   }
-  const pending = handoff
+  const frozen = handoff
     ? undefined
     : useAppStore.getState().pendingWorktreeCreations[args.creationId]
+  const pending = batchPendingChatMessages(frozen)
   const request = handoff
     ? args.request
     : projectPendingStructuredWorktreeRequest(pending, args.request)
@@ -97,16 +82,29 @@ export async function launchStructuredWorktreeSession(
   )
   const queued = capturePendingCreationQueuedChatMessages(sourceScope, queuedSource)
   const promptAttachments = queued.heldAttachments
-  const prepareInput = captureNativeChatStagedInput(sourceScope, {
+  const promptInput = {
     text: request.launchDraftPrompt ?? request.quickPrompt,
     attachments: promptAttachments
-  })
+  }
+  if (pending !== frozen) {
+    // Replace the individual file holds so settling the batch releases them all.
+    holdNativeChatStagedInput(sourceScope, promptInput)
+  }
+  const prepareInput = captureNativeChatStagedInput(sourceScope, promptInput)
+  const pairedServerId = runtimeEnvironmentIdOrLocalUnlessTwin(
+    useAppStore.getState(),
+    args.worktreeId
+  )
+  // A paired server's text keeps its quotes until upload, so a returned message still names its files.
+  const agentText = (text: string): string =>
+    pairedServerId ? text : prepareInput.localInput({ text }).text
+  const launchInput = { ...promptInput, text: agentText(promptInput.text) }
   const needsChat = (): boolean =>
     Boolean(
       handoff?.hasPendingChatInput ||
       promptAttachments?.length ||
       promptSkills?.length ||
-      queued.count > 0 ||
+      frozen?.queuedChatMessages?.length ||
       (!handoff && nativeChatComposerHasUserContent(sourceScope)) ||
       hasNativeChatStagedFiles(sourceScope)
     )
@@ -135,7 +133,7 @@ export async function launchStructuredWorktreeSession(
     ...(request.launchInputs?.chatSessionOptions !== undefined
       ? { chatLaunchOptions: request.launchInputs.chatSessionOptions }
       : {}),
-    prompt: request.launchDraftPrompt ?? request.quickPrompt,
+    prompt: launchInput.text,
     promptAttachments,
     promptSkills,
     ...(hasNativeChatStagedFiles(sourceScope)
@@ -143,8 +141,7 @@ export async function launchStructuredWorktreeSession(
           preparePrompt: async (sessionId, target) =>
             prepareInput.prepare(
               {
-                text: request.launchDraftPrompt ?? request.quickPrompt,
-                attachments: promptAttachments,
+                ...launchInput,
                 skills: promptSkills
               },
               {
@@ -196,9 +193,9 @@ export async function launchStructuredWorktreeSession(
         : {
             onHostDeclined: (host) =>
               openBackgroundDeclinedTerminal(
-                { ...args, request },
+                { ...args, request: { ...request, quickPrompt: agentText(request.quickPrompt) } },
                 host,
-                pending?.heldChatMessage,
+                pending?.heldChatMessage && agentText(pending.heldChatMessage),
                 abandoned.signal
               )
           }),

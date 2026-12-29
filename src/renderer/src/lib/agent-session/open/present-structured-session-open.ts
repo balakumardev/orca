@@ -77,6 +77,9 @@ export function presentDesktopStructuredSession(
   targetGuard?: RuntimeTargetGuard
 ): void {
   if (result.kind === 'opened') {
+    if (result.tab.inOwnerWindow) {
+      return
+    }
     const workspace = result.target.worktreeId
     const state = useAppStore.getState()
     // Settings, another page or a creation sheet may cover the chat's own workspace; its tab is selected but not shown.

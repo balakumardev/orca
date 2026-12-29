@@ -152,6 +152,10 @@ export class UpdaterSetup extends UpdaterSetupForkBase {
     this.updater.quitTimeInstall.applyTeamPolicy()
   }
 
+  recordInstallOnQuit(): Promise<void> {
+    return this.updater.quitTimeInstall.recordInstallOnQuit()
+  }
+
   isQuittingForUpdate(): boolean {
     return this.updater.handoff.isQuittingForUpdate
   }

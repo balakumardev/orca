@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from 'node:fs'
+import { globSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { availableParallelism } from 'node:os'
 import { posix, resolve } from 'node:path'
@@ -24,6 +24,10 @@ import { selectedUnitFiles } from './scripts/test-runtime/execution-policy/vites
 import { createWorkspaceSourceResolver } from './scripts/workspace/source-exports/workspace-source-exports.mjs'
 import { moduleCacheResolutionKey } from './scripts/test-runtime/module-cache/vitest-module-cache-resolution-key.ts'
 import { vitestReactCompiler } from './build-plugins/vitest-react-compiler.ts'
+import {
+  localeCatalogTestAssetsPlugin,
+  refuseRawVitest
+} from '../src/shared/testing/vitest-config-locale-assets'
 
 const selectedFiles = selectedUnitFiles()
 const nodeRuntimePaths = process.versions.bun ? getNodeRuntimeInclude({ files: selectedFiles }) : []
@@ -108,42 +112,7 @@ const transforms = {
     } satisfies Plugin,
     ...(moduleCachePath ? [moduleCacheResolutionKey()] : []),
     ...vitestReactCompiler(),
-    {
-      // Unit tests have no asset server; retain real catalog parsing through fetch(data:).
-      name: 'locale-catalog-test-assets',
-      enforce: 'pre' as const,
-      load(id: string) {
-        const normalized = normalizePath(id)
-        if (normalized.endsWith('/@pierre/highlights/dist/highlights.wasm?url')) {
-          const wasm = readFileSync(id.slice(0, -4)).toString('base64')
-          return `export default ${JSON.stringify(`data:application/wasm;base64,${wasm}`)}`
-        }
-        if (/\/@vscode\/tree-sitter-wasm\/wasm\/[A-Za-z0-9_-]+\.wasm\?url$/.test(normalized)) {
-          const fileName = normalized.slice(normalized.lastIndexOf('/') + 1, -4)
-          return [
-            `import { createRequire } from 'node:module'`,
-            `const require = createRequire(import.meta.url)`,
-            `export default require.resolve(${JSON.stringify(`@vscode/tree-sitter-wasm/wasm/${fileName}`)})`
-          ].join('\n')
-        }
-        if (/\/i18n\/locales\/[A-Za-z-]+\.json\?url$/.test(id)) {
-          const catalog = readFileSync(id.slice(0, -4)).toString('base64')
-          return `export default ${JSON.stringify(`data:application/json;base64,${catalog}`)}`
-        }
-        // Main reads `?asset` catalogs from disk; emit no absolute path so cached transforms stay relocatable.
-        const asset = /[\\/]i18n[\\/]locales[\\/]([A-Za-z-]+\.json)\?asset$/.exec(id)
-        if (asset) {
-          const file = JSON.stringify(asset[1])
-          return [
-            `import { join } from 'node:path'`,
-            `import { fileURLToPath } from 'node:url'`,
-            `const url = new URL(${JSON.stringify(`./${asset[1]}`)}, import.meta.url)`,
-            `export default url.protocol === 'file:' ? fileURLToPath(url) : join(process.cwd(), 'src/renderer/src/i18n/locales', ${file})`
-          ].join('\n')
-        }
-        return null
-      }
-    }
+    localeCatalogTestAssetsPlugin
   ],
   define: {
     ORCA_FEATURE_WALL_ENABLED: 'true',
@@ -248,6 +217,7 @@ export const vitestBaseConfig: ViteUserConfig = {
 }
 
 export default defineConfig(() => {
+  refuseRawVitest()
   // Files whose state the per-file reset can undo share one worker's module cache instead of
   // re-importing thousands of modules each. ORCA_VITEST_ISOLATE_EVERY_FILE=1 turns it off.
   // Windows workers that keep native addons (process tree, ConPTY) across files die of heap

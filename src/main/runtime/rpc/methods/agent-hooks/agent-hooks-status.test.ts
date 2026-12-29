@@ -47,6 +47,7 @@ function stubSettingsStore(settings: Partial<GlobalSettings>): TestRuntimeStore 
     getWorkspaceSession: () => undefined,
     getWorkspaceSessions: () => ({}),
     getRepos: () => [],
+    getBots: () => [],
     getAllWorktreeMeta: () => ({}),
     parts: { mobileTabSelections: { getMobileClientTabSelections: () => undefined } }
   } as unknown as TestRuntimeStore

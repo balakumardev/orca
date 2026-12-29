@@ -1,4 +1,6 @@
 import * as chatSettings from './web-native-chat-settings'
+import { writeStoredSettings } from './web-preferences-stored-settings-writer'
+export { writeStoredSettings }
 import type { PreloadApi } from '../../../../../preload/api-types'
 import { getDefaultProfileSettings } from '../../../../../shared/orca-profiles/constants'
 import { normalizeWorktreeVisibilityDefaults } from '../../../../../shared/worktree/visibility/external-worktree-visibility'
@@ -20,7 +22,6 @@ import {
 import { zcodePlanSiteOwner, settingsForZcodePlanSiteOwner } from './web-zcode-plan-site'
 import * as cardPreferences from '../workspaces/web-worktree-card-style-sync'
 import { seedBrowserCohortDefaults } from './web-defaults-cohort'
-import { republishWebKeybindingsForSettings } from '../keybindings/web-keybindings-api'
 import { SETTINGS_STORAGE_KEY, UI_STORAGE_KEY, readJson, writeJson } from '../web-storage'
 
 let skillsPageOwner: string | null = null
@@ -35,6 +36,10 @@ export function getStoredSettings(): GlobalSettings {
   const hasStoredSettings = prefNorm.isStoredSettingsObject(rawStoredSettings)
   const stored = readJson<Partial<GlobalSettings>>(SETTINGS_STORAGE_KEY, {})
   const migratedStored = prefNorm.migrateStoredWebSettings(stored)
+  if (typeof migratedStored.terminalEqualizeSplitsNoticePending !== 'boolean') {
+    migratedStored.terminalEqualizeSplitsNoticePending =
+      hasStoredSettings && stored.terminalEqualizeSplits === undefined
+  }
   seedBrowserCohortDefaults(migratedStored, rawStoredSettings)
   delete migratedStored.nativeChatAutoContinueAfterUsageLimit
   if (
@@ -59,6 +64,8 @@ export function getStoredSettings(): GlobalSettings {
       stored.showMobileButton !== migratedStored.showMobileButton ||
       stored.experimentalWorktreeCardV2 !== migratedStored.experimentalWorktreeCardV2 ||
       stored.worktreeCardStyleInSettings !== migratedStored.worktreeCardStyleInSettings ||
+      stored.terminalEqualizeSplitsNoticePending !==
+        migratedStored.terminalEqualizeSplitsNoticePending ||
       stored.nativeChatComposerDetails !== migratedStored.nativeChatComposerDetails ||
       stored.nativeChatMarkNewMessages !== migratedStored.nativeChatMarkNewMessages ||
       prefNorm.needsChatUiChoiceCarry(stored) ||
@@ -89,25 +96,6 @@ export function getStoredSettings(): GlobalSettings {
   delete settings.zcodePlanSite
   settings.floatingTerminalEnabled = false // A browser tab cannot host it, whatever was stored (#40268).
   return settings
-}
-
-export function writeStoredSettings(
-  settings: GlobalSettings,
-  explicitActiveRuntimeEnvironmentId?: string | null
-): void {
-  const stored = readJson<Partial<GlobalSettings>>(SETTINGS_STORAGE_KEY, {})
-  const durable = prefNorm.retainOriginalWebChatSetting(settings, stored)
-  delete durable.nativeChatAutoContinueAfterUsageLimit
-  delete durable.skillsPageAvailable
-  if (explicitActiveRuntimeEnvironmentId !== undefined) {
-    durable.activeRuntimeEnvironmentId = explicitActiveRuntimeEnvironmentId
-  } else if (Object.hasOwn(stored, 'activeRuntimeEnvironmentId')) {
-    durable.activeRuntimeEnvironmentId = stored.activeRuntimeEnvironmentId ?? null
-  } else {
-    delete durable.activeRuntimeEnvironmentId
-  }
-  writeJson(SETTINGS_STORAGE_KEY, durable)
-  republishWebKeybindingsForSettings(durable)
 }
 
 function settleRuntimeSettings(patch: Partial<GlobalSettings>): GlobalSettings {

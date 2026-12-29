@@ -1,4 +1,5 @@
 import type { AcceptedAgentStatuses } from '@/store/slices/agent-status/status-ownership/accepted-agent-statuses'
+import { hasOwnEntry } from './activity-event-record-entry'
 import {
   getStructuredAgentSessionTabsByPaneKey,
   structuredTabsByPaneKey,
@@ -53,18 +54,6 @@ import type { Translate } from '@/i18n/use-translate'
 import { hasLoadedChatReadMarkAliases } from '@/store/slices/agent-status/structured-sessions/chat-read-mark-aliases'
 
 const EMPTY_PTY_IDS_BY_TAB_ID: Record<string, string[]> = {}
-
-function hasOwnEntry(record: Record<string, unknown> | undefined): boolean {
-  if (!record) {
-    return false
-  }
-  for (const key in record) {
-    if (Object.hasOwn(record, key)) {
-      return true
-    }
-  }
-  return false
-}
 
 export type BuildActivityEventsArgs = {
   chatNames: StructuredChatTabNames
@@ -128,6 +117,34 @@ function withIncrementalPresence(
   return { ...result, output: { ...result.output, liveAgentByPaneKey } }
 }
 
+export function activityPaneContext(
+  args: BuildActivityEventsArgs,
+  cache?: ActivityEventBuildCache,
+  t?: Translate
+) {
+  const { indexes: tabIndexes, changedTabIds } = resolveActivityTabIndexes(args, cache)
+  const { context: tabContext, hosts: tabHostIndex } = tabIndexes
+  const owners = resolveActivityOwnerCache(args, tabIndexes, cache, t)
+  const ownerCache = owners.entries
+  const ownerGeneration = owners.generation
+  const representedTabs = args.structuredTabs
+    ? structuredTabsByPaneKey(args.structuredTabs)
+    : getStructuredAgentSessionTabsByPaneKey(args.unifiedTabsByWorktree)
+  const ptyIdsByTabId = args.ptyIdsByTabId ?? EMPTY_PTY_IDS_BY_TAB_ID
+  const paneBuildCtx: LivePaneBuildContext = {
+    args,
+    cache,
+    tabContext,
+    tabHostIndex,
+    ownerCache,
+    ownerGeneration,
+    representedTabs,
+    ptyIdsByTabId,
+    t
+  }
+  return { paneBuildCtx, changedTabIds }
+}
+
 export function buildActivityEvents(
   args: BuildActivityEventsArgs,
   cache?: ActivityEventBuildCache,
@@ -143,16 +160,10 @@ export function buildActivityEvents(
     cache.lastLive = undefined
     cache.lastResult = undefined
   }
-  const { indexes: tabIndexes, changedTabIds } = resolveActivityTabIndexes(args, cache)
-  const { context: tabContext, hosts: tabHostIndex } = tabIndexes
-  const owners = resolveActivityOwnerCache(args, tabIndexes, cache, t)
-  const ownerCache = owners.entries
-  const ownerGeneration = owners.generation
+  const { paneBuildCtx, changedTabIds } = activityPaneContext(args, cache, t)
+  const { tabContext, tabHostIndex, ownerCache, ownerGeneration, representedTabs, ptyIdsByTabId } =
+    paneBuildCtx
   const hasUnsupported = hasOwnEntry(args.migrationUnsupportedByPtyId)
-  const representedTabs = args.structuredTabs
-    ? structuredTabsByPaneKey(args.structuredTabs)
-    : getStructuredAgentSessionTabsByPaneKey(args.unifiedTabsByWorktree)
-  const ptyIdsByTabId = args.ptyIdsByTabId ?? EMPTY_PTY_IDS_BY_TAB_ID
   const hasReadMarkAliases = hasLoadedChatReadMarkAliases()
 
   const diff = diffActivityBuildInputs({
@@ -192,17 +203,6 @@ export function buildActivityEvents(
     return result.output
   }
 
-  const paneBuildCtx: LivePaneBuildContext = {
-    args,
-    cache,
-    tabContext,
-    tabHostIndex,
-    ownerCache,
-    ownerGeneration,
-    representedTabs,
-    ptyIdsByTabId,
-    t
-  }
   const buildLivePane = (
     paneKey: string,
     entry: AgentStatusEntry,

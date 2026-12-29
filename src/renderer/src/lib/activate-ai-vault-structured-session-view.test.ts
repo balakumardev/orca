@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => ({
     activeWorkspaceExecutionHostId: 'local',
     activePendingCreationId: null,
     pendingWorktreeCreations: {},
-    unifiedTabsByWorktree: {}
+    unifiedTabsByWorktree: {},
+    startPages: []
   },
   activateAndRevealWorkspace: vi.fn(),
   activateAndRevealWorktree: vi.fn()
