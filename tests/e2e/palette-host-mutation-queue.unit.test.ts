@@ -320,11 +320,16 @@ it('refuses queued palette opens, resumes, creates, and checkout updates after t
       _meta: { runtimeId: servingRuntimeId }
     }
   })
-  // Occupy the real main-process foreground queue until the selected runtime has changed.
+  // Occupy the real main-process foreground and terminal-attach queues until the selected runtime has changed.
   const release = Promise.withResolvers<void>()
-  const occupying = Array.from({ length: 8 }, () =>
-    enqueueRuntimeCall(original.id, 'session.tabs.createTerminal', () => release.promise)
-  )
+  const occupying = [
+    ...Array.from({ length: 8 }, () =>
+      enqueueRuntimeCall(original.id, 'session.tabs.createTerminal', () => release.promise)
+    ),
+    ...Array.from({ length: 8 }, () =>
+      enqueueRuntimeCall(original.id, 'session.tabs.activate', () => release.promise)
+    )
+  ]
   // Empty-host fallback and hidden default checkouts mutate too, after their outer open returns.
   activateAndRevealWorktree(emptyWorkspaceId, {
     executionHostId: host.executionHostId,
