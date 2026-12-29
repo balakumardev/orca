@@ -29,6 +29,7 @@ export const updaterApi = {
     ),
   getInstallReadiness: (expectedVersion) =>
     ipcRenderer.invoke('updater:getInstallReadiness', expectedVersion),
+  getRestartImpact: () => ipcRenderer.invoke('updater:getRestartImpact'),
 
   onStatus: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, status: UpdateStatus) => callback(status)

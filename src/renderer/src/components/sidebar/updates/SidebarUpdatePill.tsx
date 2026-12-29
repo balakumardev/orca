@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CircleAlert, CircleCheck, Clock3, Download, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { UpdateRestartContinuityNote } from '@/components/maintenance/update-card/UpdateRestartContinuityNote'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { appUpdateNotice } from '@/components/status-bar/attention/attention-update-notices'
 import { useTranslate } from '@/i18n/use-translate'
@@ -174,6 +175,7 @@ export function SidebarUpdatePill() {
               </Button>
             </span>
           </div>
+          {v.appKind === 'ready' && <UpdateRestartContinuityNote className="px-3 pb-2 text-2xs" />}
           {v.canDismiss && (
             <div className="flex shrink-0 items-center justify-end bg-muted/30 px-2 py-1.5">
               <Button type="button" variant="ghost-muted" size="xs" onClick={onDismiss}>

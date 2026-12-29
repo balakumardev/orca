@@ -18,6 +18,7 @@ const FORK_SETTINGS_OVERRIDES = {
   appIcon: 'watercolor',
   defaultTuiAgent: 'claude',
   keepComputerAwakeWhileAgentsRun: true,
+  keepScreenOn: true,
   mobileAutoRestoreFitMs: 60_000,
   refreshLocalBaseRefOnWorktreeCreate: true,
   showArtifactsButton: true,

@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import type {
+  InstallReadiness,
   QuitAndInstallAdmission,
   UpdateCheckOptions
 } from '../../../shared/updater/update-status-types'
@@ -55,10 +56,19 @@ export class CustomUpdaterSetup extends UpdaterSetup {
     trigger: UpdateInstallTrigger,
     isCurrentTeamRestart?: () => boolean
   ): QuitAndInstallAdmission {
-    if (this.customUpdater?.quitAndInstall()) {
-      return { accepted: true }
+    const admission = this.customUpdater?.quitAndInstall()
+    if (admission) {
+      return admission
     }
     return super.quitAndInstall(trigger, isCurrentTeamRestart)
+  }
+
+  override getInstallReadiness(expectedVersion?: string): InstallReadiness {
+    const readiness = this.customUpdater?.getInstallReadiness(expectedVersion)
+    if (readiness) {
+      return readiness
+    }
+    return super.getInstallReadiness(expectedVersion)
   }
 
   // A staged fork update swaps through Electron's native Squirrel. electron-updater is never loaded on a custom

@@ -81,4 +81,81 @@ describe('worktree search with a habit credit', () => {
     const credit = (worktree: Worktree): number => (worktree.id === 'weaker' ? 24 * HOUR_MS : 0)
     expect(rankedNames([weaker, better], 'alp', credit)).toEqual(['alpha-api', 'xalpha'])
   })
+
+  it('ranks a git repo main checkout ahead of stale folder workspaces containing the repo name', () => {
+    const orcaRepo = { ...makeRepo(), id: 'repo-orca', displayName: 'orca', path: '/tmp/orca' }
+    const folderRepo = {
+      ...makeRepo(),
+      id: 'repo-folder',
+      displayName: 'BalaBot-Orca-Template',
+      path: '/tmp/BalaBot-Orca-Template',
+      isFolderRepo: true
+    }
+    const syncRepo = {
+      ...makeRepo(),
+      id: 'repo-sync',
+      displayName: 'orca-worktree-kit-sync',
+      path: '/tmp/orca-worktree-kit-sync',
+      isFolderRepo: true
+    }
+    const multiRepoMap = new Map([
+      [orcaRepo.id, orcaRepo],
+      [folderRepo.id, folderRepo],
+      [syncRepo.id, syncRepo]
+    ])
+    const orcaMain = makeWorktree('orca-main', 'custom', {
+      repoId: orcaRepo.id,
+      branch: 'custom',
+      isMainWorktree: true,
+      lastActivityAt: NOW - 10 * 60 * 1000
+    })
+    const orcaFeature = makeWorktree('orca-feat', 'fix-sidebar', {
+      repoId: orcaRepo.id,
+      branch: 'fix-sidebar',
+      isMainWorktree: false,
+      lastActivityAt: NOW - 2 * HOUR_MS
+    })
+    const templateFolder = makeWorktree('folder-tpl', 'BalaBot-Orca-Template', {
+      repoId: folderRepo.id,
+      branch: '',
+      isMainWorktree: false,
+      lastActivityAt: NOW - 15 * 24 * HOUR_MS
+    })
+    const syncFolder = makeWorktree('folder-sync', 'orca-worktree-kit-sync', {
+      repoId: syncRepo.id,
+      branch: '',
+      isMainWorktree: false,
+      lastActivityAt: NOW - 44 * 24 * HOUR_MS
+    })
+    const all = [templateFolder, syncFolder, orcaFeature, orcaMain]
+    const rankWithRepos = (query: string) =>
+      searchWorktreeDocuments({
+        worktrees: all,
+        query,
+        documents: buildWorktreePaletteDocuments(all, { repoMap: multiRepoMap }),
+        repoMap: multiRepoMap,
+        context: createPaletteSearchContext(NOW)
+      })
+        .map((result, index) => ({ result, index }))
+        .sort((a, b) =>
+          comparePaletteRankedItems(
+            {
+              rank: a.result.rank,
+              order: a.index,
+              identity: a.result.worktreeId,
+              activity: a.result.activity
+            },
+            {
+              rank: b.result.rank,
+              order: b.index,
+              identity: b.result.worktreeId,
+              activity: b.result.activity
+            }
+          )
+        )
+        .map(({ result }) => result.worktreeId)
+
+    expect(rankWithRepos('orca')).toEqual(['orca-main', 'orca-feat', 'folder-tpl', 'folder-sync'])
+    expect(rankWithRepos('orc')[0]).toBe('orca-main')
+  })
 })

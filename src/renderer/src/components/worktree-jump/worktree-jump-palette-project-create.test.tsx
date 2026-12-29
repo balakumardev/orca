@@ -54,9 +54,9 @@ describe('Cmd+J "New worktree in <Project>" rows', () => {
     expect(projectCreateRowIds(result)).toEqual(['repo-acme-web'])
     expect(ids.slice(0, header)).toEqual([
       '__header_worktrees__',
+      expect.stringContaining('wt-web-main'),
       expect.stringContaining('wt-web-auth'),
       expect.stringContaining('wt-web-docs'),
-      expect.stringContaining('wt-web-main'),
       '__header_projects_groups__',
       'project:repo:repo-acme-web'
     ])
@@ -86,9 +86,9 @@ describe('Cmd+J "New worktree in <Project>" rows', () => {
 
     expect(ids).toEqual([
       '__header_worktrees__',
+      expect.stringContaining('wt-web-main'),
       expect.stringContaining('wt-web-auth'),
       expect.stringContaining('wt-web-docs'),
-      expect.stringContaining('wt-web-main'),
       '__header_extra_folders__',
       expect.stringContaining('/code/acme-web-old'),
       '__header_projects_groups__',

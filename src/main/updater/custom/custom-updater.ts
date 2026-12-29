@@ -1,8 +1,18 @@
 import { join } from 'node:path'
-import type { UpdateCheckOptions, UpdateStatus } from '../../../shared/updater/update-status-types'
+import type {
+  InstallReadiness,
+  QuitAndInstallAdmission,
+  UpdateCheckOptions,
+  UpdateStatus
+} from '../../../shared/updater/update-status-types'
 import { DownloadBackoff } from './custom-update-backoff'
 import { runUpdateCycle, type CycleFailure, type CycleResult } from './custom-update-cycle'
 import { describeFailureForLog } from './custom-update-errors'
+import {
+  evaluateCustomInstallReadiness,
+  evaluateCustomQuitAndInstall,
+  resolveCustomRetryDelay
+} from './custom-update-install-readiness'
 import { resolveCustomUpdateFeedOrigin } from './custom-update-feed-origin'
 import { CustomUpdateState, UPDATE_STATE_FILE_NAME } from './custom-update-state'
 import { customUpdateFailureStatus } from './custom-update-statuses'
@@ -131,13 +141,17 @@ export class CustomUpdater implements CustomUpdaterPort {
   }
 
   /** Hands a staged update to upstream's install path (preflight, cleanup, native swap). */
-  quitAndInstall(): boolean {
+  quitAndInstall(): QuitAndInstallAdmission | null {
     const host = this.host
     if (!host) {
-      return false
+      return null
     }
-    if (this.phase !== 'staged' || this.installTimer || host.isInstalling()) {
-      return true
+    const immediate = evaluateCustomQuitAndInstall({
+      isBusy: this.installTimer !== null || host.isInstalling(),
+      isStaged: this.phase === 'staged'
+    })
+    if (immediate) {
+      return immediate
     }
     this.deps.mac.setPreflightInProgress(true)
     // One tick lets the renderer flush state before windows close, as upstream does.
@@ -145,7 +159,19 @@ export class CustomUpdater implements CustomUpdaterPort {
       this.installTimer = null
       void host.performQuitAndInstall()
     }, this.deps.mac.installDelayMs)
-    return true
+    return { accepted: true }
+  }
+
+  getInstallReadiness(expectedVersion?: string): InstallReadiness | null {
+    if (!this.host) {
+      return null
+    }
+    return evaluateCustomInstallReadiness({
+      isBusy: this.installTimer !== null || this.host.isInstalling() || this.phase === 'installing',
+      isStaged: this.phase === 'staged',
+      stagedStatus: this.stagedStatus,
+      expectedVersion
+    })
   }
 
   /** Called from upstream's install execution in place of electron-updater: Electron's native Squirrel swaps the app. */
@@ -246,7 +272,7 @@ export class CustomUpdater implements CustomUpdaterPort {
     if (result.outcome === 'none' && result.heldBack && this.userInitiated) {
       result = await attempt(true)
     }
-    this.retryInMs = this.retryDelayAfter(result)
+    this.retryInMs = resolveCustomRetryDelay(result, this.backoff, OFFLINE_RETRY_MS)
     if (result.outcome === 'none') {
       this.settleWithoutUpdate(result.heldBack === true)
     } else if (result.outcome === 'failed') {
@@ -259,21 +285,6 @@ export class CustomUpdater implements CustomUpdaterPort {
       this.clearTimers()
       host.sendStatus(this.stagedStatus)
     }
-  }
-
-  private retryDelayAfter(result: CycleResult): number | null {
-    if (result.outcome === 'staged') {
-      this.backoff.reset()
-    }
-    if (result.outcome !== 'failed') {
-      return null
-    }
-    const { failure, candidate, downloadShown } = result
-    if (candidate && downloadShown && (failure.kind === 'network' || failure.kind === 'download')) {
-      // A cut download costs the whole zip again: wait longer after each failure of the same release.
-      return this.backoff.failed(candidate.manifest.version)
-    }
-    return failure.kind === 'network' ? OFFLINE_RETRY_MS : null
   }
 
   /** A release held back for now is not "up to date": a background check leaves an error card as it is. */
