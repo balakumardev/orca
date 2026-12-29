@@ -1,4 +1,8 @@
-import type { UpdateCheckOptions } from '../../../shared/updater/update-status-types'
+import type {
+  InstallReadiness,
+  QuitAndInstallAdmission,
+  UpdateCheckOptions
+} from '../../../shared/updater/update-status-types'
 import type { registerMacUpdaterEvents } from '../mac-install/updater-mac-install'
 import type { downloadUpdateZip } from './custom-update-download'
 import type {
@@ -67,6 +71,7 @@ export type CustomUpdaterPort = {
   checkFromMenu: (options?: UpdateCheckOptions) => boolean
   checkInBackground: () => boolean
   download: () => boolean
-  quitAndInstall: () => boolean
+  quitAndInstall: () => QuitAndInstallAdmission | null
+  getInstallReadiness: (expectedVersion?: string) => InstallReadiness | null
   invokeNativeInstall: () => boolean
 }

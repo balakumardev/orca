@@ -102,7 +102,8 @@ function fakeCustomUpdater(handled = false): FakeModule {
     checkFromMenu: vi.fn(() => handled),
     checkInBackground: vi.fn(() => handled),
     download: vi.fn(() => handled),
-    quitAndInstall: vi.fn(() => handled),
+    quitAndInstall: vi.fn(() => (handled ? { accepted: true as const } : null)),
+    getInstallReadiness: vi.fn(() => (handled ? { ok: true as const } : null)),
     invokeNativeInstall: vi.fn(() => handled)
   }
 }

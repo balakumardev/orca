@@ -1,3 +1,4 @@
+import type { RemoteServerUpdateRestartImpact } from '../../../shared/remote-runtime/host-catalog/remote-server-update'
 import type {
   InstallReadiness,
   LinuxPackageInstallInstructions,
@@ -16,6 +17,8 @@ export type UpdaterApi = {
   quitAndInstall: () => Promise<QuitAndInstallAdmission>
   /** Desktop-only. Read-only preview of a manual restart for `expectedVersion`. */
   getInstallReadiness: (expectedVersion?: string) => Promise<InstallReadiness>
+  /** Desktop-only. Reports sessions that would stop on an update restart (daemon terminals survive). */
+  getRestartImpact?: () => Promise<RemoteServerUpdateRestartImpact>
   dismissNudge: () => Promise<void>
   dismissAvailableUpdate: () => Promise<void>
   snoozeRequiredUpdate: () => Promise<void>

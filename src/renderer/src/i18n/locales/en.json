@@ -2644,7 +2644,10 @@
       "saveError": "Could not update folder search locations. Try again.",
       "keywordSearch": "search",
       "keywordHome": "home",
-      "keywordPalette": "palette"
+      "keywordPalette": "palette",
+      "keywordFolder": "folder",
+      "keywordLocations": "locations",
+      "keywordRoots": "roots"
     },
     "search": {
       "clear": "Clear search",
@@ -14725,7 +14728,7 @@
         "agent-awake-copy": {
           "modeTitle": "Keep computer awake",
           "modeDescriptionWindows": "Agent mode prevents sleep while agents work. Power settings control what happens when you close the lid.",
-          "modeDescriptionMac": "Choose On, Agent, or Off. Agent mode keeps the screen on and prevents idle sleep while agents work, so long runs finish with the lid open. Closing the lid still puts this Mac to sleep.",
+          "modeDescriptionMac": "Agent mode prevents idle sleep while agents work. Keep the lid open.",
           "modeDescriptionDefault": "Agent mode prevents sleep while agents work, even with the lid closed if power settings allow.",
           "lidNoteWindows": "Lid-close behavior follows this device's power settings.",
           "lidNoteMac": "Keeps the screen on and prevents idle sleep with the lid open; closing the lid still puts this Mac to sleep.",
@@ -29554,7 +29557,13 @@
       "deadline": "Restart by {{deadline}}. Orca saves your sessions before restarting.",
       "download": "Open downloads"
     },
-    "remoteUpdateBusy": "This server is already updating. Check again once it finishes."
+    "remoteUpdateBusy": "This server is already updating. Check again once it finishes.",
+    "restartContinuity": {
+      "windowsWithStops": "Daemon terminal sessions stay alive and reappear automatically. {{count}} other session(s) will stop on restart.",
+      "withStops": "Daemon terminal agents stay alive and reappear automatically. {{count}} other session(s) will stop on restart.",
+      "windows": "Running terminal sessions stay alive through the restart and reappear automatically.",
+      "default": "Running agents and terminal sessions stay alive through the restart and reappear automatically."
+    }
   },
   "jira": {
     "connect": {
@@ -35993,7 +36002,14 @@
     "helperStale": "A newer helper is available.",
     "helperInstalled": "Installed.",
     "helperUpdate": "Update",
-    "helperRemove": "Remove"
+    "helperRemove": "Remove",
+    "keywordAwake": "awake",
+    "keywordSleep": "sleep",
+    "keywordLid": "lid",
+    "keywordClosed": "closed",
+    "keywordBattery": "battery",
+    "keywordClamshell": "clamshell",
+    "keywordCaffeinate": "caffeinate"
   },
   "installedBundleReplaced": {
     "reopen": "Restart Orca to open a window. If you choose Later, Orca will keep running without a window.",

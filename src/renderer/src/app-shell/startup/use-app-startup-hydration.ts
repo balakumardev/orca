@@ -13,6 +13,7 @@ import { waitForNativeChatDraftsAtStartup } from '../../components/native-chat/d
 import { createStartupWorktreeBatch } from '../../store/slices/worktrees/listing/worktree-refresh-pool'
 import { WORKTREE_REFRESH_CONCURRENCY } from '../../store/slices/worktrees/listing/worktree-slice-constants'
 import { sweepRestoredCodexPanesForStaleAccounts } from '../../lib/agent-session/accounts/codex/codex-stale-pane-sweep'
+import { probeRestoredDaemonTerminalAgents } from '../../lib/workspace/activity/probe-restored-daemon-agents'
 import { fetchWorkspaceSessionWithRuntimeHostOwners } from '../../lib/workspace/persistence/workspace-session-host-hydration'
 import { collectWorktreeHydrationRepoIdsFromSession } from '../../lib/workspace/persistence/workspace-session-hydration-keys'
 import { hydratePersistedUIAfterStartupRead } from './startup-ui-hydration'
@@ -286,6 +287,7 @@ export function useAppStartupHydration(onOnboardingLoaded: (state: OnboardingSta
           }
           // After reconnect publishes PTY IDs, re-offer stale Codex accounts even for tabs that never mount.
           sweepRestoredCodexPanesForStaleAccounts(useAppStore.getState())
+          void probeRestoredDaemonTerminalAgents(useAppStore.getState(), abortController.signal)
           syncZoomCSSVar()
           // Unlock writes only after all hydration/dependent steps succeed; never save partially restored state (#1158).
           actions.setHydrationSucceeded(true)

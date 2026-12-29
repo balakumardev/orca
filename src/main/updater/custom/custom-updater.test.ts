@@ -61,7 +61,8 @@ describe('custom updater', () => {
       expect(t.feed.check).not.toHaveBeenCalled()
       expect(t.updater.checkFromMenu()).toBe(false)
       expect(t.updater.download()).toBe(false)
-      expect(t.updater.quitAndInstall()).toBe(false)
+      expect(t.updater.quitAndInstall()).toBeNull()
+      expect(t.updater.getInstallReadiness()).toBeNull()
       expect(t.updater.invokeNativeInstall()).toBe(false)
     })
 
@@ -509,13 +510,28 @@ describe('custom updater', () => {
       return t
     }
 
-    it('does nothing for a restart request while no update is staged', () => {
+    it('refuses a restart request while no update is staged and reports readiness accurately', () => {
       const t = createHarness()
       t.updater.start(t.host)
 
-      expect(t.updater.quitAndInstall()).toBe(true)
+      expect(t.updater.quitAndInstall()).toEqual({ accepted: false, reason: 'version-mismatch' })
+      expect(t.updater.getInstallReadiness()).toEqual({ ok: false, reason: 'version-mismatch' })
       expect(t.deps.mac.setPreflightInProgress).not.toHaveBeenCalled()
       expect(t.updater.invokeNativeInstall()).toBe(false)
+    })
+
+    it('reports install readiness when staged and defers a duplicate restart request', async () => {
+      const t = await stagedHarness()
+
+      expect(t.updater.getInstallReadiness()).toEqual({ ok: true })
+      expect(t.updater.getInstallReadiness(NEXT)).toEqual({ ok: true })
+      expect(t.updater.getInstallReadiness('9.9.9+custom.1')).toEqual({
+        ok: false,
+        reason: 'version-mismatch'
+      })
+      expect(t.updater.quitAndInstall()).toEqual({ accepted: true })
+      expect(t.updater.getInstallReadiness()).toEqual({ ok: false, reason: 'busy' })
+      expect(t.updater.quitAndInstall()).toEqual({ accepted: true, deferred: true })
     })
 
     it('hands a restart request to upstream install execution after the renderer-flush delay', async () => {

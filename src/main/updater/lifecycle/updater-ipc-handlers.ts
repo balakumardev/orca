@@ -18,6 +18,7 @@ export const UPDATER_IPC_CHANNELS = [
   'updater:download',
   'updater:quitAndInstall',
   'updater:getInstallReadiness',
+  'updater:getRestartImpact',
   'updater:dismissNudge',
   'updater:dismissAvailableUpdate',
   'updater:snoozeRequiredUpdate',
@@ -45,6 +46,9 @@ export function registerUpdaterHandlers(): void {
     (await loadUpdaterService()).getInstallReadiness(
       typeof expectedVersion === 'string' ? expectedVersion : undefined
     )
+  )
+  ipcMain.handle('updater:getRestartImpact', async () =>
+    (await import('../../runtime/hosts/management/update-restart-impact')).readUpdateRestartImpact()
   )
   ipcMain.handle('updater:dismissNudge', async () => (await loadUpdaterService()).dismissNudge())
   ipcMain.handle('updater:dismissAvailableUpdate', async () =>
