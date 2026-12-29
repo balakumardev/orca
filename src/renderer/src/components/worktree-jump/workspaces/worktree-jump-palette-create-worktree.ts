@@ -281,7 +281,7 @@ export function createWorktreeJumpPaletteWorktreeHandler({
     openComposer(
       trimmed
         ? { prefilledName: trimmed, prefilledNameShortcodes: pendingShortcodes.carryTo(trimmed) }
-        : {}
+        : { startsWorkspace: true }
     )
   }
 }

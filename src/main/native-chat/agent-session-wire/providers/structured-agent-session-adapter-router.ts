@@ -14,6 +14,7 @@ import type {
   StructuredAgentRegistry
 } from './structured-agent-registry'
 
+import { buildAtRestCommands } from './structured-agent-session-router-at-rest'
 import {
   acknowledgeSessionRouteRelease,
   releaseSessionRoute,
@@ -31,7 +32,9 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   constructor(
     private readonly agents: StructuredAgentRegistry,
     private readonly closeAdapters: () => Promise<void>
-  ) {}
+  ) {
+    this.atRestCommands = buildAtRestCommands(this.agents, () => this.adapters())
+  }
 
   /** Retained routes include acquisitions and unacknowledged shutdowns, not just live children. */
   hasPendingSessionOwnership = (): boolean => this.routes.size > 0
@@ -90,6 +93,13 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
 
   settlePermissionTransition: NonNullable<Adapter['settlePermissionTransition']> = (i) =>
     this.liveOwnerOrNull(i.sessionId)?.settlePermissionTransition?.(i) ?? Promise.resolve(true)
+
+  settlesPermissionTransition: NonNullable<Adapter['settlesPermissionTransition']> = (id) =>
+    this.liveOwnerOrNull(id)?.settlePermissionTransition !== undefined
+
+  permissionReplacementUnverifiable: NonNullable<Adapter['permissionReplacementUnverifiable']> = (
+    id
+  ) => this.liveOwnerOrNull(id)?.permissionReplacementUnverifiable?.(id) ?? false
 
   /** Session support may narrow the owner’s declared rewind, never widen it. */
   rewindSupport: NonNullable<Adapter['rewindSupport']> = (sessionId, agent) => {
@@ -169,6 +179,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   backgroundTaskStops = (id: string) => this.live(id)?.backgroundTaskStops?.(id)
 
   private live = (id: string) => this.liveOwnerOrNull(id)
+  usageLimitResetRead = (id: string, turnItemId: string) =>
+    this.live(id)?.usageLimitResetRead?.(id, turnItemId)
   holdsDispatch = (id: string) => this.live(id)?.holdsDispatch?.(id) ?? false
   confirmIdle = (id: string) => this.live(id)?.confirmIdle?.(id)
   awaitsSchedule = (id: string, now: number, anyTime?: boolean) =>
@@ -219,24 +231,7 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     this.liveOwnerOrNull(id)?.commandsPending?.(id, includeRecovery)
   refreshCommands = async (id: string) => this.liveOwnerOrNull(id)?.refreshCommands?.(id)
 
-  atRestCommands: StructuredAgentSessionAtRestCommands = {
-    read: (record) =>
-      this.agents.registration(record.provider)?.adapter.atRestCommands?.read(record),
-    snapshot: (record) =>
-      this.agents.registration(record.provider)?.adapter.atRestCommands?.snapshot?.(record) ?? {
-        commandsPending: false
-      },
-    settled: async (record, budgetMs, independent) => {
-      const source = this.agents.registration(record.provider)?.adapter.atRestCommands
-      return source?.settled ? source.settled(record, budgetMs, independent) : source?.read(record)
-    },
-    onChange: (listener) => {
-      const stops = this.adapters().flatMap((adapter) =>
-        adapter.atRestCommands ? [adapter.atRestCommands.onChange(listener)] : []
-      )
-      return () => stops.forEach((stop) => stop())
-    }
-  }
+  atRestCommands: StructuredAgentSessionAtRestCommands
 
   answerPrompt: Adapter['answerPrompt'] = (input) => this.owner(input.sessionId).answerPrompt(input)
 

@@ -1,4 +1,5 @@
 import { useAppStore } from '@/store/index'
+import type { AppState } from '@/store/types'
 import type { WorktreeCreationRequest } from './pending-worktree-creation'
 import { formatWorkspaceCreateError } from './workspace-create-error-format'
 
@@ -16,10 +17,12 @@ export function watchCreationChatHost(
   creationId: string,
   request: WorktreeCreationRequest,
   abandoned: AbortController,
-  revealAbandoned: AbortController
+  revealAbandoned: AbortController,
+  isInFront: (state: AppState) => boolean = (state) =>
+    state.activeView === 'terminal' && state.activePendingCreationId === creationId
 ): () => void {
   return useAppStore.subscribe((state) => {
-    if (state.activeView !== 'terminal' || state.activePendingCreationId !== creationId) {
+    if (!isInFront(state)) {
       revealAbandoned.abort()
     }
     if (

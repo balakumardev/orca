@@ -64,6 +64,8 @@ export type RuntimeStoreSettings = {
   terminalInlineImages?: GlobalSettings['terminalInlineImages']
   // Read by the launch-line carry rule to name the shell a local line is typed into.
   terminalDefaultShell?: GlobalSettings['terminalDefaultShell']
+  terminalEqualizeSplits?: GlobalSettings['terminalEqualizeSplits']
+  terminalEqualizeSplitsNoticePending?: GlobalSettings['terminalEqualizeSplitsNoticePending']
   floatingTerminalEnabled?: GlobalSettings['floatingTerminalEnabled']
   floatingTerminalCwd?: GlobalSettings['floatingTerminalCwd']
   floatingTerminalTrustedCwds?: GlobalSettings['floatingTerminalTrustedCwds']
@@ -137,6 +139,8 @@ export type RuntimeStoreSettings = {
   nativeChatPermissionMode?: GlobalSettings['nativeChatPermissionMode']
   nativeChatQueueFollowUps?: GlobalSettings['nativeChatQueueFollowUps']
   botFollowUps?: GlobalSettings['botFollowUps']
+  botCodeWork?: GlobalSettings['botCodeWork']
+  botQuestions?: GlobalSettings['botQuestions']
   nativeChatCiResultLines?: GlobalSettings['nativeChatCiResultLines']
   nativeChatLinkBareGitHubReferences?: GlobalSettings['nativeChatLinkBareGitHubReferences']
   nativeChatAutoContinueAfterUsageLimit?: GlobalSettings['nativeChatAutoContinueAfterUsageLimit']

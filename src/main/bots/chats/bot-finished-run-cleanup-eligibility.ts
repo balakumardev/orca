@@ -30,16 +30,16 @@ export const STALE_BOT_TAB_FAILED_GRACE_MS = 24 * 60 * 60 * 1000
 export const ORPHAN_WORKER_TAB_GRACE_MS = 24 * 60 * 60 * 1000
 
 const hasTeammateTab = (
-  runtime: Pick<OrcaRuntimeService, 'chatTabPeople'>,
+  runtime: Pick<OrcaRuntimeService, 'parts'>,
   sessionId: string,
   teammateTabs?: ReadonlySet<string>
 ): boolean =>
   teammateTabs
     ? teammateTabs.has(sessionId)
-    : (runtime.chatTabPeople?.(sessionId).some((person) => person !== 'owner') ?? false)
+    : runtime.parts.chats.chatTabPeople(sessionId).some((person) => person !== 'owner')
 
 export const isSessionBusyOrObserved = (
-  runtime: Pick<OrcaRuntimeService, 'chatTabPeople'>,
+  runtime: Pick<OrcaRuntimeService, 'parts'>,
   host: StructuredAgentSessionHost,
   sessionId: OrcaSessionId,
   teammateTabs?: ReadonlySet<string>

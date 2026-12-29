@@ -82,7 +82,7 @@ it('reports the real branch and workspace name from a cold worktree cache', asyn
       })
     )
 
-  const { worktree } = await coldRuntime().listWorkspaceReferences(`path:${linked}`)
+  const { worktree } = await coldRuntime().parts.catalog.listWorkspaceReferences(`path:${linked}`)
   const runtime = coldRuntime()
   const { store } = await openTestAgentSessionRecordStoreSlot({
     stateDirectory: join(root, 'state'),
@@ -93,7 +93,7 @@ it('reports the real branch and workspace name from a cold worktree cache', asyn
   })
   onTestFinished(() => closeTestAgentSessionRecordStores())
   vi.spyOn(runtime.parts.host, 'openAgentSessionRecordStore').mockResolvedValue(store)
-  const found = await runtime.findWorkspaceReferences({ query: url })
+  const found = await runtime.parts.catalog.findWorkspaceReferences({ query: url })
 
   expect(worktree).toMatchObject({ branch: 'refs/heads/topic-two', displayName: 'topic-two' })
   expect(found.matches.map((match) => match.workspace.name)).toEqual(['topic-two'])

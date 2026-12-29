@@ -1,3 +1,4 @@
+import { showsThreadListOnly } from '#shared/settings/unified-sidebar-view'
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -28,6 +29,12 @@ type SidebarHeaderProps = {
   projectScoped?: boolean
   /** True inside a popped-out workspace or project window: hides app-wide controls (Activity bell, Add project). */
   windowScoped?: boolean
+  /** Renders only the Activity bell, for the inline search-row accessory. */
+  activityOnly?: boolean
+  /** Keeps the Activity bell out of the header when it lives next to search instead. */
+  hideActivityBell?: boolean
+  /** Lets the Activity tooltip show the row count beside its label. */
+  activityTooltipTarget?: React.Ref<HTMLSpanElement>
 }
 
 const SidebarHeader = React.memo(function SidebarHeader({
@@ -50,18 +57,28 @@ const SidebarHeader = React.memo(function SidebarHeader({
     scopedWindow ? 'workspaces' : (sidebarBody ?? 'workspaces')
   )
   const groupBy = useAppStoreKey('groupBy')
+  const unified = useAppStoreKey(
+    'settings',
+    (settings) => !scopedWindow && settings?.experimentalUnifiedSidebar === true
+  )
+  const threadListOnly = useAppStoreKey(
+    'settings',
+    (settings) => !scopedWindow && showsThreadListOnly(settings)
+  )
   const projectsCollapsed = useAppStoreKey(
     'collapsedGroups',
     (collapsedGroups) => collapsible && collapsedGroups.has(PROJECTS_SECTION_GROUP_KEY)
   )
   const toggleCollapsedGroup = appStoreActions.toggleCollapsedGroup
-  const agentsViewActive = sidebarBody === 'agents'
+  const agentsViewActive = (!unified || activityInbox) && sidebarBody === 'agents'
   const inboxShowing = !scopedWindow && activityInbox && agentsViewActive
   const sidebarTitle = inboxShowing
     ? t('appRail.activity', 'Activity')
-    : scopedWindow && groupBy !== 'repo'
-      ? t('dashboard.sidebar.workspaces', 'Workspaces')
-      : t('dashboard.sidebar.projects', 'Projects')
+    : threadListOnly
+      ? t('threads.title', 'Threads')
+      : scopedWindow && groupBy !== 'repo'
+        ? t('dashboard.sidebar.workspaces', 'Workspaces')
+        : t('dashboard.sidebar.projects', 'Projects')
 
   const fold = collapsible
     ? {
@@ -111,6 +128,9 @@ const SidebarHeader = React.memo(function SidebarHeader({
           activityOptionsTarget={activityOptionsTarget}
           projectScoped={projectScoped}
           windowScoped={scopedWindow}
+          createInSearchRow={unified}
+          threadListOnly={threadListOnly}
+          folded={projectsCollapsed}
         />
       }
     />

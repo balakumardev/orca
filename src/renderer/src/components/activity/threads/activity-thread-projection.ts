@@ -14,7 +14,8 @@ import {
   resetActivityEventBuildCache
 } from '../events/activity-event-build-cache'
 import { standaloneActivityWorktreeScope } from '../events/activity-standalone-worktree'
-import { buildAgentPaneThreads, createAgentPaneThreadReuseCache } from './activity-thread-builder'
+import { activityPaneRefresh } from '../events/activity-event-incremental-pass'
+import { buildAgentPaneThreads, refreshAgentPaneThreads } from './activity-thread-builder'
 import type { AgentPaneThread } from './activity-thread-types'
 import { publishActivityThreadChanges } from './activity-thread-change-feed'
 import { attachActivityPresence } from './activity-presence-inputs'
@@ -24,58 +25,40 @@ import {
   releaseInboxOverflowThreads,
   withInboxOverflowThreads
 } from './activity-inbox-overflow-threads'
+import { activityCatalogConnections } from '../events/activity-orphaned-chat'
 import {
   subscribeActivityProjectionStore,
-  activityCatalogConnections,
   activityEventsArgsFromStoreData,
   releaseActivityTabProjection,
   sameActivityProjectionStoreInputs,
-  selectAllAgentPaneThreadStoreData,
-  type AllAgentPaneThreadsStoreData
+  selectAllAgentPaneThreadStoreData
 } from './use-agent-pane-thread-store-data'
+import {
+  createThreadProjection,
+  NO_THREADS,
+  type ActivityEventsBuild,
+  type ActivityThreadInputs,
+  type ActivityThreadMode,
+  type ActivityThreadSnapshot,
+  type ThreadProjection
+} from './activity-thread-projection-model'
 
-/** `live` keeps only panes with a live turn (the sidebar badge); `all` is every thread. */
-export type ActivityThreadMode = 'all' | 'live'
-
-export type ActivityThreadSnapshot = {
-  storeData: AllAgentPaneThreadsStoreData
-  allThreads: AgentPaneThread[]
-}
-
-/** What a build reads; its identity changes only when one of these does, so React compares it cheaply. */
-export type ActivityThreadInputs = {
-  storeData: AllAgentPaneThreadsStoreData
-  /** Freshness expiry changes output without a store write. */
-  agentStatusEpoch: number
-  chatNames: StructuredChatTabNames
-  /** Standalone owner names are translated. */
-  scope: string
-}
-
-type ActivityEventsBuild = ReturnType<typeof buildActivityEvents>
-
-type ThreadProjection = {
-  cache: ReturnType<typeof createAgentPaneThreadReuseCache>
-  build: ActivityEventsBuild | null
-  generatedTitlesEnabled: boolean
-  threads: AgentPaneThread[]
-}
+export type {
+  ActivityThreadInputs,
+  ActivityThreadMode,
+  ActivityThreadSnapshot
+} from './activity-thread-projection-model'
 
 const MODES: readonly ActivityThreadMode[] = ['all', 'live']
-const NO_THREADS: AgentPaneThread[] = []
 const UNSUBSCRIBED_RELEASE_MS = 1000
 
-function createThreadProjection(): ThreadProjection {
-  return {
-    cache: createAgentPaneThreadReuseCache(),
-    build: null,
-    generatedTitlesEnabled: false,
-    threads: NO_THREADS
-  }
-}
-
 // One owner per window: Activity, the sidebar and the phone publisher read the same build.
-const listeners: Record<ActivityThreadMode, Set<() => void>> = { all: new Set(), live: new Set() }
+type Reader = ActivityThreadMode | 'history'
+const listeners: Record<Reader, Set<() => void>> = {
+  all: new Set(),
+  live: new Set(),
+  history: new Set()
+}
 const threadProjections: Record<ActivityThreadMode, ThreadProjection> = {
   all: createThreadProjection(),
   live: createThreadProjection()
@@ -99,12 +82,15 @@ const releaseTimers: Record<ActivityThreadMode, ReturnType<typeof setTimeout> | 
 }
 
 function listenerCount(): number {
-  return listeners.all.size + listeners.live.size
+  return listeners.all.size + listeners.live.size + listeners.history.size
 }
 
 function notify(): void {
   // Presence changes arrive here too, and the cached inputs do not compare them.
   currentNames = null
+  for (const listener of listeners.history) {
+    listener()
+  }
   for (const mode of MODES) {
     for (const listener of listeners[mode]) {
       listener()
@@ -258,18 +244,24 @@ function projectThreads(inputs: ActivityThreadInputs, mode: ActivityThreadMode):
     return projection.threads
   }
   const fresh = projection.build === null
-  projection.threads = buildAgentPaneThreads(
-    {
-      events:
-        mode === 'live'
-          ? build.events.filter((event) => build.liveAgentByPaneKey[event.entry.paneKey])
-          : build.events,
-      liveAgentByPaneKey: build.liveAgentByPaneKey,
-      paneEntryByPaneKey: build.paneEntryByPaneKey,
-      generatedTitlesEnabled
-    },
-    projection.cache
-  )
+  const refresh =
+    projection.build && projection.generatedTitlesEnabled === generatedTitlesEnabled
+      ? activityPaneRefresh(projection.build, build)
+      : undefined
+  projection.threads =
+    (refresh && refreshAgentPaneThreads(projection.cache, build, refresh)) ??
+    buildAgentPaneThreads(
+      {
+        events:
+          mode === 'live'
+            ? build.events.filter((event) => build.liveAgentByPaneKey[event.entry.paneKey])
+            : build.events,
+        liveAgentByPaneKey: build.liveAgentByPaneKey,
+        paneEntryByPaneKey: build.paneEntryByPaneKey,
+        generatedTitlesEnabled
+      },
+      projection.cache
+    )
   projection.build = build
   projection.generatedTitlesEnabled = generatedTitlesEnabled
   publishActivityThreadChanges(mode, projection.cache, fresh)
@@ -278,10 +270,10 @@ function projectThreads(inputs: ActivityThreadInputs, mode: ActivityThreadMode):
 
 /** useSyncExternalStore's snapshot: only selects inputs, so a burst of store writes in one task costs
  *  no builds; the build runs once when a reader renders. */
-export function getActivityThreadInputs(mode: ActivityThreadMode): ActivityThreadInputs {
+export function getActivityThreadInputs(mode: Reader): ActivityThreadInputs {
   const inputs = readInputs()
   if (listeners[mode].size === 0) {
-    scheduleRelease(mode)
+    scheduleRelease(mode === 'history' ? 'all' : mode)
   }
   return inputs
 }
@@ -308,16 +300,22 @@ export function readActivityThreadSnapshot(
 export function readActivityInboxThreadSnapshot(
   inputs: ActivityThreadInputs
 ): ActivityThreadSnapshot {
+  if (!listeners.all.size) {
+    scheduleRelease('all')
+  }
   const base = readActivityThreadSnapshot('all', inputs)
-  return withInboxOverflowThreads(base, threadProjections.all.build)
+  return withInboxOverflowThreads(
+    base,
+    threadProjections.all.build,
+    threadProjections.all.cache.previousByPaneKey
+  )
 }
 
 /** Observe the projection; the first reader attaches it, and caches go shortly after the last one leaves. */
-export function subscribeActivityThreads(
-  mode: ActivityThreadMode,
-  listener: () => void
-): () => void {
-  cancelRelease(mode)
+export function subscribeActivityThreads(mode: Reader, listener: () => void): () => void {
+  if (mode !== 'history') {
+    cancelRelease(mode)
+  }
   listeners[mode].add(listener)
   detach ??= attach()
   return () => {
@@ -329,7 +327,7 @@ export function subscribeActivityThreads(
     }
     if (listeners[mode].size === 0) {
       // The grace keeps the shared events build warm while the sidebar switches between list and badge.
-      scheduleRelease(mode)
+      scheduleRelease(mode === 'history' ? 'all' : mode)
     }
   }
 }

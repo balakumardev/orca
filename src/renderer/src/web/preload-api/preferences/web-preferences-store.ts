@@ -11,6 +11,7 @@ import {
 } from '../../../../../shared/source-control/review-comments/pr-bot-author-overrides'
 import { readStoredWebRuntimeEnvironment } from '../../pairing/web-runtime-environment'
 import * as prefNorm from './web-preference-normalization'
+import { storedSettingsNeedMigrationWrite } from './web-preferences-stored-migration'
 import { callRuntimeResult } from '../../runtime/client/web-runtime-calls'
 import { followHostVoiceSettings } from '../agents/web-speech-api'
 import {
@@ -35,35 +36,13 @@ export function getStoredSettings(): GlobalSettings {
   const hasStoredSettings = prefNorm.isStoredSettingsObject(rawStoredSettings)
   const stored = readJson<Partial<GlobalSettings>>(SETTINGS_STORAGE_KEY, {})
   const migratedStored = prefNorm.migrateStoredWebSettings(stored)
+  if (typeof migratedStored.terminalEqualizeSplitsNoticePending !== 'boolean') {
+    migratedStored.terminalEqualizeSplitsNoticePending =
+      hasStoredSettings && stored.terminalEqualizeSplits === undefined
+  }
   seedBrowserCohortDefaults(migratedStored, rawStoredSettings)
   delete migratedStored.nativeChatAutoContinueAfterUsageLimit
-  if (
-    hasStoredSettings &&
-    (stored.autoRenameBranchFromWork !== migratedStored.autoRenameBranchFromWork ||
-      stored.autoRenameBranchFromWorkDefaultedOn !==
-        migratedStored.autoRenameBranchFromWorkDefaultedOn ||
-      stored.terminalCursorStyle !== migratedStored.terminalCursorStyle ||
-      stored.terminalCursorStyleDefaultedToBlock !==
-        migratedStored.terminalCursorStyleDefaultedToBlock ||
-      // Keep this explicit migration check even though terminalCustomThemes identity currently forces the branch.
-      stored.terminalAllowOsc52Clipboard !== migratedStored.terminalAllowOsc52Clipboard ||
-      stored.terminalAllowOsc52ClipboardDefaultedOnForAllUsers !==
-        migratedStored.terminalAllowOsc52ClipboardDefaultedOnForAllUsers ||
-      stored.terminalCustomThemes !== migratedStored.terminalCustomThemes ||
-      stored.terminalColorOverridesSplit !== migratedStored.terminalColorOverridesSplit ||
-      stored.uiLanguage !== migratedStored.uiLanguage ||
-      stored.pluginAppThemeLight !== migratedStored.pluginAppThemeLight ||
-      stored.pluginAppThemeDark !== migratedStored.pluginAppThemeDark ||
-      stored.experimentalAppRail !== migratedStored.experimentalAppRail ||
-      stored.experimentalActivityCenter !== migratedStored.experimentalActivityCenter ||
-      stored.showMobileButton !== migratedStored.showMobileButton ||
-      stored.experimentalWorktreeCardV2 !== migratedStored.experimentalWorktreeCardV2 ||
-      stored.worktreeCardStyleInSettings !== migratedStored.worktreeCardStyleInSettings ||
-      stored.nativeChatComposerDetails !== migratedStored.nativeChatComposerDetails ||
-      stored.nativeChatMarkNewMessages !== migratedStored.nativeChatMarkNewMessages ||
-      prefNorm.needsChatUiChoiceCarry(stored) ||
-      stored.uiLanguagePortugueseMigrationApplied !== true)
-  ) {
+  if (hasStoredSettings && storedSettingsNeedMigrationWrite(stored, migratedStored)) {
     try {
       writeJson(SETTINGS_STORAGE_KEY, prefNorm.retainOriginalWebChatSetting(migratedStored, stored))
       if (osc52ClipboardDefaultOnOverridesPersistedOff(stored)) {

@@ -137,7 +137,7 @@ export async function closeStaleFinishedBotTabsOnStart(
   const botByHome = new Map<string, Bot>(
     runtime.bots.list().map((bot) => [folderWorkspaceKey(bot.folderWorkspaceId), bot])
   )
-  const teammateTabs = runtime.teammateChatTabSessionIds?.()
+  const teammateTabs = runtime.parts.chats.teammateChatTabSessionIds()
   let closed = 0
   let attempted = 0
   for (const sessionId of host.deps.store.listVisibleSessionIds()) {

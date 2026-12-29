@@ -1,8 +1,7 @@
-import { globSync, readFileSync } from 'node:fs'
+import { globSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { availableParallelism } from 'node:os'
 import { posix, resolve } from 'node:path'
-import { normalizePath, transformWithOxc, type Plugin } from 'vite'
 import { configDefaults, defaultExclude, defineConfig, type ViteUserConfig } from 'vitest/config'
 import {
   UNIT_INCLUDE,
@@ -11,6 +10,12 @@ import {
   UNIT_SETUP_FILES
 } from './scripts/ci/unit-selection/dependency-graph/ci-unit-files.mjs'
 import { FORK_PR_GATE_EXCLUDES, forkPrGateRerun } from '../src/shared/ci/fork-pr-gate-vitest-policy'
+import {
+  compactNoTestFoundOutputPlugin,
+  localeCatalogTestAssetsPlugin,
+  phoneContractOxcPlugin,
+  refuseRawVitest
+} from '../src/shared/ci/vitest-config-plugins'
 import TimingSequencer from './scripts/ci/sharding/ci-unit-sequencer.mjs'
 import {
   filesSafeToShareWorker,
@@ -46,104 +51,20 @@ const testEnv = {
 }
 const moduleCachePath = process.env.ORCA_UNIT_MODULE_CACHE_PATH
 const phoneContractPattern = /\/mobile\/src\/.*\.(?:ts|tsx)(?:\?.*)?$/
-const patchedNoTestFoundLoggers = new WeakSet<object>()
 const transforms = {
   // Auto-discovery climbs past the repo for files no in-repo tsconfig owns, into an enclosing checkout.
   tsconfig: resolve(import.meta.dirname, 'tsconfig.vitest-transform.json'),
   oxc: { exclude: [/\.js$/, phoneContractPattern] },
   plugins: [
-    {
-      // Summarize per-file worker routing arrays so filter misses do not dump ~1 MB of paths.
-      name: 'compact-no-test-found-output',
-      configureVitest({ vitest }) {
-        if (patchedNoTestFoundLoggers.has(vitest.logger)) {
-          return
-        }
-        patchedNoTestFoundLoggers.add(vitest.logger)
-        const original = vitest.logger.printNoTestFound.bind(vitest.logger)
-        vitest.logger.printNoTestFound = (filters) => {
-          const restored = vitest.projects.map((project) => {
-            const { include, exclude } = project.config
-            if (scopedFiles) {
-              project.config.include = UNIT_INCLUDE
-            } else if (include && include.length > UNIT_INCLUDE.length) {
-              project.config.include = [`(${include.length} worker routing patterns)`]
-            }
-            if (exclude && exclude.length > testOptions.exclude.length) {
-              project.config.exclude = [
-                ...testOptions.exclude,
-                `(${exclude.length - testOptions.exclude.length} worker routing patterns)`
-              ]
-            }
-            return () => {
-              project.config.include = include
-              project.config.exclude = exclude
-            }
-          })
-          try {
-            original(filters)
-          } finally {
-            for (const restore of restored) {
-              restore()
-            }
-          }
-        }
-      }
-    } satisfies Plugin,
-    {
-      // These plain TS consumers need no Expo app configuration in root-only installs.
-      name: 'phone-contract-oxc',
-      enforce: 'pre',
-      async transform(source, id) {
-        const filename = normalizePath(id.split('?')[0])
-        if (!phoneContractPattern.test(filename)) {
-          return null
-        }
-        const result = await transformWithOxc(source, filename, { tsconfig: false })
-        for (const warning of result.warnings) {
-          this.warn(warning)
-        }
-        return { code: result.code, map: result.map }
-      }
-    } satisfies Plugin,
+    compactNoTestFoundOutputPlugin({
+      scopedFiles,
+      unitInclude: UNIT_INCLUDE,
+      nodeProjectExclude: () => testOptions.exclude
+    }),
+    phoneContractOxcPlugin(phoneContractPattern),
     ...(moduleCachePath ? [moduleCacheResolutionKey()] : []),
     ...vitestReactCompiler(),
-    {
-      // Unit tests have no asset server; retain real catalog parsing through fetch(data:).
-      name: 'locale-catalog-test-assets',
-      enforce: 'pre' as const,
-      load(id: string) {
-        const normalized = normalizePath(id)
-        if (normalized.endsWith('/@pierre/highlights/dist/highlights.wasm?url')) {
-          const wasm = readFileSync(id.slice(0, -4)).toString('base64')
-          return `export default ${JSON.stringify(`data:application/wasm;base64,${wasm}`)}`
-        }
-        if (/\/@vscode\/tree-sitter-wasm\/wasm\/[A-Za-z0-9_-]+\.wasm\?url$/.test(normalized)) {
-          const fileName = normalized.slice(normalized.lastIndexOf('/') + 1, -4)
-          return [
-            `import { createRequire } from 'node:module'`,
-            `const require = createRequire(import.meta.url)`,
-            `export default require.resolve(${JSON.stringify(`@vscode/tree-sitter-wasm/wasm/${fileName}`)})`
-          ].join('\n')
-        }
-        if (/\/i18n\/locales\/[A-Za-z-]+\.json\?url$/.test(id)) {
-          const catalog = readFileSync(id.slice(0, -4)).toString('base64')
-          return `export default ${JSON.stringify(`data:application/json;base64,${catalog}`)}`
-        }
-        // Main reads `?asset` catalogs from disk; emit no absolute path so cached transforms stay relocatable.
-        const asset = /[\\/]i18n[\\/]locales[\\/]([A-Za-z-]+\.json)\?asset$/.exec(id)
-        if (asset) {
-          const file = JSON.stringify(asset[1])
-          return [
-            `import { join } from 'node:path'`,
-            `import { fileURLToPath } from 'node:url'`,
-            `const url = new URL(${JSON.stringify(`./${asset[1]}`)}, import.meta.url)`,
-            `export default url.protocol === 'file:' ? fileURLToPath(url) : join(process.cwd(), 'src/renderer/src/i18n/locales', ${file})`
-          ].join('\n')
-        }
-        return null
-      }
-    }
+    localeCatalogTestAssetsPlugin()
   ],
   define: {
     ORCA_FEATURE_WALL_ENABLED: 'true',
@@ -248,6 +169,7 @@ export const vitestBaseConfig: ViteUserConfig = {
 }
 
 export default defineConfig(() => {
+  refuseRawVitest()
   // Files whose state the per-file reset can undo share one worker's module cache instead of
   // re-importing thousands of modules each. ORCA_VITEST_ISOLATE_EVERY_FILE=1 turns it off.
   // Windows workers that keep native addons (process tree, ConPTY) across files die of heap

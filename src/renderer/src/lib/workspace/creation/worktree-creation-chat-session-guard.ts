@@ -2,6 +2,7 @@ import { useAppStore } from '@/store/index'
 import type { ActivateAndRevealResult } from '@/lib/workspace/activation/worktree-activation-outcome'
 import type { WorktreeCreationRequest } from './pending-worktree-creation'
 import type { WorktreeCreationCrossWindowHandoff } from './worktree-creation-cross-window-input-sync'
+import type { AppState } from '@/store/types'
 import { handOffWorktreeCreationChatDraft } from '../../../store/native-chat/drafts/worktree-creation-chat-draft-handoff'
 import {
   watchCreationChatHost,
@@ -24,9 +25,12 @@ export function watchCreationChatHostUnlessHandoff(
   creationId: string,
   request: WorktreeCreationRequest,
   abandoned: AbortController,
-  revealAbandoned: AbortController
+  revealAbandoned: AbortController,
+  isInFront?: (state: AppState) => boolean
 ): () => void {
-  return handoff ? () => {} : watchCreationChatHost(creationId, request, abandoned, revealAbandoned)
+  return handoff
+    ? () => {}
+    : watchCreationChatHost(creationId, request, abandoned, revealAbandoned, isInFront)
 }
 
 /** Moves the composer's captured input onto the opened tab; a cross-window hand-off moves its own. */

@@ -153,7 +153,7 @@ export function CommandDialog({
 
 export function CommandInput({
   className,
-  variant,
+  variant: inputVariant,
   wrapperClassName,
   iconClassName,
   icon,
@@ -163,7 +163,7 @@ export function CommandInput({
   ref,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
-  variant?: VariantProps<typeof commandInputVariants>['variant'] | 'switcher'
+  variant?: VariantProps<typeof commandInputVariants>['variant'] | 'switcher' | 'visuallyHidden'
   wrapperClassName?: string
   iconClassName?: string
   /** Replaces the search icon, for an input that is not a search (a name step). */
@@ -175,6 +175,7 @@ export function CommandInput({
   /** Ellipsize a controlled input's placeholder, including while focused. */
   truncatePlaceholder?: boolean
 }) {
+  const variant = inputVariant === 'visuallyHidden' ? 'menu' : inputVariant
   const imeProps = useImeTextFieldProps<HTMLInputElement>(props)
   const placeholderHint = truncatePlaceholder ? props.placeholder : props['aria-placeholder']
   // Why: cmdk always points aria-labelledby at its own label, which is empty unless Command gets `label`.
@@ -188,7 +189,8 @@ export function CommandInput({
       className={cn(
         'flex h-10 w-full rounded-md bg-transparent py-3 text-sm text-ellipsis outline-none placeholder:text-muted-foreground placeholder:text-ellipsis disabled:cursor-not-allowed disabled:opacity-50',
         variant === 'menu' && 'h-8 py-0 text-[13px]',
-        (variant === 'pill' || variant === 'picker') && 'h-full py-0 text-[13px]',
+        (variant === 'pill' || variant === 'picker' || variant === 'search') &&
+          'h-full py-0 text-[13px]',
         variant === 'switcher' &&
           'h-9 min-w-0 flex-1 rounded-none py-0 text-[13px] leading-[18.57px]',
         className
@@ -213,6 +215,8 @@ export function CommandInput({
         variant === 'switcher'
           ? 'flex h-[38px] shrink-0 items-center gap-2 border-b border-border bg-transparent px-[11px] py-0'
           : commandInputVariants({ variant }),
+        inputVariant === 'visuallyHidden' &&
+          'pointer-events-none absolute size-px overflow-hidden border-0 p-0 opacity-0',
         wrapperClassName
       )}
       data-cmdk-input-wrapper=""
@@ -226,7 +230,8 @@ export function CommandInput({
             variant === 'switcher' && 'mr-0 size-3.5 opacity-50',
             variant === 'palette' &&
               'mr-3 text-muted-foreground opacity-60 forced-colors:opacity-100',
-            variant === 'picker' && 'size-3.5 text-muted-foreground opacity-100',
+            (variant === 'picker' || variant === 'search') &&
+              'size-3.5 text-muted-foreground opacity-100',
             iconClassName
           )}
         />
@@ -369,52 +374,6 @@ export function CommandItem({
   )
 }
 
-type CommandOptionProps = Omit<React.ComponentProps<'div'>, 'onSelect'> &
-  VariantProps<typeof commandItemVariants> & {
-    selected: boolean
-    /** Rendered as `data-value`, the identity automation reads from command rows. */
-    value?: string
-    disabled?: boolean
-    onHighlight?: () => void
-    onSelect?: () => void
-  }
-
-/** A listbox option cmdk never sees, for windowed lists that own selection; omitting `cmdk-item` keeps cmdk's DOM queries off it. */
-export function CommandOption({
-  className,
-  selection,
-  density,
-  emphasis,
-  shape,
-  selected,
-  value,
-  disabled = false,
-  onHighlight,
-  onSelect,
-  ...props
-}: CommandOptionProps): React.JSX.Element {
-  return (
-    <div
-      data-slot="command-item"
-      data-value={value}
-      role="option"
-      aria-selected={selected}
-      data-selected={selected}
-      aria-disabled={disabled}
-      data-disabled={disabled}
-      // Like cmdk, moving over the already-highlighted option does no work.
-      onPointerMove={disabled || selected ? undefined : onHighlight}
-      onClick={disabled ? undefined : onSelect}
-      className={cn(
-        COMMAND_ITEM_BASE_CLASS,
-        commandItemVariants({ selection, density, emphasis, shape }),
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
 export function CommandSeparator({
   className,
   variant,
@@ -429,3 +388,5 @@ export function CommandSeparator({
     />
   )
 }
+
+export { CommandOption } from './command-option'

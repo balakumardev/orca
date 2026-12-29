@@ -1,7 +1,18 @@
+import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import type { AppState } from '@/store/types'
 import type { WorktreeRuntimeOwnerState } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { agentPaneConversationForEntry } from '@/store/slices/agent-status/conversation/agent-pane-conversation'
 import { resolveRuntimePaneTitleLeafId } from '../../../../../../shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
+import {
+  LOCAL_EXECUTION_HOST_ID,
+  toRuntimeExecutionHostId,
+  toSshExecutionHostId,
+  UNRESOLVED_OWNER_HOST_ID
+} from '#shared/execution-host/execution-host'
+import {
+  getManagedOrcadSshTargetId,
+  type ManagedOrcadEnvironmentSummary
+} from '#shared/execution-host/managed-orcad-execution-host'
 import type { AiVaultSession } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { aiVaultPaneBelongsToHost, type AiVaultPaneHostState } from './ai-vault-original-pane-host'
@@ -9,6 +20,11 @@ import {
   parseLegacyNumericPaneKey,
   parsePaneKey
 } from '../../../../../../shared/workspace-layout/stable-pane-id'
+import {
+  agentMatches,
+  promptsMatchSession,
+  providerSessionMatches
+} from './ai-vault-session-prompt-match'
 import type {
   TerminalLayoutSnapshot,
   TerminalPaneLayoutNode
@@ -29,89 +45,10 @@ export type OriginalPaneState = Pick<
   | 'tabsByWorktree'
   | 'terminalLayoutsByTabId'
 > &
-  AiVaultPaneHostState &
-  WorktreeRuntimeOwnerState
-
-function agentMatches(session: AiVaultSession, agent: string | undefined): boolean {
-  return agent === session.agent
-}
-
-function providerSessionMatches(session: AiVaultSession, providerSessionId: string | undefined) {
-  return providerSessionId === session.sessionId
-}
-
-function normalizeMatchText(value: string | null | undefined): string {
-  return value?.trim().replace(/\s+/g, ' ').toLowerCase() ?? ''
-}
-
-function longEnoughForPrefixMatch(value: string): boolean {
-  return value.length >= 24
-}
-
-function textMatchesSessionPrompt(sessionText: string, candidateText: string): boolean {
-  if (!sessionText || !candidateText) {
-    return false
+  Omit<AiVaultPaneHostState, 'runtimeEnvironments'> &
+  Omit<WorktreeRuntimeOwnerState, 'runtimeEnvironments'> & {
+    runtimeEnvironments?: readonly ManagedOrcadEnvironmentSummary[]
   }
-  if (sessionText === candidateText) {
-    return true
-  }
-  return (
-    longEnoughForPrefixMatch(sessionText) &&
-    longEnoughForPrefixMatch(candidateText) &&
-    (sessionText.startsWith(candidateText) || candidateText.startsWith(sessionText))
-  )
-}
-
-function sessionPromptCandidates(session: AiVaultSession): string[] {
-  const candidates = new Set<string>()
-  const title = normalizeMatchText(session.title)
-  if (title) {
-    candidates.add(title)
-  }
-  for (const message of session.previewMessages) {
-    if (message.role !== 'user') {
-      continue
-    }
-    const text = normalizeMatchText(message.text)
-    if (text) {
-      candidates.add(text)
-    }
-  }
-  return [...candidates]
-}
-
-function entryPromptCandidates(entry: {
-  prompt?: string
-  promptCandidates?: readonly string[]
-  stateHistory?: readonly { prompt: string }[]
-}): string[] {
-  const candidates = new Set<string>(entry.promptCandidates ?? [])
-  const prompt = normalizeMatchText(entry.prompt)
-  if (prompt) {
-    candidates.add(prompt)
-  }
-  for (const historyEntry of entry.stateHistory ?? []) {
-    const text = normalizeMatchText(historyEntry.prompt)
-    if (text) {
-      candidates.add(text)
-    }
-  }
-  return [...candidates]
-}
-
-export function promptsMatchSession(
-  session: AiVaultSession,
-  entry: Parameters<typeof entryPromptCandidates>[0]
-): boolean {
-  const sessionCandidates = sessionPromptCandidates(session)
-  if (sessionCandidates.length === 0) {
-    return false
-  }
-  const entryCandidates = entryPromptCandidates(entry)
-  return sessionCandidates.some((sessionText) =>
-    entryCandidates.some((entryText) => textMatchesSessionPrompt(sessionText, entryText))
-  )
-}
 
 function layoutHasLeaf(node: TerminalPaneLayoutNode | null | undefined, leafId: string): boolean {
   if (!node) {
@@ -190,6 +127,52 @@ export function resolveOriginalPaneTarget(args: {
   return { paneKey, worktreeId, tabId: legacy.tabId, leafId }
 }
 
+/** This computer lists its WSL distros' transcripts, and an SSH host's managed server lists that host's. */
+function hostsShareTranscripts(
+  state: OriginalPaneState,
+  paneHostId: ExecutionHostId,
+  sessionHostId: ExecutionHostId
+): boolean {
+  return (state.runtimeEnvironments ?? []).some((environment) => {
+    const serverHostId = toRuntimeExecutionHostId(environment.id)
+    if (serverHostId !== paneHostId && serverHostId !== sessionHostId) {
+      return false
+    }
+    const otherHostId = serverHostId === paneHostId ? sessionHostId : paneHostId
+    if (environment.orcadDeployment?.kind === 'wsl') {
+      return otherHostId === LOCAL_EXECUTION_HOST_ID
+    }
+    const sshTargetId = getManagedOrcadSshTargetId(environment)
+    return sshTargetId !== null && otherHostId === toSshExecutionHostId(sshTargetId)
+  })
+}
+
+/** False only when the pane's workspace is known to be on a host that can't hold the row's transcript. */
+export function isSessionHostWorkspace(
+  state: OriginalPaneState,
+  worktreeId: string,
+  session: Pick<AiVaultSession, 'executionHostId'>
+): boolean {
+  // Two hosts can publish one workspace id; the selected copy doesn't say where the pane runs.
+  const unselected = { ...state, activeWorkspaceExecutionHostId: null }
+  const paneHostId = getKnownExecutionHostIdForWorktree(unselected, worktreeId)
+  return (
+    paneHostId === null ||
+    paneHostId === UNRESOLVED_OWNER_HOST_ID ||
+    paneHostId === session.executionHostId ||
+    hostsShareTranscripts(state, paneHostId, session.executionHostId)
+  )
+}
+
+/** The pane a hint names, unless it is on another host: two hosts can hold one session id. */
+export function resolveSessionPaneTarget(
+  session: Pick<AiVaultSession, 'executionHostId'>,
+  args: Parameters<typeof resolveOriginalPaneTarget>[0]
+): AiVaultOriginalPaneTarget | null {
+  const target = resolveOriginalPaneTarget(args)
+  return target && isSessionHostWorkspace(args.state, target.worktreeId, session) ? target : null
+}
+
 export function findOriginalAiVaultSessionPane(
   state: OriginalPaneState,
   session: AiVaultSession
@@ -201,7 +184,7 @@ export function findOriginalAiVaultSessionPane(
       agentMatches(session, entry.agentType) &&
       providerSessionMatches(session, entry.providerSession?.id)
     ) {
-      const target = resolveOriginalPaneTarget({
+      const target = resolveSessionPaneTarget(session, {
         state,
         executionHostId: session.executionHostId,
         paneKey: entry.paneKey,
@@ -217,7 +200,7 @@ export function findOriginalAiVaultSessionPane(
       entry.providerSession === undefined &&
       promptsMatchSession(session, entry)
     ) {
-      const target = resolveOriginalPaneTarget({
+      const target = resolveSessionPaneTarget(session, {
         state,
         executionHostId: session.executionHostId,
         paneKey: entry.paneKey,
@@ -238,7 +221,7 @@ export function findOriginalAiVaultSessionPane(
     ) {
       continue
     }
-    const target = resolveOriginalPaneTarget({
+    const target = resolveSessionPaneTarget(session, {
       state,
       executionHostId: session.executionHostId,
       paneKey: conversation.paneKey,
@@ -260,7 +243,7 @@ export function findOriginalAiVaultSessionPane(
       agentMatches(session, record.agent) &&
       providerSessionMatches(session, record.providerSession?.id)
     ) {
-      const target = resolveOriginalPaneTarget({
+      const target = resolveSessionPaneTarget(session, {
         state,
         executionHostId: session.executionHostId,
         paneKey: record.paneKey,
@@ -275,3 +258,5 @@ export function findOriginalAiVaultSessionPane(
 
   return promptMatchedTargets.length === 1 ? promptMatchedTargets[0] : null
 }
+
+export { promptsMatchSession } from './ai-vault-session-prompt-match'
