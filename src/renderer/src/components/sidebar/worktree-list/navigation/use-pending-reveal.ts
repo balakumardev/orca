@@ -15,6 +15,7 @@ import {
   revealMountedWorktreeElement
 } from './mounted-row-reveal'
 import { unfoldProjectsSectionForReveal } from './reveal-ancestors'
+import { shouldSkipRevealForFoldedProjects } from '@/lib/workspace/sidebar-visibility/projects-fold-reveal-guard'
 import {
   expandGroupsForWorktreeReveal,
   isPendingBotsReveal,
@@ -103,6 +104,14 @@ export function usePendingSidebarReveal(
     }
     const current = argsRef.current
     if ('worktreeId' in request) {
+      if (
+        shouldSkipRevealForFoldedProjects(current.collapsedGroups, request, useAppStore.getState())
+      ) {
+        if (!isPendingBotsReveal(request)) {
+          clearPendingRevealWorktreeId(request)
+        }
+        return
+      }
       const { worktreeId, executionHostId } = request
       supersedeVirtualizedScrollAnchorRestore(current.scrollRef.current)
       if (
