@@ -33,6 +33,7 @@ import {
   getPaletteWorktreeIdentity,
   resolvePaletteRepoForWorktree
 } from '../palette-repo-resolution'
+import { getWorktreePaletteRepoFieldConfig } from './worktree-palette-repo-field'
 
 export const WORKTREE_PALETTE_NAME_FIELD_ID = 'name'
 export const WORKTREE_PALETTE_BRANCH_FIELD_ID = 'branch'
@@ -190,8 +191,7 @@ export function buildWorktreePaletteDocument(
         id: WORKTREE_PALETTE_REPO_FIELD_ID,
         profile: 'structured-label',
         text: repo?.displayName ?? '',
-        role: 'secondary',
-        destinationEligible: false
+        ...getWorktreePaletteRepoFieldConfig(worktree)
       },
       {
         id: WORKTREE_PALETTE_HOST_FIELD_ID,
