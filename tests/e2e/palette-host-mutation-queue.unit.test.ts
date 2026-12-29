@@ -368,35 +368,36 @@ it('refuses queued palette opens, resumes, creates, and checkout updates after t
     () => 'created',
     () => 'failed'
   )
-  const openChat = openPaletteSession(
-    sessionHit('recording', {
-      executionHostId: host.executionHostId,
-      structuredSession: { workspaceId, sessionId: 'chat-1' }
-    }),
-    host
-  )
   const createChat = beginStructuredAgentLaunchSettlement(
     'remote-workspace',
     'codex',
     { requestId: 'queued-chat-retry', executionHostId: host.executionHostId },
     { activate: false, targetGuard: paletteProjectCreateGuard(host) }
   )
-  const resumeHistory = openPaletteSession(historyHit, host)
-  const resumeLegacy = openPaletteSession(
-    {
-      ...historyHit,
-      sessionId: 'legacy-codex',
-      source: { ...historyHit.source, codexHome: '/orca/codex-runtime-home/home' }
-    },
-    host
-  )
   try {
+    // Each palette chat open supersedes the previous chat-open intent, so queue each before starting the next.
+    const openChat = openPaletteSession(
+      sessionHit('recording', {
+        executionHostId: host.executionHostId,
+        structuredSession: { workspaceId, sessionId: 'chat-1' }
+      }),
+      host
+    )
+    await activationQueued.promise
+    const resumeHistory = openPaletteSession(historyHit, host)
+    await historyCreateQueued.promise
+    const resumeLegacy = openPaletteSession(
+      {
+        ...historyHit,
+        sessionId: 'legacy-codex',
+        source: { ...historyHit.source, codexHome: '/orca/codex-runtime-home/home' }
+      },
+      host
+    )
     await Promise.all([
       queued.promise,
       createQueued.promise,
-      activationQueued.promise,
       chatCreateQueued.promise,
-      historyCreateQueued.promise,
       workspaceQueued.promise,
       preparationQueued.promise,
       automaticTerminalQueued.promise,
