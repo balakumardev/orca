@@ -1,0 +1,720 @@
+name: custom-orcad-template
+
+# Build the multi-platform `orcad-template` deployment bundle shipped inside Orca.app/Contents/Resources/orcad-template
+# so remote SSH workspaces (Linux glibc/musl, macOS, Windows) can deploy `orcad` without falling back to a missing-template error.
+#
+# Called by custom-release.yml; also dispatchable on a feature branch to rehearse template assembly alone.
+# Each platform lane builds and smokes its native prebuild slot (cached by native-input hash so JS-only PRs skip
+# recompilation), then `assemble` merges every slot with the current commit's server JS, CLI, and mobile-web bundle.
+#
+# ALLOWED ACTIONS: GitHub-owned (`actions/*`) and `pnpm/action-setup` only (repo policy). Everything else is bash.
+
+on:
+  workflow_call:
+    inputs:
+      upstream_commit:
+        description: Upstream base tag commit embedded into out/cli/package.json (ORCA_BUILD_COMMIT)
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      upstream_commit:
+        description: Optional ORCA_BUILD_COMMIT override
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ORCA_BACKGROUND_LAUNCH: '1'
+
+jobs:
+  mobile-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          custom/scripts/retry.sh 3 pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build:packages
+          custom/scripts/retry.sh 3 pnpm -C mobile install --frozen-lockfile
+
+      - name: Build mobile web bundle
+        run: pnpm run build:mobile-web
+
+      - name: Upload mobile web bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-mobile-web-bundle
+          path: out/mobile-web/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  prebuild-linux-glibc:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            slot: linux-x64-glibc
+            image: quay.io/pypa/manylinux_2_28_x86_64@sha256:407f771c51a2c3e83ebe5a7970b4289ead3a6db21d9b9c089168775cad11d328
+          - os: ubuntu-24.04-arm
+            slot: linux-arm64-glibc
+            image: quay.io/pypa/manylinux_2_28_aarch64@sha256:c22ffd129ac99a8a42d1f2c2f4e88a9089288dd9ee987a7092da1c7dc48f27a9
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 35
+    env:
+      CC: gcc
+      CXX: g++
+      PYTHON: /opt/python/cp312-cp312/bin/python3
+    steps:
+      - name: Install glibc 2.28 prerequisites
+        run: |
+          set -euo pipefail
+          missing_tool=false
+          for tool in git ps unzip which xz; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              missing_tool=true
+            fi
+          done
+          if [ "$missing_tool" = true ]; then
+            dnf --disablerepo='epel*' install -y git procps-ng unzip which xz
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Trust workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # manylinux_2_28 ships no Node/npm, so set up Node before pnpm's self-installer.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Restore cached prebuild slot
+        id: cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: custom-orcad-prebuild-v1-${{ matrix.slot }}-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**') }}
+
+      - name: Validate cached prebuild slot
+        id: cached
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots "${{ matrix.slot }}"; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf out/orcad-prebuilds
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.cached.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          custom/scripts/retry.sh 3 pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build:packages
+
+      - name: Install Rust toolchain
+        if: steps.cached.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          (cd native && rustup toolchain install && rustup target add "$(uname -m)-unknown-linux-musl") || true
+
+      - name: Build and smoke prebuild slot
+        if: steps.cached.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          pnpm build:orcad-prebuilds
+          pnpm build:orcad-prebuilds --require-slots "${{ matrix.slot }}"
+          pnpm build:orcad-prebuilds --smoke
+
+      - name: Save prebuild slot cache
+        if: steps.cached.outputs.valid != 'true' && steps.cache.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload prebuild slot
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-prebuild-${{ matrix.slot }}
+          path: out/orcad-prebuilds/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  prebuild-linux-glibc217:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Restore cached compat slot
+        id: cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: custom-orcad-prebuild-v1-linux-x64-glibc217-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**') }}
+
+      - name: Validate cached compat slot
+        id: cached
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots linux-x64-glibc217; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf out/orcad-prebuilds
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.cached.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          custom/scripts/retry.sh 3 pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build:packages
+
+      - name: Build and smoke glibc 2.17 compat slot
+        if: steps.cached.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          compat_node="$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --slot=linux-x64-glibc217 --print-runtime)"
+          case "$compat_node" in
+            "$GITHUB_WORKSPACE"/*) ;;
+            *) echo "glibc-217 Node cached outside workspace: $compat_node" >&2; exit 1 ;;
+          esac
+          docker run --rm --init -i \
+            -e ORCA_BACKGROUND_LAUNCH=1 \
+            -e COMPAT_NODE="/work/${compat_node#"$GITHUB_WORKSPACE"/}" \
+            -e CC=gcc -e CXX=g++ \
+            -e PYTHON=/opt/python/cp312-cp312/bin/python3 \
+            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            quay.io/pypa/manylinux2014_x86_64@sha256:6f74cabeac2432570aa4bfdb29f7c1f30313d4d6654d764c44e574b6ffdd4ed5 bash -s <<'GLIBC217_COMPAT_SLOT'
+          set -eu
+          export PATH="$(dirname "$COMPAT_NODE"):$PATH"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --slot=linux-x64-glibc217
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots linux-x64-glibc217
+          env -u LD_LIBRARY_PATH node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --slot=linux-x64-glibc217 --smoke
+          owner="$(stat -c '%u:%g' /work)"
+          chown -R "$owner" /work/out/orcad-prebuilds
+          rm -rf /work/out/orcad-prebuild-work
+          GLIBC217_COMPAT_SLOT
+
+      - name: Save compat slot cache
+        if: steps.cached.outputs.valid != 'true' && steps.cache.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload compat slot
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-prebuild-linux-x64-glibc217
+          path: out/orcad-prebuilds/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  prebuild-linux-musl:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            slot: linux-x64-musl
+          - os: ubuntu-24.04-arm
+            slot: linux-arm64-musl
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Restore cached musl slot
+        id: cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: custom-orcad-prebuild-v1-${{ matrix.slot }}-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**') }}
+
+      - name: Validate cached musl slot
+        id: cached
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots "${{ matrix.slot }}"; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf out/orcad-prebuilds
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and smoke Alpine musl slot
+        if: steps.cached.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          docker run --rm --init -i \
+            -e ORCA_BACKGROUND_LAUNCH=1 \
+            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            node:24.22.1-alpine@sha256:6a1c190e17215d844926b0677f4bf87273ff7d5e54db06d3b5b5863ab0b09a3d sh -s <<'ALPINE_MUSL_SLOT'
+          set -eu
+          apk add --no-cache bash git libstdc++ python3 make g++
+          git config --global --add safe.directory /work
+          npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build:orcad-prebuilds
+          slot="$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --print-slot)"
+          pnpm build:orcad-prebuilds --require-slots "$slot"
+          pnpm build:orcad-prebuilds --smoke
+          owner="$(stat -c '%u:%g' /work)"
+          chown -R "$owner" /work/out/orcad-prebuilds
+          rm -rf /work/node_modules /work/out/orcad-prebuild-work
+          ALPINE_MUSL_SLOT
+
+      - name: Save musl slot cache
+        if: steps.cached.outputs.valid != 'true' && steps.cache.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload musl slot
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-prebuild-${{ matrix.slot }}
+          path: out/orcad-prebuilds/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  prebuild-darwin:
+    # Build both darwin-arm64 (native + smoke) and darwin-x64 (cross-compiled via Xcode clang -arch x86_64)
+    # on the owner's Mac runner when configured, avoiding hosted macOS pool queue timeouts.
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNS_ON || '"macos-15"') }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Clean stale prebuild directory
+        run: rm -rf out/orcad-prebuilds out/orcad-prebuild-work
+
+      - name: Restore cached darwin slots
+        id: cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: custom-orcad-prebuild-v1-darwin-both-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**', 'custom/scripts/build-darwin-x64-prebuild.mjs') }}
+
+      - name: Validate cached darwin slots
+        id: cached
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots darwin-arm64,darwin-x64; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf out/orcad-prebuilds
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and smoke darwin-arm64 and cross-compile darwin-x64
+        if: steps.cached.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          custom/scripts/retry.sh 3 pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build:orcad-prebuilds
+          pnpm build:orcad-prebuilds --require-slots darwin-arm64
+          pnpm build:orcad-prebuilds --smoke
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON custom/scripts/build-darwin-x64-prebuild.mjs
+          pnpm build:orcad-prebuilds --require-slots darwin-arm64,darwin-x64
+
+      - name: Save darwin slots cache
+        if: steps.cached.outputs.valid != 'true' && steps.cache.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload darwin slots
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-prebuild-darwin
+          path: out/orcad-prebuilds/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  prebuild-windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Restore cached win32-x64 prebuild slot
+        id: cache-slot
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: custom-orcad-prebuild-v1-win32-x64-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**') }}
+
+      - name: Validate cached win32-x64 prebuild slot
+        id: cached-slot
+        if: steps.cache-slot.outputs.cache-hit == 'true'
+        run: |
+          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots win32-x64; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf out/orcad-prebuilds
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore cached Windows template addons
+        id: cache-addons
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: |
+            .build/windows-process-tree
+            .build/windows-cli-launcher
+            .build/windows-security
+            .build/windows-registry
+          key: custom-orcad-win-addons-v1-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'resources/build/icon.ico', 'src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'native/windows-cli-launcher/**', 'native/windows-security/**', 'native/windows-registry/**', 'config/patches/**', 'config/scripts/native-build/windows/**') }}
+
+      - name: Validate cached Windows template addons
+        id: cached-addons
+        if: steps.cache-addons.outputs.cache-hit == 'true'
+        run: |
+          ok=true
+          for f in \
+            .build/windows-process-tree/x64/windows-process-tree.node \
+            .build/windows-process-tree/arm64/windows-process-tree.node \
+            .build/windows-cli-launcher/x64/orca.exe \
+            .build/windows-cli-launcher/arm64/orca.exe \
+            .build/windows-security/x64/windows-security.node \
+            .build/windows-security/arm64/windows-security.node \
+            .build/windows-registry/x64/windows-registry.node \
+            .build/windows-registry/arm64/windows-registry.node; do
+            if [ ! -f "$f" ]; then ok=false; fi
+          done
+          echo "valid=$ok" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        if: steps.cached-slot.outputs.valid != 'true' || steps.cached-addons.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          custom/scripts/retry.sh 3 pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build:packages
+          node node_modules/node-gyp/bin/node-gyp.js install --ensure
+
+      - name: Build and smoke win32-x64 prebuild slot
+        if: steps.cached-slot.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          pnpm build:orcad-prebuilds
+          pnpm build:orcad-prebuilds --require-slots win32-x64
+          pnpm build:orcad-prebuilds --smoke
+
+      - name: Build Windows template addons (x64 and arm64)
+        if: steps.cached-addons.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          node config/scripts/native-build/windows/build-windows-process-tree-addon.mjs --arch=arm64
+          node config/scripts/native-build/windows/build-windows-process-tree-addon.mjs --arch=x64
+          node config/scripts/native-build/windows/build-windows-cli-launcher.mjs --install-target --arch x64 --output .build/windows-cli-launcher/x64/orca.exe
+          node config/scripts/native-build/windows/build-windows-cli-launcher.mjs --install-target --arch arm64 --output .build/windows-cli-launcher/arm64/orca.exe
+          node config/scripts/native-build/windows/build-windows-security-addon.mjs --arch=x64
+          node config/scripts/native-build/windows/build-windows-security-addon.mjs --arch=arm64
+          node -e "require('./.build/windows-security/x64/windows-security.node').currentUserSid()"
+          node config/scripts/native-build/windows/build-windows-registry-addon.mjs --arch=x64
+          node config/scripts/native-build/windows/build-windows-registry-addon.mjs --arch=arm64
+          node -e "const a = require('./.build/windows-registry/x64/windows-registry.node'); if (a.contractVersion !== 2 || typeof a.getKey !== 'function') process.exit(1)"
+
+      - name: Save win32-x64 prebuild slot cache
+        if: steps.cached-slot.outputs.valid != 'true' && steps.cache-slot.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: ${{ steps.cache-slot.outputs.cache-primary-key }}
+
+      - name: Save Windows template addons cache
+        if: steps.cached-addons.outputs.valid != 'true' && steps.cache-addons.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: |
+            .build/windows-process-tree
+            .build/windows-cli-launcher
+            .build/windows-security
+            .build/windows-registry
+          key: ${{ steps.cache-addons.outputs.cache-primary-key }}
+
+      - name: Upload win32-x64 prebuild slot
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-prebuild-win32-x64
+          path: out/orcad-prebuilds/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      - name: Upload Windows template addons
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-windows-addons
+          path: |
+            .build/windows-process-tree/
+            .build/windows-cli-launcher/
+            .build/windows-security/
+            .build/windows-registry/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  prebuild-windows-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Restore cached win32-arm64 prebuild slot
+        id: cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: custom-orcad-prebuild-v1-win32-arm64-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**') }}
+
+      - name: Validate cached win32-arm64 prebuild slot
+        id: cached
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots win32-arm64; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf out/orcad-prebuilds
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and smoke win32-arm64 prebuild slot
+        if: steps.cached.outputs.valid != 'true'
+        run: |
+          set -euo pipefail
+          custom/scripts/retry.sh 3 pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build:orcad-prebuilds
+          pnpm build:orcad-prebuilds --require-slots win32-arm64
+          pnpm build:orcad-prebuilds --smoke
+
+      - name: Save win32-arm64 prebuild slot cache
+        if: steps.cached.outputs.valid != 'true' && steps.cache.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: out/orcad-prebuilds
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload win32-arm64 prebuild slot
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-prebuild-win32-arm64
+          path: out/orcad-prebuilds/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  assemble:
+    needs:
+      - mobile-web
+      - prebuild-linux-glibc
+      - prebuild-linux-glibc217
+      - prebuild-linux-musl
+      - prebuild-darwin
+      - prebuild-windows-x64
+      - prebuild-windows-arm64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          custom/scripts/retry.sh 3 pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build:packages
+
+      - name: Download prebuild slots
+        uses: actions/download-artifact@v8
+        with:
+          pattern: orcad-prebuild-*
+          path: ${{ runner.temp }}/orcad-prebuild-lanes
+
+      - name: Download Windows template addons
+        uses: actions/download-artifact@v8
+        with:
+          name: orcad-windows-addons
+          path: .build
+
+      - name: Verify downloaded Windows template addons layout
+        run: |
+          set -euo pipefail
+          for dir in windows-process-tree windows-cli-launcher windows-security windows-registry; do
+            test -d ".build/$dir"
+          done
+
+      - name: Download mobile web bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: orcad-mobile-web-bundle
+          path: out/mobile-web
+
+      - name: Merge prebuild slots and verify full matrix
+        run: |
+          set -euo pipefail
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/merge-orcad-prebuilds.mjs "$RUNNER_TEMP"/orcad-prebuild-lanes/*
+          pnpm build:orcad-prebuilds --require-slots
+          pnpm build:orcad-prebuilds --require-slots linux-x64-glibc217
+
+      - name: Build desktop orcad deployment template
+        env:
+          ORCA_BUILD_COMMIT: ${{ inputs.upstream_commit }}
+        run: pnpm build:orcad-template
+
+      - name: Report template size
+        run: |
+          {
+            echo '### orcad deployment template'
+            echo '```'
+            du -sh out/orcad-template
+            du -sh out/orcad-template/targets/*
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload orcad deployment template
+        uses: actions/upload-artifact@v7
+        with:
+          name: orcad-template
+          path: out/orcad-template/
+          # Per-target .server-target and .runtime-node markers are dotfiles.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
