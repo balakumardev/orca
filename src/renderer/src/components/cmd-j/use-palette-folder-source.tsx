@@ -6,7 +6,11 @@ import {
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { PaletteHostBadgeChip } from '../worktree-jump/rows/worktree-jump-palette-row-content'
-import { buildFolderPaletteResults } from './palette-folder-results'
+import {
+  buildFolderPaletteResults,
+  FOLDER_SECTION_MAX_RESULTS,
+  FOLDER_SECTION_PREVIEW_LIMIT
+} from './palette-folder-results'
 import { PaletteFolderLeading, PaletteFolderParentLine } from './palette-folder-row-parts'
 import { addFolderAndBeginNameStepInApp, openFolderEntryInApp } from './palette-folder-open-in-app'
 import { FOLDER_SOURCE_ID } from './palette-folder-selection'
@@ -106,36 +110,43 @@ export function usePaletteFolderSource({
     )
     const hostFor = (entry: FolderSearchEntry) =>
       hosts.find((host) => host.executionHostId === entry.executionHostId)!
-    const results = buildFolderPaletteResults(entries, query, {
-      onOpen: (entry) => void openFolderEntryInApp(entry, hostFor(entry)),
-      onNewWorktree: (entry) => {
-        const host = hostFor(entry)
-        void addFolderAndBeginNameStepInApp(entry, host).then((added) => {
-          // Main stops offering a folder once it is a project, so the row must not stay to be pressed again.
-          if (added) {
-            setLists((current) => {
-              const list = current.get(host.key)
-              return list
-                ? new Map(current).set(host.key, {
-                    ...list,
-                    entries: list.entries.filter((candidate) => candidate.path !== entry.path)
-                  })
-                : current
-            })
-          }
-        })
-      },
-      decorate: (entry) => ({
-        leading: <PaletteFolderLeading kind={entry.kind} />,
-        line: <PaletteFolderParentLine path={entry.path} />,
-        trailing:
-          hosts.length > 1 || entry.executionHostId !== LOCAL_EXECUTION_HOST_ID ? (
+    const showHostChip = (entry: FolderSearchEntry) =>
+      hosts.length > 1 || entry.executionHostId !== LOCAL_EXECUTION_HOST_ID
+    const results = buildFolderPaletteResults(
+      entries,
+      query,
+      {
+        onOpen: (entry) => void openFolderEntryInApp(entry, hostFor(entry)),
+        onNewWorktree: (entry) => {
+          const host = hostFor(entry)
+          void addFolderAndBeginNameStepInApp(entry, host).then((added) => {
+            // Main stops offering a folder once it is a project, so the row must not stay to be pressed again.
+            if (added) {
+              setLists((current) => {
+                const list = current.get(host.key)
+                return list
+                  ? new Map(current).set(host.key, {
+                      ...list,
+                      entries: list.entries.filter((candidate) => candidate.path !== entry.path)
+                    })
+                  : current
+              })
+            }
+          })
+        },
+        hostLabel: (entry) => (showHostChip(entry) ? hostFor(entry).label : undefined),
+        decorate: (entry) => ({
+          leading: <PaletteFolderLeading kind={entry.kind} />,
+          line: <PaletteFolderParentLine path={entry.path} />,
+          trailing: showHostChip(entry) ? (
             <PaletteHostBadgeChip
               badge={{ hostId: hostFor(entry).executionHostId, label: hostFor(entry).label }}
             />
           ) : undefined
-      })
-    })
+        })
+      },
+      FOLDER_SECTION_MAX_RESULTS
+    )
     if (results.length === 0) {
       return null
     }
@@ -146,6 +157,7 @@ export function usePaletteFolderSource({
           ? t('auto.components.WorktreeJumpPalette.foldersPartialHeader', 'Folders (partial list)')
           : t('auto.components.WorktreeJumpPalette.foldersHeader', 'Folders'),
       emptyQueryCap: 0,
+      typedQueryCap: FOLDER_SECTION_PREVIEW_LIMIT,
       typedPlacement: 'after-workspaces',
       leadsOnTie: false,
       results

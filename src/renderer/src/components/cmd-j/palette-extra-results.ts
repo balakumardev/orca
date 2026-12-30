@@ -50,6 +50,8 @@ export type PaletteExtraSource = {
   catalogSize?: number
   sectionLabel: (t: Translate) => string
   emptyQueryCap: number
+  /** Initial typed-query preview cap before the section shows its "N more" overflow hint. */
+  typedQueryCap?: number
   /** Empty query: above Recent Chats & Terminals, or after Recent Workspaces (default). The default selection stays on the first row below a 'first' section. */
   emptyQueryPlacement?: 'first' | 'last'
   /** Typed queries: where the section sits when it does not lead the list; 'before-create' ends the list, above Create. */
