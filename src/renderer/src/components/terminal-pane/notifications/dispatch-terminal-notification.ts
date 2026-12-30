@@ -8,6 +8,11 @@ import {
   notificationSourceForOwner
 } from '../../../../../shared/notifications/notification-source'
 import { useAppStore } from '../../../store/index'
+import {
+  terminalNotificationRequests,
+  threadMessageIdentity
+} from '#shared/notifications/thread-snooze'
+import { isSnoozedFinish } from '@/components/sidebar/threads/snooze/is-snoozed-finish'
 import { isWorktreeNotificationDeliveryMuted } from '@/attention/worktree-notification-mute'
 import { resolveExplicitTerminalTitleAgentType as resolveCommittedTitleAgentType } from '../../../../../shared/agent-status/title/terminal-title-agent-type'
 import { buildAgentNotificationId } from '../../../../../shared/agent-status/presentation/agent-notification-id'
@@ -96,115 +101,129 @@ export type TerminalNotificationEvent = TerminalNotificationBinding & {
   onDispatchResult?: (result: NotificationDispatchResult | null) => void
 }
 
+function completionThread(
+  event: TerminalNotificationEvent,
+  turnState: AgentStatusState | undefined,
+  status: AgentCompletionStatusSnapshot | undefined,
+  stored: AgentStatusEntry | undefined,
+  readOrchestration: () => ReturnType<typeof canonicalOrchestrationForRow>
+) {
+  // An unreported process death still needs to reach the person.
+  if (
+    event.source !== 'agent-task-complete' ||
+    (event.agentCompletionSource === 'process-exit' && !status)
+  ) {
+    return
+  }
+  return {
+    provider: status?.hostMessage?.provider ?? stored?.providerSession?.id,
+    dispatch:
+      turnState === 'waiting' || turnState === 'blocked'
+        ? readOrchestration()?.dispatchId
+        : undefined,
+    ...(status?.hostMessage ??
+      stored?.mirroredSubmission ??
+      threadMessageIdentity(stored ?? status, stored?.updatedAt, true)),
+    faultAt: status?.turnEndedAt ?? status?.mainAgent?.stateStartedAt ?? status?.stateStartedAt,
+    requests: terminalNotificationRequests(turnState, status)
+  }
+}
+
 /** Stable dispatcher reads labels at dispatch time to avoid per-pane store subscriptions and fresh allWorktrees arrays. */
 export function dispatchTerminalNotification(
   worktreeId: string,
   event: TerminalNotificationEvent
 ): boolean {
   const state = useAppStore.getState()
+  let owner: ReturnType<typeof resolveTerminalNotificationOwner> | undefined
+  const resolveOwner = () => (owner ??= resolveTerminalNotificationOwner(state, worktreeId, event))
+  const dropFinish = (cause: Parameters<typeof recordAgentFinishDropped>[0]): false => {
+    recordAgentFinishDropped(cause, { workspaceId: worktreeId, paneKey: event.paneKey })
+    return false
+  }
+  const isCompletion = event.source === 'agent-task-complete'
+  const isBell = event.source === 'terminal-bell'
   const terminalTitle =
     event.terminalTitle ??
-    (event.source === 'terminal-bell'
-      ? readNotificationPaneTitle(state, worktreeId, event.paneKey)
-      : null)
+    (isBell ? readNotificationPaneTitle(state, worktreeId, event.paneKey) : null)
   // Explicit completion-title identity rejects other-agent snapshot prompts/timing as pane-reuse residue.
   const explicitTitleAgentType =
-    event.source === 'agent-task-complete' && event.terminalTitle
-      ? resolveCommittedTitleAgentType(event.terminalTitle)
-      : null
+    isCompletion && event.terminalTitle ? resolveCommittedTitleAgentType(event.terminalTitle) : null
   const storedAgentStatus =
-    event.source === 'agent-task-complete' && event.paneKey
-      ? state.agentStatusByPaneKey.get(event.paneKey)
-      : undefined
+    isCompletion && event.paneKey ? state.agentStatusByPaneKey.get(event.paneKey) : undefined
+  const storedMatches = agentSnapshotMatchesExplicitTitle(storedAgentStatus, explicitTitleAgentType)
   const eventAgentStatusSnapshot =
-    event.source === 'agent-task-complete' &&
+    isCompletion &&
     agentSnapshotMatchesExplicitTitle(event.agentStatusSnapshot, explicitTitleAgentType)
       ? event.agentStatusSnapshot
       : undefined
   const freshStoredAgentStatus =
     storedAgentStatus &&
     Date.now() - storedAgentStatus.updatedAt <= AGENT_NOTIFICATION_SNAPSHOT_MAX_AGE_MS &&
-    agentSnapshotMatchesExplicitTitle(storedAgentStatus, explicitTitleAgentType)
+    storedMatches
       ? storedAgentStatus
       : undefined
   // A launch restores the accepted turn; only later agent evidence can finish another one.
   if (
-    event.source === 'agent-task-complete' &&
+    isCompletion &&
     storedAgentStatus?.state === 'done' &&
     storedAgentStatus.observation?.origin === 'launch' &&
-    agentSnapshotMatchesExplicitTitle(storedAgentStatus, explicitTitleAgentType) &&
+    storedMatches &&
     (!eventAgentStatusSnapshot ||
       eventAgentStatusSnapshot.stateStartedAt === storedAgentStatus.stateStartedAt)
   ) {
-    recordAgentFinishDropped('resume-restatement', {
-      workspaceId: worktreeId,
-      paneKey: event.paneKey
-    })
-    return false
+    return dropFinish('resume-restatement')
   }
   if (
-    event.source === 'agent-task-complete' &&
+    isCompletion &&
     event.agentCompletionSource !== 'process-exit' &&
     !eventAgentStatusSnapshot &&
     hasFreshActiveHookStatus(storedAgentStatus, explicitTitleAgentType)
   ) {
     // Confirmed exit proves completion even when a title-only idle signal races behind active hook state.
-    recordAgentFinishDropped('fresh-active-hook-status', {
-      workspaceId: worktreeId,
-      paneKey: event.paneKey
-    })
-    return false
+    return dropFinish('fresh-active-hook-status')
   }
   // A dead process may never emit done; stale active hooks cannot label its completion prompt/state.
-  const agentStatus =
-    event.source === 'agent-task-complete'
-      ? (eventAgentStatusSnapshot ??
-        (event.agentCompletionSource === 'process-exit' && freshStoredAgentStatus?.state !== 'done'
-          ? undefined
-          : freshStoredAgentStatus))
-      : undefined
+  const agentStatus = isCompletion
+    ? (eventAgentStatusSnapshot ??
+      (event.agentCompletionSource === 'process-exit' && freshStoredAgentStatus?.state !== 'done'
+        ? undefined
+        : freshStoredAgentStatus))
+    : undefined
   if (
-    event.source === 'agent-task-complete' &&
+    isCompletion &&
     (isSupersededAgentCompletionSnapshot(storedAgentStatus, eventAgentStatusSnapshot) ||
       isAutoApprovedAntigravityPermission(
         agentStatus,
         event.paneKey ? state.agentLaunchConfigByPaneKey[event.paneKey] : undefined
       ))
   ) {
-    recordAgentFinishDropped('superseded-snapshot', {
-      workspaceId: worktreeId,
-      paneKey: event.paneKey
-    })
-    return false
+    return dropFinish('superseded-snapshot')
   }
   const agentNotificationStateStartedAt =
     eventAgentStatusSnapshot?.stateStartedAt ?? freshStoredAgentStatus?.stateStartedAt
   const turnState = completionTurnState(event, agentStatus)
   const readOrchestration = () =>
     event.paneKey === undefined ? undefined : canonicalOrchestrationForRow(state, event.paneKey)
-  const botNews =
-    event.source === 'agent-task-complete'
-      ? { agentState: turnState, toolName: agentStatus?.toolName }
-      : terminalBellBotSpawnedNews(state, event.paneKey, terminalTitle ?? undefined)
+  const botNews = isCompletion
+    ? { agentState: turnState, toolName: agentStatus?.toolName }
+    : terminalBellBotSpawnedNews(state, event.paneKey, terminalTitle ?? undefined)
   const attentionDecision = resolveAgentAttention(
     {
       subject: { workspaceId: worktreeId, surfaceKey: event.paneKey },
-      reason: event.source === 'agent-task-complete' ? 'agent-completion' : 'terminal-bell',
-      settlesTurn: event.source === 'agent-task-complete',
+      reason: isCompletion ? 'agent-completion' : 'terminal-bell',
+      settlesTurn: isCompletion,
       // Fresh accepted hooks can arrive before inactive-worktree PTY hydration; title/BEL-only completion still requires live surface evidence.
       hasFreshActivityEvidence: Boolean(agentStatus),
       coordinatorOnlyNews: () =>
-        event.source === 'agent-task-complete' &&
-        isCoordinatorOnlyNews(turnState, readOrchestration),
+        isCompletion && isCoordinatorOnlyNews(turnState, readOrchestration),
       botSpawnedNews: () =>
         isBotSpawnedNewsMuted(
           botNews,
           () =>
             readBotWorkspacePlace(state, worktreeId, {
               statuses: readRuntimeStatuses(),
-              executionHostId: executionHostIdForNotificationOwner(
-                resolveTerminalNotificationOwner(state, worktreeId, event)
-              )
+              executionHostId: executionHostIdForNotificationOwner(resolveOwner())
             }),
           readOrchestration
         )
@@ -215,16 +234,13 @@ export function dispatchTerminalNotification(
     )
   )
   if (!attentionDecision.admitted) {
-    if (event.source === 'agent-task-complete') {
-      recordAgentFinishDropped(attentionDecision.cause, {
-        workspaceId: worktreeId,
-        paneKey: event.paneKey
-      })
+    if (isCompletion) {
+      dropFinish(attentionDecision.cause)
     }
     return false
   }
-  if (event.source === 'agent-task-complete' && attentionDecision.unread === null) {
-    recordAgentFinishDropped('viewed', { workspaceId: worktreeId, paneKey: event.paneKey })
+  if (isCompletion && attentionDecision.unread === null) {
+    dropFinish('viewed')
   }
 
   // Desktop settings are applied in main after independent mobile delivery.
@@ -232,41 +248,44 @@ export function dispatchTerminalNotification(
   const sound = readAgentAttentionNotificationSound(state.settings ?? {})
   // Reused pane keys must not expose a prior turn’s prompt without a fresh current snapshot.
   // Main classifies needs-input vs finished from these, so they follow the state the attention decision used.
-  const agentSnapshot =
-    event.source === 'agent-task-complete'
-      ? agentTurnNotificationFields(agentStatus, turnState, explicitTitleAgentType)
-      : {}
-  const notificationId =
-    event.source === 'agent-task-complete'
-      ? buildAgentNotificationId({
-          worktreeId,
-          paneKey: event.paneKey,
-          // Carry hook timing after PTY teardown so OS/unread events share the same dismissible identity.
-          stateStartedAt: agentNotificationStateStartedAt
-        })
-      : null
+  const agentSnapshot = isCompletion
+    ? agentTurnNotificationFields(agentStatus, turnState, explicitTitleAgentType)
+    : {}
+  const notificationId = isCompletion
+    ? buildAgentNotificationId({
+        worktreeId,
+        paneKey: event.paneKey,
+        // Carry hook timing after PTY teardown so OS/unread events share the same dismissible identity.
+        stateStartedAt: agentNotificationStateStartedAt
+      })
+    : null
 
-  const conversationTitle =
-    event.source === 'agent-task-complete'
-      ? readNotificationConversationTitle(
-          state,
-          worktreeId,
-          event.paneKey,
-          agentStatus,
-          explicitTitleAgentType,
-          freshStoredAgentStatus?.providerSession?.id ??
-            (storedAgentStatus &&
-            agentSnapshotMatchesExplicitTitle(storedAgentStatus, explicitTitleAgentType) &&
-            storedAgentStatus.agentType === (agentStatus?.agentType ?? explicitTitleAgentType)
-              ? storedAgentStatus.providerSession?.id
-              : undefined)
-        )
-      : null
-
+  const conversationTitle = isCompletion
+    ? readNotificationConversationTitle(
+        state,
+        worktreeId,
+        event.paneKey,
+        agentStatus,
+        explicitTitleAgentType,
+        freshStoredAgentStatus?.providerSession?.id ??
+          (storedAgentStatus &&
+          storedMatches &&
+          storedAgentStatus.agentType === (agentStatus?.agentType ?? explicitTitleAgentType)
+            ? storedAgentStatus.providerSession?.id
+            : undefined)
+      )
+    : null
+  const thread = completionThread(
+    event,
+    turnState,
+    agentStatus,
+    storedAgentStatus,
+    readOrchestration
+  )
   let requested = false
   const requestDelivery = (request: AgentAttentionDeliveryRequest): void => {
     requested = true
-    const owner = resolveTerminalNotificationOwner(state, worktreeId, event)
+    const owner = resolveOwner()
     const executionHost = notificationExecutionHostForOwner(owner)
     deliverAgentAttentionNotification(
       {
@@ -281,6 +300,7 @@ export function dispatchTerminalNotification(
         terminalTitle: terminalTitle ?? undefined,
         ...(conversationTitle ? { conversationTitle } : {}),
         isActiveWorktree: request.workspaceIsActive,
+        ...(thread && { thread }),
         ...agentSnapshot
       },
       sound,
@@ -290,7 +310,15 @@ export function dispatchTerminalNotification(
 
   // Why: per-worktree mute stops at the interruptions (OS banner, sound, mobile
   // push, tray dot); the unread writes above the delivery still run.
-  const deliveryMuted = isWorktreeNotificationDeliveryMuted(state, worktreeId)
+  const deliveryMuted =
+    (thread !== undefined &&
+      isSnoozedFinish(event.paneKey, turnState, agentSnapshot.agentTurnOutcome, {
+        ...thread,
+        workspace: worktreeId,
+        host: executionHostIdForNotificationOwner(resolveOwner()),
+        agent: agentSnapshot.agentType ?? explicitTitleAgentType ?? storedAgentStatus?.agentType
+      })) ||
+    isWorktreeNotificationDeliveryMuted(state, worktreeId)
   applyAgentAttention(attentionDecision, {
     unread: state.markAgentAttentionUnread,
     requestDelivery: deliveryMuted ? () => {} : requestDelivery

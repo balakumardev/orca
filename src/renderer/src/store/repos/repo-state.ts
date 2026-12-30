@@ -5,6 +5,7 @@ import type {
 import type { AddRepoPathOptions as AddRepoPathOptionsBase } from './add-repo-path-options'
 import type { WorkspaceAttachmentMutation } from '../../../../shared/workspace-attachments/workspace-attachment-mutation'
 import type { GhAccountBinding } from '../../../../shared/github/accounts/account-binding'
+import type { SetupAgentStartupPolicy } from '#shared/workspace-setup/orca-yaml-hook-types'
 import type { SshRepoReadoption } from '../../../../shared/remote-runtime/ssh/ssh-types'
 import type { FolderWorkspace } from '../../../../shared/folder-workspaces/folder-workspace-types'
 import type {
@@ -40,15 +41,8 @@ import type { WslMovedProject } from '../../../../shared/wsl-move/wsl-moved-proj
 import type { ConfirmedUnsavedDiscards } from '../slices/worktrees/teardown/removed-workspace-unsaved-files'
 import type { HostCatalogIdentity } from '../host-catalog/host-catalog-fence'
 
-export type FolderWorkspaceDeleteOptions = {
-  executionHostId?: ExecutionHostId
-  /** Retry after the Archive script failed, removing the folder anyway. */
-  allowFailedArchiveHook?: boolean
-  /** The host call that removes the workspace, when its owner (a bot) must remove it; defaults to folder delete. */
-  remove?: () => Promise<boolean>
-  /** Unsaved texts the user confirmed discarding; the removal then closes them. */
-  confirmedDiscards?: ConfirmedUnsavedDiscards
-}
+import type { FolderWorkspaceDeleteOptions } from './folder-workspace-delete-options'
+export type { FolderWorkspaceDeleteOptions } from './folder-workspace-delete-options'
 export const ERROR_TOAST_DURATION = 60_000
 
 export type RepoUpdate = Partial<
@@ -86,6 +80,8 @@ export type RepoUpdate = Partial<
   ghAccount?: GhAccountBinding | null
   workspaceCleanupPolicy?: Repo['workspaceCleanupPolicy'] | null
   browserProfileId?: string | null
+  /** Changes this one hook setting, keeping the rest of the saved row's. */
+  setupAgentStartupPolicy?: SetupAgentStartupPolicy
   /** The import list the write started from, so main applies only its change. */
   importedExternalWorktreePathsBase?: string[]
   /** Forgotten paths a rolled-back import released, forgotten again if it un-imports them. */

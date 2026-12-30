@@ -48,10 +48,11 @@ export async function prepareAiVaultSessionForCopy(
   commandOverride?: string | null,
   request?: SessionPreparationRequest
 ): Promise<AiVaultSession> {
-  if (session.agent !== 'opencode2' || commandOverride?.trim()) {
+  const host = parseRoutableExecutionHostId(session.executionHostId)
+  const clientCommand = host?.kind !== 'runtime' && commandOverride?.trim()
+  if (session.agent !== 'opencode2' || clientCommand) {
     return prepareAiVaultSessionForResume(session, request)
   }
-  const host = parseRoutableExecutionHostId(session.executionHostId)
   if (!host || host.kind === 'ssh') {
     return session
   }

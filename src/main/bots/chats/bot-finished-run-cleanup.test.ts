@@ -13,6 +13,7 @@ import {
 import { HOST_TEST_NOW } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
 import { eventually } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig-provider.test-fixture'
 import { OrchestrationDb } from '../../runtime/orchestration/db/orchestration-db'
+import { withCatalogReads } from '../../runtime/construction/test-context/catalog-reads-fixture'
 import { sessionTabPlaceCheck } from '../../runtime/orchestration/mailbox/routing/structured-session-mail-address'
 import { readAgentSessionRecordStore } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import {
@@ -74,20 +75,25 @@ describe('bot-finished-run-cleanup', () => {
     const automations: Automation[] = []
     const itemWrites = new BotItemWriteRevisions()
     const runtime = asRuntime({
-      ensureStructuredAgentSessionHost: async () => {},
-      bots: { list: () => [bot], assertEnabled: () => {} },
-      getOrchestrationDb: () => d,
-      getExistingOrchestrationDb: () => d,
       listAutomations: () => automations,
       parts: {
+        bots: {
+          records: { list: () => [bot], assertEnabled: () => {} },
+          botItems: { existingStore: async () => asyncItemsRemote(store), itemWrites }
+        },
+        host: {
+          requireStore: () =>
+            withCatalogReads({
+              getFolderWorkspaces: () => [],
+              getBots: () => [bot],
+              getBotsIncludingPending: () => [bot]
+            })
+        },
+        orchestration: { getExistingOrchestrationDb: () => d, getOrchestrationDb: () => d },
         chats: {
           chatTabPeople: () => ['owner'],
           teammateChatTabSessionIds: () => new Set<string>()
         }
-      },
-      botItems: {
-        existingStore: async () => asyncItemsRemote(store),
-        itemWrites
       }
     })
     const reconcile = (succeeded: boolean) => ({

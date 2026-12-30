@@ -53,11 +53,11 @@ export async function hasNoOpenBotItems(
   botId: string,
   chatIds: readonly string[]
 ): Promise<boolean> {
-  if (!runtime.botItems?.existingStore) {
+  if (!runtime.parts.bots.botItems?.existingStore) {
     return true
   }
   try {
-    const itemsStore = await runtime.botItems.existingStore()
+    const itemsStore = await runtime.parts.bots.botItems.existingStore()
     return !itemsStore || (await itemsStore.openInChats(botId, chatIds, 1)).total === 0
   } catch {
     return false
@@ -107,7 +107,7 @@ export function isClosableBotHomeChat(
 }
 
 function isReleasedWorkerSession(runtime: OrcaRuntimeService, sessionId: string): boolean {
-  const db = runtime.getExistingOrchestrationDb?.()
+  const db = runtime.parts.orchestration.getExistingOrchestrationDb()
   if (!db) {
     return false
   }

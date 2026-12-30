@@ -1,5 +1,6 @@
 import type { KeybindingDefinition } from './types'
 import { platformBindings } from './definitions-support'
+import { SIDEBAR_ACTIVITY_KEYBINDINGS } from './definitions-sidebar-activity'
 
 const WINDOWS_LINUX_TOGGLE_BINDINGS = ['Mod+Shift+F11', 'Mod+Shift+J']
 
@@ -48,43 +49,7 @@ export const KEYBINDING_DEFINITION_CORE_4: readonly KeybindingDefinition[] = [
       win32: ['Mod+Shift+H']
     }
   },
-  {
-    id: 'sidebar.activity.previousAgent',
-    title: 'Previous agent in Activity',
-    group: 'Agents',
-    scope: 'global',
-    searchKeywords: ['shortcut', 'sidebar', 'activity', 'agent', 'agents', 'previous', 'cycle'],
-    // Why: allowInTerminal keeps Activity navigation working from a focused agent terminal in terminal-first mode.
-    defaultBindings: platformBindings(['Mod+Shift+Semicolon']),
-    allowInTerminal: true
-  },
-  {
-    id: 'sidebar.activity.nextAgent',
-    title: 'Next agent in Activity',
-    group: 'Agents',
-    scope: 'global',
-    searchKeywords: ['shortcut', 'sidebar', 'activity', 'agent', 'agents', 'next', 'cycle'],
-    defaultBindings: platformBindings(['Mod+Shift+Quote']),
-    allowInTerminal: true
-  },
-  {
-    id: 'sidebar.activity.toggle',
-    title: 'Toggle Activity view',
-    group: 'Agents',
-    scope: 'global',
-    searchKeywords: [
-      'shortcut',
-      'sidebar',
-      'activity',
-      'agent',
-      'agents',
-      'view',
-      'toggle',
-      'bell'
-    ],
-    defaultBindings: platformBindings(['Mod+Shift+L']),
-    allowInTerminal: true
-  },
+  ...SIDEBAR_ACTIVITY_KEYBINDINGS,
   {
     id: 'chat.find',
     title: 'Find in chat',
@@ -92,6 +57,46 @@ export const KEYBINDING_DEFINITION_CORE_4: readonly KeybindingDefinition[] = [
     scope: 'chat',
     searchKeywords: ['shortcut', 'chat', 'find', 'search'],
     defaultBindings: platformBindings(['Mod+F'])
+  },
+  {
+    id: 'chat.increaseEffort',
+    title: 'Increase reasoning effort',
+    group: 'Chat',
+    scope: 'chat',
+    // Why: global and tab chords run before the message box sees the key.
+    conflictGroups: ['global', 'tabs', 'chat'],
+    searchKeywords: [
+      'shortcut',
+      'chat',
+      'reasoning',
+      'effort',
+      'thinking',
+      'increase',
+      'raise',
+      'up'
+    ],
+    defaultBindings: platformBindings(['Shift+ArrowUp']),
+    allowShiftOnlyKeybindings: true
+  },
+  {
+    id: 'chat.decreaseEffort',
+    title: 'Decrease reasoning effort',
+    group: 'Chat',
+    scope: 'chat',
+    // Why: global and tab chords run before the message box sees the key.
+    conflictGroups: ['global', 'tabs', 'chat'],
+    searchKeywords: [
+      'shortcut',
+      'chat',
+      'reasoning',
+      'effort',
+      'thinking',
+      'decrease',
+      'lower',
+      'down'
+    ],
+    defaultBindings: platformBindings(['Shift+ArrowDown']),
+    allowShiftOnlyKeybindings: true
   },
   {
     id: 'terminal.toggleNativeChat',

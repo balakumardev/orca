@@ -20,6 +20,7 @@ import {
   buildAiVaultRemoteResumeStartup,
   resolveAiVaultResumeHostShell
 } from '../../../../../../shared/ai-vault/resume/ai-vault-resume-host-startup'
+import { parseExecutionHostId } from '#shared/execution-host/execution-host'
 
 export type AiVaultResumeWorktreeArgs = {
   state: AiVaultResumePlatformState
@@ -89,18 +90,26 @@ function buildAiVaultResumeForWorktree(
   clearEnvNames?: readonly string[]
 ): AiVaultResumeStartup {
   assertAntigravityReferenceTarget(args)
-  const remote = buildAiVaultRemoteResumeStartup(args.session, args.commandOverride)
+  // A session resumes only on its own host; without that host's settings, this client's never apply.
+  const pairedHost = parseExecutionHostId(args.session.executionHostId)?.kind === 'runtime'
+  const hostSettings = args.launchSettings
+  const commandOverride = pairedHost && !hostSettings ? undefined : args.commandOverride
+  const remote = buildAiVaultRemoteResumeStartup(args.session, commandOverride)
   if (remote) {
     return remote
   }
   // The shared launch composer accepts partial host settings without manufacturing GlobalSettings.
-  const settings = args.launchSettings === undefined ? args.state.settings : args.launchSettings
+  const settings = hostSettings
+    ? hostSettings
+    : pairedHost
+      ? { agentPermissionDefault: 'own' as const }
+      : args.state.settings
   const host = resolveAiVaultResumeHost(args)
   return buildAiVaultLocalResumeStartup({
     session: args.session,
     host,
     settings,
-    commandOverride: args.commandOverride,
+    commandOverride,
     agentArgs: args.agentArgs,
     embedCwd,
     clearEnvNames

@@ -34,7 +34,7 @@ export function isProjectsSectionCollapsedInSidebar(state: ProjectsFoldVisibilit
  * In the fork's stacked sidebar, Activity sits below Workspaces while sidebarBody stays 'workspaces'.
  * Incidental worktree activations (Cmd+J, notifications, tab/chat opens, back/forward, etc.) must not
  * unfold a Projects section the user folded — only explicit sidebar-reveal actions (Reveal current,
- * Rename, Pin, Send-to-agent target mode) pass highlight or beginRename.
+ * Rename, Pin, Send-to-agent target mode) pass highlight, beginRename or unfoldSection.
  */
 export function shouldSkipRevealForFoldedProjects(
   collapsedGroups: ReadonlySet<string>,
@@ -47,5 +47,7 @@ export function shouldSkipRevealForFoldedProjects(
   if (!isFolded) {
     return false
   }
-  return request.highlight !== true && request.beginRename !== true
+  return (
+    request.highlight !== true && request.beginRename !== true && request.unfoldSection !== true
+  )
 }

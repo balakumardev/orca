@@ -38,6 +38,7 @@ export type RuntimeStoreSettings = {
   orchestrationCoordinatorApprovalsEnabled?: GlobalSettings['orchestrationCoordinatorApprovalsEnabled']
   workspaceDir: string
   nestWorkspaces: boolean
+  uiLanguage?: GlobalSettings['uiLanguage']
   workspaceDirHistory?: GlobalSettings['workspaceDirHistory']
   // Discovery always reads roots saved on this runtime's own host.
   folderSearchLocations?: GlobalSettings['folderSearchLocations']
@@ -141,6 +142,7 @@ export type RuntimeStoreSettings = {
   botFollowUps?: GlobalSettings['botFollowUps']
   botCodeWork?: GlobalSettings['botCodeWork']
   botQuestions?: GlobalSettings['botQuestions']
+  botWorkIntro?: GlobalSettings['botWorkIntro']
   nativeChatCiResultLines?: GlobalSettings['nativeChatCiResultLines']
   nativeChatLinkBareGitHubReferences?: GlobalSettings['nativeChatLinkBareGitHubReferences']
   nativeChatAutoContinueAfterUsageLimit?: GlobalSettings['nativeChatAutoContinueAfterUsageLimit']

@@ -93,7 +93,7 @@ export async function closeFinishedAutomationRunSession(
     if (!syncOk()) {
       return false
     }
-    const itemsRev = runtime.botItems?.itemWrites?.value
+    const itemsRev = runtime.parts.bots.botItems?.itemWrites?.value
     if (
       !(await hasNoOpenBotItems(runtime, reconcile.bot.id, ids.chatIds)) ||
       (await hasQueuedRecoverableSubmission(host, sessionId))
@@ -103,7 +103,7 @@ export async function closeFinishedAutomationRunSession(
     return await retireSessionTab(
       host,
       sessionId,
-      () => syncOk() && runtime.botItems?.itemWrites?.value === itemsRev
+      () => syncOk() && runtime.parts.bots.botItems?.itemWrites?.value === itemsRev
     )
   } catch (error) {
     console.warn('[bots] could not close a finished run', error)
@@ -135,7 +135,9 @@ export async function closeStaleFinishedBotTabsOnStart(
     return 0
   }
   const botByHome = new Map<string, Bot>(
-    runtime.bots.list().map((bot) => [folderWorkspaceKey(bot.folderWorkspaceId), bot])
+    runtime.parts.bots.records
+      .list()
+      .map((bot: Bot) => [folderWorkspaceKey(bot.folderWorkspaceId), bot])
   )
   const teammateTabs = runtime.parts.chats.teammateChatTabSessionIds()
   let closed = 0
@@ -163,7 +165,7 @@ export async function closeStaleFinishedBotTabsOnStart(
       continue
     }
     const ids = isStaleBotTab ? sessionIdentityIds(host, sessionId) : null
-    const itemsRev = runtime.botItems?.itemWrites?.value
+    const itemsRev = runtime.parts.bots.botItems?.itemWrites?.value
     const syncOk = (): boolean => {
       const live = host.deps.store.getRecord(sessionId)
       if (
@@ -176,7 +178,7 @@ export async function closeStaleFinishedBotTabsOnStart(
       return bot && ids
         ? isStaleBotTabAgeEligible(host, live) &&
             isClosableBotHomeChat(runtime, host, bot, sessionId, live, ids) &&
-            runtime.botItems?.itemWrites?.value === itemsRev
+            runtime.parts.bots.botItems?.itemWrites?.value === itemsRev
         : isStaleOrphanWorkerTab(runtime, host, sessionId, live)
     }
     if (
