@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
@@ -27,7 +28,7 @@ export function LidClosedAwakeSetting(): React.JSX.Element | null {
   const state = useLidAwakeState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  if (!isMac() || !state) {
+  if (!isMac() || !state || isPairedWebClientWindow()) {
     return null
   }
   const { config, setup } = state

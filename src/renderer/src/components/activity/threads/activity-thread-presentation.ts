@@ -327,4 +327,6 @@ export function activityThreadRowCopy(
   return { taskTitle, statusLine: '', statusKind: 'none', needsAttention, workspaceLabel }
 }
 
+export { activityThreadPlainMessagePreview } from './activity-thread-plain-message-preview'
+
 export { activityThreadRowIdentity } from './activity-thread-row-identity'

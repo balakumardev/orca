@@ -77,6 +77,7 @@ describe('bot-finished-run-cleanup', () => {
     const runtime = asRuntime({
       listAutomations: () => automations,
       parts: {
+        commands: { automations: { list: () => automations } },
         bots: {
           records: { list: () => [bot], assertEnabled: () => {} },
           botItems: { existingStore: async () => asyncItemsRemote(store), itemWrites }

@@ -14,7 +14,8 @@ export function isWebRuntimeSessionActive(
 export function captureRuntimeEnvironmentCall(
   environmentId: string,
   expectedEnvironmentPairingRevision = getRuntimeEnvironmentRevision(environmentId),
-  isCurrent?: () => boolean,
+  /** A fence callback, or `{ background }` for an automatic resend that reaches only a host that runs anyway. */
+  isCurrentOrOptions?: (() => boolean) | { background?: boolean },
   expectedEnvironmentRuntimeId?: string
 ): (args: {
   method: string
@@ -25,7 +26,13 @@ export function captureRuntimeEnvironmentCall(
   // decides as every other window call does: a click or key on this host as the act begins (when
   // it captures the call) is a person's. Only a relayed WSL host needs it said: main sends an
   // unmarked call to one its machine listed idle idle-passive.
+  const isCurrent = typeof isCurrentOrOptions === 'function' ? isCurrentOrOptions : undefined
+  const background =
+    typeof isCurrentOrOptions === 'object' && isCurrentOrOptions !== null
+      ? (isCurrentOrOptions.background ?? false)
+      : false
   const person =
+    !background &&
     parseRelayedWslHostEnvironmentId(environmentId) !== null &&
     hasRecentUserGestureFor(environmentId)
   return (args) => {
@@ -38,6 +45,7 @@ export function captureRuntimeEnvironmentCall(
       expectedEnvironmentPairingRevision,
       // Search callers retain the selected runtime through preparation and main-process queuing.
       ...(expectedEnvironmentRuntimeId ? { expectedEnvironmentRuntimeId } : {}),
+      ...(background ? { background: true } : {}),
       ...(person ? { wake: true } : {})
     })
   }

@@ -36,19 +36,15 @@ import {
   resolveObservedClaudeFolderSummary,
   savedClaudeManagedAccountSummary
 } from './observed-claude-managed-login'
-
-export const CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE =
-  "Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again."
-
-import type {
-  ClaudeAccountRuntime,
-  ClaudeAccountSettings,
-  ClaudeAccountStore,
-  ClaudeAccountUsage,
-  StateAdds,
-  SummaryAdds
+import {
+  CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE,
+  type ClaudeAccountRuntime,
+  type ClaudeAccountSettings,
+  type ClaudeAccountStore,
+  type ClaudeAccountUsage,
+  type StateAdds,
+  type SummaryAdds
 } from './claude-account-selection-types'
-
 export type * from './claude-account-selection-types'
 
 export class ClaudeAccountSelection {
@@ -173,14 +169,22 @@ export class ClaudeAccountSelection {
       console.warn('[claude-accounts] Could not delete the account folder:', error)
       throw new Error(CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE)
     }
-    const { claudeManagedAccounts, managedAccountDisplayNames: display } = this.store.getSettings()
-    const accounts = claudeManagedAccounts.filter((entry) => entry.id !== accountId)
-    const names = withManagedAccountDisplayName(display, 'claude', accountId, null)
     this.rateLimits.deleteAccountReadings?.('claude', accountId)
-    this.saveSettings({
-      claudeManagedAccounts: accounts,
-      ...(names ? { managedAccountDisplayNames: names } : {})
-    })
+    invalidateClaudeLoginRenewalChecks()
+    // A delayed save could bring back a row without its login after a crash.
+    const { claudeManagedAccounts: accounts } = await this.store.updateSettingsAndFlush(
+      {},
+      {
+        notifyListeners: true,
+        deriveUpdates: ({ claudeManagedAccounts, managedAccountDisplayNames: display }) => {
+          const names = withManagedAccountDisplayName(display, 'claude', accountId, null)
+          return {
+            claudeManagedAccounts: claudeManagedAccounts.filter(({ id }) => id !== accountId),
+            ...(names ? { managedAccountDisplayNames: names } : {})
+          }
+        }
+      }
+    )
     this.rateLimits.evictInactiveClaudeCache(accountId)
     const { router } = this.runtimeAuth
     const toH = (a: ClaudeManagedAccount) => ({

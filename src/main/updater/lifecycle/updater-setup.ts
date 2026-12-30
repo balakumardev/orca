@@ -39,12 +39,12 @@ import { RemoteServerUpdates } from './remote-server-updates'
 import { sameTeamUpdateRestartScope } from './team-update-restart-record'
 import { resolveUpdateInstallMode, type UpdaterSettingsSource } from './updater-settings'
 import {
-  isAutoUpdateDisabledForBuild,
   isPendingTeamRestart,
   type PreQuitCleanupFailureMode,
   type UpdateInstallMode,
   type UpdateInstallTrigger
 } from './updater-state'
+import { isAutoUpdateDisabledForBuild } from './custom-build-version'
 import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
 
 export type UpdaterSetupOptions = UpdateNudgeStore &
@@ -115,12 +115,14 @@ export class UpdaterSetup extends UpdaterSetupForkBase {
     if (!settings.areBackgroundChecksEnabled()) {
       schedule.clear()
       results.cancelBackgroundCheck()
+      downloads.revealSuppressedOffer()
       return
     }
     if (this.isInitialized) {
       monitors.arm()
     }
     if (!settings.isAutomaticDownloadAndInstallEnabled()) {
+      downloads.revealSuppressedOffer()
       return
     }
     if (status.current.state === 'downloaded' && !status.current.installing) {
@@ -149,7 +151,7 @@ export class UpdaterSetup extends UpdaterSetupForkBase {
   }
 
   applyTeamPolicyBeforeQuit(): void {
-    this.updater.quitTimeInstall.applyTeamPolicy()
+    this.updater.quitTimeInstall.prepareForQuit()
   }
 
   recordInstallOnQuit(): Promise<void> {

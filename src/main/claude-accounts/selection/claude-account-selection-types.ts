@@ -4,6 +4,7 @@ import type {
 } from '../../../shared/agent-accounts/managed-account-types'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
+import type { Store } from '../../persistence/loading-store/store'
 import type { SelectionRouter } from './claude-listing-logins'
 import type { ClaudeRuntimeAuthService } from '../runtime-auth-service'
 import type { AddedReplyField } from '#shared/rpc-contract/added-reply-field'
@@ -26,13 +27,15 @@ export type ClaudeAccountSettings = Pick<
   | 'automaticAccountSwitchFloors'
 >
 
-export type ClaudeAccountStore = {
+export type ClaudeAccountStoreBase = {
   getSettings: () => ClaudeAccountSettings
   updateSettings: (
     patch: Partial<ClaudeAccountSettings>,
     options?: { notifyListeners?: boolean }
   ) => unknown
 }
+
+export type ClaudeAccountStore = Pick<Store, 'updateSettingsAndFlush'> & ClaudeAccountStoreBase
 
 export type ClaudeAccountRuntime = Pick<
   ClaudeRuntimeAuthService,
@@ -46,3 +49,6 @@ export type ClaudeAccountUsage = Pick<
   'evictInactiveClaudeCache' | 'refreshForClaudeAccountChange'
 > &
   Partial<Pick<RateLimitService, 'deleteAccountReadings'>>
+
+export const CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE =
+  "Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again."

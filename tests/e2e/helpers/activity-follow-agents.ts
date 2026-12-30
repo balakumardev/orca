@@ -259,10 +259,6 @@ export async function readHighlightLog(
 // A started app on its first workspace with one terminal pane; false when this environment never mounts the live pane manager.
 export async function prepareActivityFollowSession(page: Page): Promise<boolean> {
   await waitForSessionReady(page)
-  await page.evaluate(async () => {
-    const settings = await window.api.settings.set({ agentsSidebarIntroShown: true })
-    window.__store?.setState({ settings })
-  })
   await waitForActiveWorktree(page)
   // Why: the fixture repo has a package.json, so the "Add a setup script" card floats over the foot of the Activity
   // pane and covers the point a wheel aims at. Dismiss it before anything is measured.

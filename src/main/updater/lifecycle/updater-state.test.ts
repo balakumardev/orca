@@ -4,7 +4,7 @@ const { getVersionMock } = vi.hoisted(() => ({ getVersionMock: vi.fn(() => '1.4.
 
 vi.mock('electron', () => ({ app: { getVersion: getVersionMock } }))
 
-import { isAutoUpdateDisabledForBuild } from './updater-state'
+import { isAutoUpdateDisabledForBuild } from './custom-build-version'
 
 describe('isAutoUpdateDisabledForBuild', () => {
   it.each([

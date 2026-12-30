@@ -4,7 +4,8 @@ import type {
   QuitAndInstallAdmission,
   UpdateCheckOptions
 } from '../../../shared/updater/update-status-types'
-import { isAutoUpdateDisabledForBuild, type UpdateInstallTrigger } from '../lifecycle/updater-state'
+import { isAutoUpdateDisabledForBuild } from '../lifecycle/custom-build-version'
+import type { UpdateInstallTrigger } from '../lifecycle/updater-state'
 import { UpdaterSetup, type UpdaterSetupOptions } from '../lifecycle/updater-setup'
 import { isMacInstallRequested } from '../mac-install/updater-mac-install'
 import { createDefaultCustomUpdater } from './custom-updater-defaults'

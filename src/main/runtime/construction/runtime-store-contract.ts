@@ -1,4 +1,4 @@
-import type { ClientReadableSettings } from '../client/settings/client-readable-settings'
+import type { ClientReadableSettings } from '#shared/rpc-contract/client-ui/client-readable-setting-declarations'
 import type { Store } from '../../persistence/loading-store/store'
 import type { StoreParts } from '../../persistence/loading-store/store-parts'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
@@ -131,6 +131,12 @@ export type RuntimeStore = {
   saveBotOfferDraft: Store['saveBotOfferDraft']
   getSettings(): RuntimeStoreSettings &
     Partial<HostOwnedSettings> &
+    Partial<
+      Pick<
+        GlobalSettings,
+        'experimentalUnifiedSidebar' | 'unifiedSidebarView' | 'customAcpAgents' | 'customCliAgents'
+      >
+    > &
     Partial<ClientReadableSettings> &
     Pick<GlobalSettings, 'branchPrefix' | 'nativeChatCiResultLines' | 'nativeChatPromptSuggestions'>
   updateSettings?: (

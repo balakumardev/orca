@@ -1,5 +1,5 @@
 import { showsThreadListOnly } from '#shared/settings/unified-sidebar-view'
-import React from 'react'
+import React, { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions } from '@/store/actions'
@@ -8,6 +8,10 @@ import { SidebarHeaderActions } from './sidebar-header-actions'
 import { cancelPendingProjectsReveal } from '../worktree-list/navigation/pending-reveal-inputs'
 import { SidebarSectionHeader } from '../SidebarSectionHeader'
 import { PROJECTS_SECTION_GROUP_KEY } from '../../../../../shared/sidebar-list/sections/group-keys'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { preloadSidebarActivityList } from '@/components/activity/sidebar/sidebar-activity-list-preload'
+import { Bell } from 'lucide-react'
 
 type SidebarHeaderProps = {
   /** Rail on: Activity opens from the rail, so the header is titled Activity while it shows. */
@@ -38,7 +42,11 @@ type SidebarHeaderProps = {
 }
 
 const SidebarHeader = React.memo(function SidebarHeader({
+  activityOnly = false,
+  hideActivityBell = false,
   activityInbox = false,
+  activityBadgeTarget,
+  activityTooltipTarget,
   onWorkspaceBoardMenuOpenChange,
   activityOptionsTarget,
   activityCountTarget,
@@ -57,6 +65,7 @@ const SidebarHeader = React.memo(function SidebarHeader({
     scopedWindow ? 'workspaces' : (sidebarBody ?? 'workspaces')
   )
   const groupBy = useAppStoreKey('groupBy')
+  const setSidebarBody = appStoreActions.setSidebarBody
   const unified = useAppStoreKey(
     'settings',
     (settings) => !scopedWindow && settings?.experimentalUnifiedSidebar === true
@@ -79,6 +88,45 @@ const SidebarHeader = React.memo(function SidebarHeader({
       : scopedWindow && groupBy !== 'repo'
         ? t('dashboard.sidebar.workspaces', 'Workspaces')
         : t('dashboard.sidebar.projects', 'Projects')
+  const activityBadgeId = useId()
+  const activityLabel = t(
+    agentsViewActive ? 'dashboard.sidebar.closeActivity' : 'dashboard.sidebar.openActivity',
+    agentsViewActive ? 'Turn off activity view' : 'View activity'
+  )
+
+  const activityBell =
+    unified || activityInbox || scopedWindow || hideActivityBell ? null : (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant={agentsViewActive ? 'muted-field-icon' : 'ghost-muted'}
+            size="icon-xs"
+            className="relative"
+            onPointerEnter={preloadSidebarActivityList}
+            onFocus={preloadSidebarActivityList}
+            aria-label={activityLabel}
+            aria-pressed={agentsViewActive}
+            aria-describedby={activityBadgeId}
+            onClick={() => setSidebarBody?.(agentsViewActive ? 'workspaces' : 'agents')}
+          >
+            <Bell className="size-3.5" />
+            <span
+              id={activityBadgeId}
+              ref={activityBadgeTarget}
+              className="pointer-events-none absolute inset-0"
+            />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" sideOffset={6}>
+          {activityLabel}
+          <span ref={activityTooltipTarget} className="block empty:hidden" />
+        </TooltipContent>
+      </Tooltip>
+    )
+  if (activityOnly) {
+    return activityBell
+  }
 
   const fold = collapsible
     ? {
@@ -128,6 +176,7 @@ const SidebarHeader = React.memo(function SidebarHeader({
           activityOptionsTarget={activityOptionsTarget}
           projectScoped={projectScoped}
           windowScoped={scopedWindow}
+          activityBell={activityBell}
           createInSearchRow={unified}
           threadListOnly={threadListOnly}
           folded={projectsCollapsed}

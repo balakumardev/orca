@@ -1,5 +1,5 @@
 import type { ComposerModalData } from '@/components/new-workspace/composer/composer-modal-data'
-import React, { Suspense } from 'react'
+import React, { Suspense, useState } from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { DirectWorkItemSetupDialog } from '@/components/new-workspace/composer/composer-lazy-dialogs'
 import { NewWorkspaceComposerDialog } from '@/components/new-workspace/composer/NewWorkspaceComposerDialog'
@@ -54,12 +54,14 @@ function ComposerModalBody({
     modalData,
     onClose
   )
+  const [hasUnsavedDraft, setHasUnsavedDraft] = useState(false)
   // The Cmd+J name step has this dialog press its own Create out of sight (see the props).
   const { dialog, content } = composerAutoSubmitDialogProps(modalData)
 
   return (
     <NewWorkspaceComposerDialog
       opener={opener}
+      hasUnsavedDraft={hasUnsavedDraft}
       onDismiss={handleDismiss}
       wasDismissed={isSubmissionCancelled}
       dialog={dialog}
@@ -69,6 +71,7 @@ function ComposerModalBody({
         modalData={modalData}
         onClose={onClose}
         isSubmissionCancelled={isSubmissionCancelled}
+        onUnsavedDraftChange={setHasUnsavedDraft}
       />
     </NewWorkspaceComposerDialog>
   )

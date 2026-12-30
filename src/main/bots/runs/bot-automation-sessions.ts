@@ -1,5 +1,6 @@
 // Where an agent's automation run's prompt goes: a new conversation in the agent's home, a Home Chat, or a chat it names.
 import { randomUUID } from 'node:crypto'
+import { automationHomeWithRefusal } from '../../automations/bot-automation-person-refusal'
 import type { Bot } from '../../../shared/bot-types'
 import type { BotConversationActsFor } from '../../runtime/orchestration/db/bot-requests/bot-conversation-acts-for-store'
 import { agentSessionSendBodyFingerprint } from '../../../shared/agent-session/requests/structured-agent-session-send-mutation'
@@ -216,7 +217,8 @@ export function runtimeBotAutomationSessions(
       }),
     sendToGroupRoom: (bot, sessionId, text, run) =>
       sendBotGroupAutomationRun(runtimeBotGroups(runtime), bot, sessionId, text, run),
-    homeOf: (bot, target) => automationHome(runtime, bot, target)
+    homeOf: (bot, target) =>
+      automationHomeWithRefusal(runtime, bot, target, (b, t) => automationHome(runtime, b, t))
   })
   return {
     ...sessions,

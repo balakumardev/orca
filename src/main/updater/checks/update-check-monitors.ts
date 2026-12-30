@@ -6,9 +6,9 @@ import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
   NUDGE_ACTIVATION_COOLDOWN_MS,
   NUDGE_POLL_INTERVAL_MS,
-  TEAM_POLICY_CHECK_RETRY_MS,
-  isAutoUpdateDisabledForBuild
+  TEAM_POLICY_CHECK_RETRY_MS
 } from '../lifecycle/updater-state'
+import { isAutoUpdateDisabledForBuild } from '../lifecycle/custom-build-version'
 import { fetchNudge, shouldApplyNudge } from '../nudges/nudge-campaign'
 import type { UpdateNudgeCampaign } from '../nudges/update-nudge-campaign'
 import { isTeamUpdatesDisabled, type TeamUpdatePolicy } from '../releases/updater-release-policy'
@@ -33,6 +33,7 @@ export class UpdateCheckMonitors {
       checks: UpdateChecks
       teamRules: TeamUpdateRules
       nudges: UpdateNudgeCampaign
+      invalidateActiveDownload?: () => void
     }
   ) {}
 
@@ -111,7 +112,7 @@ export class UpdateCheckMonitors {
   }
 
   start(options?: { lastUpdateCheckAt?: number | null; forceImmediate?: boolean }): void {
-    const { settings, check, status, schedule, checks } = this.updater
+    const { settings, check, status, schedule, checks, nudges } = this.updater
     void this.checkForNudge()
     const checkDailyOnWake = () => {
       void this.checkForNudge()
@@ -121,8 +122,14 @@ export class UpdateCheckMonitors {
       if (
         check.launchPending ||
         status.current.state === 'checking' ||
-        status.current.state === 'downloading'
+        status.current.state === 'downloading' ||
+        (status.current.state === 'downloaded' &&
+          !schedule.isTeamPolicyCheckPending &&
+          !nudges.isAwaitingOutcome)
       ) {
+        return
+      }
+      if (!schedule.isTeamPolicyCheckPending && schedule.isRetryBackoffActive()) {
         return
       }
       if (dailyCheckDelayMs(settings.lastCheckAt()) === 0) {
@@ -136,10 +143,12 @@ export class UpdateCheckMonitors {
   }
 
   applyTeamPolicyChange(next: TeamUpdatePolicy | undefined): void {
-    const { settings, status, schedule, results, checks, teamRules } = this.updater
+    const { settings, status, schedule, results, checks, teamRules, invalidateActiveDownload } =
+      this.updater
     if (isTeamUpdatesDisabled(next, app.getVersion())) {
       schedule.clear()
       results.cancelBackgroundCheck({ includeUserInitiated: true })
+      invalidateActiveDownload?.()
       if (
         status.current.state === 'available' ||
         status.current.state === 'downloading' ||

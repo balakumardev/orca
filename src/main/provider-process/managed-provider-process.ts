@@ -12,7 +12,8 @@ import { providerWriterExitObserved } from './provider-writer-exit-proof'
 import { registerAgentProcess } from '../memory/agent-process-registry'
 import { managedProviderSourceUpdate } from './managed-provider-source-update'
 import { noteRuntimeReleaseUser } from '../node-runtime/managed-runtime-release-users'
-import { spawnProviderProcess, type ProviderProcessSpawner } from './provider-process-spawn'
+import type { ProviderProcessSpawner } from './provider-process-spawn'
+import { launchManagedProviderChild } from './launch-managed-provider-child'
 import { RetryableProcessExitProof } from '@orca/process-host/retryable-process-exit-proof'
 import type { ProviderProcessLaunch } from './provider-process-launch'
 import { processEnvWithoutAgentSession } from '../../shared/agent-launch/startup/parent-agent-session-env'
@@ -68,6 +69,7 @@ type ManagedProviderProcessOptions = {
   spawnImpl?: ProviderProcessSpawner
   /** False keeps the launch in this app even where the agent host is available. */
   allowHost?: boolean
+  useOwnerScope?: boolean // False starts the owner without the installed systemd scope.
   /** Native owner path for a host without the app's resources (the terminal daemon). */
   ownerExecutable?: string
   platform?: NodeJS.Platform
@@ -146,9 +148,12 @@ export function spawnManagedProviderProcess(
       `Supervised provider graceful exit must wait at least ${PROVIDER_SUPERVISOR_MAX_STOP_MS} ms; received ${policy.gracefulExitMs} ms`
     )
   }
-  // Independent rename/copy/probe children also start outside the Chat router's acquisition path.
-  managedProviderSourceUpdate.assertStartAllowed()
-  const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
+  const child = launchManagedProviderChild(
+    spec,
+    options.spawnImpl,
+    options.allowHost,
+    options.useOwnerScope
+  )
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false
@@ -157,7 +162,6 @@ export function spawnManagedProviderProcess(
   const exitProof = new RetryableProcessExitProof(options.acceptClose ?? acceptProviderWriterClose)
   let stderrDetached = false
   const stderr = new ProviderStderrTail(child, options)
-  // A task or pipe can finish before its child exits; keep unproven roots in the update census.
   const { promise: exitPromise, resolve: resolveExit } = managedProviderSourceUpdate.createExit()
   // Once the process exits or its pipes close, its pid can name another process.
   let releaseAgentMemory: (() => void) | null = null

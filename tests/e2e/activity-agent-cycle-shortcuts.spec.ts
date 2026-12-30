@@ -51,11 +51,6 @@ async function readActivePaneLeaf(page: Page): Promise<string | null> {
 test.describe('Activity pane shortcuts', () => {
   test.beforeEach(async ({ orcaPage }) => {
     await waitForSessionReady(orcaPage)
-    await orcaPage.evaluate(async () => {
-      // Keep the migration intro from covering the sidebar header.
-      const settings = await window.api.settings.set({ agentsSidebarIntroShown: true })
-      window.__store?.setState({ settings })
-    })
     await waitForActiveWorktree(orcaPage)
     await ensureTerminalVisible(orcaPage)
     const hasPaneManager = await waitForActiveTerminalManager(orcaPage, 30_000)

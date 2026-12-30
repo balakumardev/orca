@@ -2,7 +2,6 @@ import { useCallback } from 'react'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import type { WorktreeCreationRequest } from '@/lib/workspace/creation/pending-worktree-creation'
 import type { QuickSubmitOptions } from './quick-creation-request'
-import { reopenQuickSubmitComposer } from './quick-submit-reopen-composer'
 import { findPendingLinkedWorkItemCreationId } from '@/lib/workspace/creation/pending-worktree-creation'
 import { useAppStore } from '@/store/index'
 import { getWorkspaceSeedName } from '@/lib/workspace/creation/new-workspace'
@@ -43,10 +42,9 @@ export function useQuickSubmitAction(
     selectedTargetNeedsVisibleHost,
     selectedWorkspaceTarget
   } = groups.runtimeTargetSelection
-  const { name, note } = groups.sourceContextState
+  const { name } = groups.sourceContextState
   const { linkedGitLabMR, linkedPR, sourceIntentBlocksCreate } = groups.workspaceIdentityState
-  const { lastAutoNoteRef, setCreateError, setCreating, stopForSetupChoice } =
-    groups.asyncComposerState
+  const { setCreateError, setCreating, stopForSetupChoice } = groups.asyncComposerState
   const { effectiveLinkedPR, fallbackCreatureName, parsedLinkedIssueNumber } =
     groups.derivedComposerState
   const { decision: setupDecision, needsChoice } = groups.setupScript
@@ -57,7 +55,7 @@ export function useQuickSubmitAction(
   const { executeQuickCreation } = groups.quickCreationExecution
 
   const submitQuick = useCallback(
-    async (requestedAgent: TuiAgent | null, options?: QuickSubmitOptions): Promise<void> => {
+    async (requestedAgent: TuiAgent | null, options: QuickSubmitOptions): Promise<void> => {
       if (isProjectGroupTarget) {
         await submitFolderTarget(requestedAgent, options)
         return
@@ -140,10 +138,9 @@ export function useQuickSubmitAction(
           ?.projectId ??
         null
       const memberDraft = getComposerMemberDraft(draftScopeKey, activeProjectId)
-      const initialNoteIsAuto = note === lastAutoNoteRef.current
 
       setCreating(true)
-      const startPageDraft = options?.startPageDraft
+      const startPageDraft = options.startPageDraft
       const handoff = scheduleComposerCreateHandoff({
         stagingRequest: {
           repoId,
@@ -156,7 +153,7 @@ export function useQuickSubmitAction(
           ...(effectiveLinkedPR != null ? { linkedPR: effectiveLinkedPR } : {}),
           setupDecision: setupDecision ?? 'inherit',
           agent: requestedAgent,
-          showChatWhilePreparing: options?.launchChoice?.route === 'structured-native-chat',
+          showChatWhilePreparing: options.launchChoice?.route === 'structured-native-chat',
           pendingFirstAgentMessageRename: false,
           note: '',
           startupPlan: null,
@@ -168,15 +165,11 @@ export function useQuickSubmitAction(
         onHandOff: () => onCreated?.('creating'),
         isCancelled: isSubmissionCancelled,
         isInFront,
-        reopenComposer: () =>
-          reopenQuickSubmitComposer({
-            groups,
-            options,
-            workspaceRunContext,
-            repoId,
-            selectedRepo,
-            initialNoteIsAuto
-          })
+        reopenComposer: () => {
+          if (!options.onReopen?.()) {
+            options.openForm()
+          }
+        }
       })
       try {
         const smartGitHubSettlement = await settleComposerSubmit(
@@ -225,15 +218,12 @@ export function useQuickSubmitAction(
       effectiveLinkedPR,
       executeQuickCreation,
       fallbackCreatureName,
-      groups,
       isInFront,
       isProjectGroupTarget,
       isSubmissionCancelled,
-      lastAutoNoteRef,
       linkedGitLabMR,
       linkedPR,
       name,
-      note,
       onCreated,
       parsedLinkedIssueNumber,
       repoId,

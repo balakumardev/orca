@@ -24,6 +24,7 @@ import {
 } from '../viewport/virtual-rows'
 import type { LineageRowProjection } from '../listing/lineage-row-projection'
 import { getRenderRowKey, isProjectTodosSlotRow, type RenderRow } from '../listing/render-row'
+import { headingRepos } from './heading-repos'
 import type { ImportedWorktreeCardActionState } from '../listing/imported-worktrees-card-actions'
 import type { NewExternalWorktreesInboxActionState } from '../listing/new-external-worktrees-inbox-actions'
 import type { useHostHeaderDrag } from '../drag/host-header-drag'
@@ -300,7 +301,8 @@ export function renderWorktreeVirtualRow(
                 ctx.item,
                 row,
                 frame,
-                activeFamily && frame.root === vItem.index
+                activeFamily && frame.root === vItem.index,
+                headingRepos(ctx.renderRows)[vItem.index]
               )}
         </div>
       </div>

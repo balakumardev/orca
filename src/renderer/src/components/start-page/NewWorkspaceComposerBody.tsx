@@ -1,10 +1,4 @@
 import { StartPageComposer } from './StartPageComposer'
-import {
-  hasRequestedProject,
-  isGenericStartPage,
-  useComposerLaunch
-} from './new-workspace-composer-launch'
-import type { ComposerBodyProps } from './new-workspace-composer-launch'
 import { useComposerSubmitShortcut } from '../new-workspace/composer/use-composer-submit-shortcut'
 import React, { Suspense, useRef, useState } from 'react'
 import {
@@ -18,7 +12,7 @@ import {
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import NewWorkspaceComposerCard from '@/components/new-workspace/composer/NewWorkspaceComposerCard'
 import { restoreAgentSettingsInvoker } from '@/components/agent/restore-agent-settings-invoker'
-import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
+import { useLatchedOpen } from '@/hooks/use-latched-open'
 import { useComposerState } from '@/hooks/useComposerState'
 import {
   composerAgentSetupAvailable,
@@ -28,8 +22,13 @@ import { structuredAgentSessionTargetForHost } from '@/runtime/native-chat/sessi
 import { useTranslate } from '@/i18n/use-translate'
 import { useLatestHandler } from '@/lib/use-latest-handler'
 import { getFolderWorkspacePrimaryActionLabel } from '@/lib/workspace/creation/folder/folder-workspace-source-selection'
+import {
+  hasRequestedProject,
+  isGenericStartPage,
+  useComposerLaunch,
+  type ComposerBodyProps
+} from './new-workspace-composer-launch-hooks'
 
-/** The create form, in its dialog or, with the Unified sidebar on, as the start page. */
 export function NewWorkspaceComposerBody(props: ComposerBodyProps): React.JSX.Element {
   const { modalData, onClose, isSubmissionCancelled, isInFront, renderPage, taskBox } = props
   const t = useTranslate()
@@ -44,9 +43,8 @@ export function NewWorkspaceComposerBody(props: ComposerBodyProps): React.JSX.El
       !hasRequestedProject(modalData)
     ),
     initialName: modalData.prefilledName ?? '',
-    initialNote:
-      modalData.recovery?.note ?? modalData.initialNote ?? modalData.resumed?.choices?.note,
-    initialNoteIsAuto: modalData.initialNoteIsAuto ?? modalData.resumed?.choices?.autoNote,
+    initialNote: modalData.resumed?.choices?.note,
+    initialNoteIsAuto: modalData.resumed?.choices?.autoNote,
     initialLinkedWorkItem: modalData.linkedWorkItem ?? null,
     initialGitHubWorkItem: modalData.initialGitHubWorkItem ?? null,
     initialTaskSourceContext: modalData.taskSourceContext ?? null,
@@ -121,7 +119,7 @@ export function NewWorkspaceComposerBody(props: ComposerBodyProps): React.JSX.El
   })
 
   // The start page stays mounted behind Settings, so nothing typed there is lost.
-  const hasUnsavedDraft = !renderPage && typed
+  const hasUnsavedDraft = !renderPage && (typed || cardProps.smartNameSelection !== null)
   const handleManageProjects = useManageProjectsSettingsAction(hasUnsavedDraft)
   const handleManageHosts = useManageHostsSettingsAction(hasUnsavedDraft)
   const composerExecutionHostId =
