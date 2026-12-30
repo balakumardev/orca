@@ -114,14 +114,15 @@ jobs:
       - name: Trust workspace
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
+      # manylinux_2_28 ships no Node/npm, so set up Node before pnpm's self-installer.
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24'
           package-manager-cache: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Restore cached prebuild slot
         id: cache
@@ -353,8 +354,9 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  prebuild-darwin-arm64:
-    # Use the owner's Mac runner when configured (hosted macos-15 often times out waiting for acquisition).
+  prebuild-darwin:
+    # Build both darwin-arm64 (native + smoke) and darwin-x64 (cross-compiled via Xcode clang -arch x86_64)
+    # on the owner's Mac runner when configured, avoiding hosted macOS pool queue timeouts.
     runs-on: ${{ fromJSON(vars.RELEASE_RUNS_ON || '"macos-15"') }}
     timeout-minutes: 30
     steps:
@@ -375,26 +377,26 @@ jobs:
       - name: Clean stale prebuild directory
         run: rm -rf out/orcad-prebuilds out/orcad-prebuild-work
 
-      - name: Restore cached darwin-arm64 slot
+      - name: Restore cached darwin slots
         id: cache
         uses: actions/cache/restore@v5
         continue-on-error: true
         with:
           path: out/orcad-prebuilds
-          key: custom-orcad-prebuild-v1-darwin-arm64-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**') }}
+          key: custom-orcad-prebuild-v1-darwin-both-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**', 'custom/scripts/build-darwin-x64-prebuild.mjs') }}
 
-      - name: Validate cached darwin-arm64 slot
+      - name: Validate cached darwin slots
         id: cached
         if: steps.cache.outputs.cache-hit == 'true'
         run: |
-          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots darwin-arm64; then
+          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots darwin-arm64,darwin-x64; then
             echo "valid=true" >> "$GITHUB_OUTPUT"
           else
             rm -rf out/orcad-prebuilds
             echo "valid=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build and smoke darwin-arm64 slot
+      - name: Build and smoke darwin-arm64 and cross-compile darwin-x64
         if: steps.cached.outputs.valid != 'true'
         run: |
           set -euo pipefail
@@ -402,8 +404,10 @@ jobs:
           pnpm build:orcad-prebuilds
           pnpm build:orcad-prebuilds --require-slots darwin-arm64
           pnpm build:orcad-prebuilds --smoke
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON custom/scripts/build-darwin-x64-prebuild.mjs
+          pnpm build:orcad-prebuilds --require-slots darwin-arm64,darwin-x64
 
-      - name: Save darwin-arm64 slot cache
+      - name: Save darwin slots cache
         if: steps.cached.outputs.valid != 'true' && steps.cache.outputs.cache-primary-key != ''
         uses: actions/cache/save@v5
         continue-on-error: true
@@ -411,73 +415,10 @@ jobs:
           path: out/orcad-prebuilds
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      - name: Upload darwin-arm64 slot
+      - name: Upload darwin slots
         uses: actions/upload-artifact@v7
         with:
-          name: orcad-prebuild-darwin-arm64
-          path: out/orcad-prebuilds/
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
-  prebuild-darwin-x64:
-    runs-on: macos-15-intel
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          package-manager-cache: false
-
-      - name: Restore cached darwin-x64 slot
-        id: cache
-        uses: actions/cache/restore@v5
-        continue-on-error: true
-        with:
-          path: out/orcad-prebuilds
-          key: custom-orcad-prebuild-v1-darwin-x64-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts', 'src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts', 'config/patches/node-pty*', 'pnpm-lock.yaml', 'native/**', 'config/scripts/orcad-distribution/prebuilds/**', 'config/scripts/native-build/**') }}
-
-      - name: Validate cached darwin-x64 slot
-        id: cached
-        if: steps.cache.outputs.cache-hit == 'true'
-        run: |
-          if node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/build-orcad-prebuilds.mjs --require-slots darwin-x64; then
-            echo "valid=true" >> "$GITHUB_OUTPUT"
-          else
-            rm -rf out/orcad-prebuilds
-            echo "valid=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build and smoke darwin-x64 slot
-        if: steps.cached.outputs.valid != 'true'
-        run: |
-          set -euo pipefail
-          custom/scripts/retry.sh 3 pnpm install --frozen-lockfile --ignore-scripts
-          pnpm build:orcad-prebuilds
-          pnpm build:orcad-prebuilds --require-slots darwin-x64
-          pnpm build:orcad-prebuilds --smoke
-
-      - name: Save darwin-x64 slot cache
-        if: steps.cached.outputs.valid != 'true' && steps.cache.outputs.cache-primary-key != ''
-        uses: actions/cache/save@v5
-        continue-on-error: true
-        with:
-          path: out/orcad-prebuilds
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
-      - name: Upload darwin-x64 slot
-        uses: actions/upload-artifact@v7
-        with:
-          name: orcad-prebuild-darwin-x64
+          name: orcad-prebuild-darwin
           path: out/orcad-prebuilds/
           if-no-files-found: error
           retention-days: 1
@@ -693,8 +634,7 @@ jobs:
       - prebuild-linux-glibc
       - prebuild-linux-glibc217
       - prebuild-linux-musl
-      - prebuild-darwin-arm64
-      - prebuild-darwin-x64
+      - prebuild-darwin
       - prebuild-windows-x64
       - prebuild-windows-arm64
     runs-on: ubuntu-24.04
