@@ -204,7 +204,9 @@ export function useWorktreeJumpPaletteSections({
         const capped = capPaletteSection(
           items,
           // Showing only bots lists all of them, up to the usual render cap.
-          (hasQuery || scoped ? PALETTE_SECTION_RENDER_CAP : source.emptyQueryCap) + expanded
+          (hasQuery || scoped
+            ? (source.typedQueryCap ?? PALETTE_SECTION_RENDER_CAP)
+            : source.emptyQueryCap) + expanded
         )
         return {
           source,

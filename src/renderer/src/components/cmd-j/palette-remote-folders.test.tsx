@@ -93,6 +93,40 @@ describe('Cmd+J folders on connected hosts', () => {
     )
   })
 
+  it('matches remote folders by server name and exposes overflow past the 6-row preview cap', async () => {
+    const manyLocal = Array.from({ length: 8 }, (_, index) => ({
+      path: `/local/${index}/factors`,
+      kind: 'folder' as const
+    }))
+    const remoteFactors = { path: '/home/dev/workspace/factors', kind: 'git-root' as const }
+    Object.defineProperty(window, 'api', {
+      configurable: true,
+      value: {
+        folderSearch: {
+          list: async (hostId?: string) => ({
+            entries: hostId === 'runtime:builder' ? [remoteFactors] : manyLocal,
+            truncated: false
+          }),
+          resolve: async () => remoteFactors
+        }
+      }
+    })
+
+    const byHost = renderHook(() =>
+      usePaletteFolderSource({ query: 'Builder factors', visible: true })
+    )
+    await waitFor(() => expect(byHost.result.current?.results).toHaveLength(1))
+    expect(byHost.result.current!.results[0].id).toContain('runtime:builder')
+
+    const allHosts = renderHook(() => usePaletteFolderSource({ query: 'factors', visible: true }))
+    await waitFor(() => expect(allHosts.result.current?.results).toHaveLength(9))
+    expect(allHosts.result.current!.typedQueryCap).toBe(6)
+    expect(allHosts.result.current!.results.slice(0, 2).map((row) => row.id)).toEqual([
+      '/local/0/factors',
+      expect.stringContaining('runtime:builder')
+    ])
+  })
+
   it('does not open a saved row after the server pairing has been replaced', async () => {
     const { result } = renderHook(() =>
       usePaletteFolderSource({ query: 'app', visible: true, hostIds: ['runtime:builder'] })

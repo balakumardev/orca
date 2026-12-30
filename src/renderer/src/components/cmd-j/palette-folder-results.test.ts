@@ -70,4 +70,60 @@ describe('buildFolderPaletteResults', () => {
     result.onSelect()
     expect(onOpen).toHaveBeenCalledWith({ path: '/code/app', kind: 'folder' })
   })
+
+  it('matches folders by host label when provided and ignores host queries when omitted', () => {
+    const remoteEntries: FolderSearchEntry[] = [
+      { path: '/Users/dev/workspace/factors', kind: 'git-root', executionHostId: 'local' },
+      {
+        path: '/home/dev/workspace/factors',
+        kind: 'git-root',
+        executionHostId: 'runtime:tachyon'
+      }
+    ]
+    const hostLabels = new Map([
+      ['local', 'This computer'],
+      ['runtime:tachyon', 'tachyon']
+    ])
+    const matched = buildFolderPaletteResults(remoteEntries, 'tachyon factors', {
+      ...actions,
+      hostLabel: (entry) => hostLabels.get(entry.executionHostId ?? 'local')
+    })
+    expect(matched).toHaveLength(1)
+    expect(matched[0].id).toContain('runtime:tachyon')
+    expect(matched[0].title).toBe('factors')
+
+    expect(buildFolderPaletteResults(remoteEntries, 'tachyon factors', actions)).toEqual([])
+  })
+
+  it('ranks ordinary directories ahead of dotfolder paths on equal matches', () => {
+    const mixed = entries(
+      '/home/dev/.claude/memory/factors',
+      '/home/dev/.cyrus/repos/factors',
+      '/home/dev/workspace/factors'
+    )
+    const results = buildFolderPaletteResults(mixed, 'factors', actions)
+    expect(results.map((result) => result.id)).toEqual([
+      '/home/dev/workspace/factors',
+      '/home/dev/.claude/memory/factors',
+      '/home/dev/.cyrus/repos/factors'
+    ])
+  })
+
+  it('interleaves tied hosts round-robin so earlier hosts cannot starve later servers', () => {
+    const multiHost: FolderSearchEntry[] = [
+      { path: '/Users/dev/a/factors', kind: 'folder', executionHostId: 'local' },
+      { path: '/Users/dev/b/factors', kind: 'folder', executionHostId: 'local' },
+      { path: '/home/bot/a/factors', kind: 'folder', executionHostId: 'runtime:botbox' },
+      { path: '/home/bot/b/factors', kind: 'folder', executionHostId: 'runtime:botbox' },
+      { path: '/home/bot/c/factors', kind: 'folder', executionHostId: 'runtime:botbox' },
+      { path: '/home/bot/d/factors', kind: 'folder', executionHostId: 'runtime:botbox' },
+      { path: '/home/tac/workspace/factors', kind: 'git-root', executionHostId: 'runtime:tachyon' }
+    ]
+    const results = buildFolderPaletteResults(multiHost, 'factors', actions, 6)
+    expect(results.slice(0, 3).map((result) => result.id)).toEqual([
+      '/Users/dev/a/factors',
+      expect.stringContaining('runtime:botbox'),
+      expect.stringContaining('runtime:tachyon')
+    ])
+  })
 })
