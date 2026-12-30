@@ -33,7 +33,7 @@ export const FOLDER_SEARCH_METHODS = [
     share: 'not-shared',
     callers: { phone: 'execution-host', teammate: 'refused' },
     params: null,
-    handler: (_params, { runtime }) => serviceFor(runtime.requireStore()).list()
+    handler: (_params, { runtime }) => serviceFor(runtime.parts.host.requireStore()).list()
   }),
   defineMethod({
     name: 'folderSearch.resolve',
@@ -41,6 +41,7 @@ export const FOLDER_SEARCH_METHODS = [
     share: 'not-shared',
     callers: { phone: 'execution-host', teammate: 'refused' },
     params: FolderSearchResolveParams,
-    handler: (params, { runtime }) => serviceFor(runtime.requireStore()).resolve(params.path)
+    handler: (params, { runtime }) =>
+      serviceFor(runtime.parts.host.requireStore()).resolve(params.path)
   })
 ]

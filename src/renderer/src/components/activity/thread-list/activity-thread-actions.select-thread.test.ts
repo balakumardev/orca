@@ -85,7 +85,8 @@ vi.mock('@/store', async () => {
   return { useAppStore: createTestStore() }
 })
 vi.mock('@/lib/workspace/activation/worktree-activation', () => ({
-  activateAndRevealWorkspace: () => true
+  activateAndRevealWorkspace: () => true,
+  activateAndRevealWorkspaceWithOutcome: () => ({ opened: {} })
 }))
 vi.mock('@/lib/agent-session/structured-agent-session-tab-activation', () => ({
   activateStructuredAgentSessionTab: () => false,

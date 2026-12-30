@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { areSelectionsEqual } from '@/lib/list-interaction/list-multi-selection'
 import { useAppStore } from '@/store'
 import { watchPendingSidebarRename } from './watch-pending-sidebar-rename'
+import { selectProjectsListed } from '../../sidebar-section-visibility'
 import { readSidebarRevealTarget } from '../../sidebar-reveal-target-state'
 import { toastSidebarRowRevealMissing } from './sidebar-row-reveal-missing'
 import {
@@ -17,10 +18,9 @@ import {
 import { unfoldProjectsSectionForReveal } from './reveal-ancestors'
 import { shouldSkipRevealForFoldedProjects } from '@/lib/workspace/sidebar-visibility/projects-fold-reveal-guard'
 import {
-  expandGroupsForWorktreeReveal,
   isPendingBotsReveal,
-  isPendingRevealOwnedOutsideProjects,
   MAX_REVEAL_RETRIES,
+  planWorktreeReveal,
   preparePendingSidebarRowReveal,
   resolvePendingWorktreeRevealTarget as resolveWorktree,
   type PendingSidebarRevealArgs
@@ -112,16 +112,19 @@ export function usePendingSidebarReveal(
         }
         return
       }
-      const { worktreeId, executionHostId } = request
-      supersedeVirtualizedScrollAnchorRestore(current.scrollRef.current)
-      if (
-        !request.rowKey &&
-        !request.keepFolds &&
-        current.agentSendTargetWorktreeId !== worktreeId &&
-        !isPendingRevealOwnedOutsideProjects(request)
-      ) {
-        expandGroupsForWorktreeReveal(current, worktreeId, executionHostId)
+      const plan = planWorktreeReveal(current, request)
+      if (plan === 'leave-to-bots') {
+        return
       }
+      if (plan === 'drop') {
+        clearPendingRevealWorktreeId(request)
+        return
+      }
+      supersedeVirtualizedScrollAnchorRestore(current.scrollRef.current)
+      plan.unfold.forEach(current.toggleGroup)
+    } else if (!selectProjectsListed(useAppStore.getState())) {
+      clearPendingRevealSidebarRow(request)
+      return
     } else if (!preparePendingSidebarRowReveal(current, request)) {
       return
     }
@@ -170,15 +173,10 @@ export function usePendingSidebarReveal(
         finish(isPendingBotsReveal(pendingRevealWorktree))
         return
       }
-      const { keepFolds } = pendingRevealWorktree
-      if (keepFolds && outcome === 'keep-pending' && !retry()) {
+      if (pendingRevealWorktree.keepFolds && outcome === 'keep-pending' && !retry()) {
         finish(isPendingBotsReveal(pendingRevealWorktree))
       }
-      if (
-        outcome !== 'scroll-and-clear' ||
-        (!keepFolds && unfoldProjectsSectionForReveal(live)) ||
-        !virtualizer
-      ) {
+      if (outcome !== 'scroll-and-clear' || !virtualizer) {
         return
       }
       const targetRow = live.renderRows[targetIndex]

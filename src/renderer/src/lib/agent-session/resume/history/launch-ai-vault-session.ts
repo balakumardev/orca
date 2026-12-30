@@ -49,6 +49,8 @@ type ResumeArgs = {
   targetGuard?: RuntimeTargetGuard
   /** Preserve the search owner's runtime until the terminal RPC leaves the main queue. */
   expectedEnvironmentRuntimeId?: string
+  /** Set when the agent starts a new conversation from a transcript instead of resuming one. */
+  prompt?: string
   aiVaultTitle?: Pick<AiVaultSessionTitle, 'title' | 'kind'>
 }
 
@@ -106,7 +108,7 @@ export function launchAiVaultSessionInNewTab(args: ResumeArgs): LaunchAiVaultSes
         isCurrent: args.isCurrent,
         expectedEnvironmentRuntimeId: args.expectedEnvironmentRuntimeId,
         ...(targetGroupId ? { targetGroupId } : {}),
-        agentSessionKind: 'resume',
+        ...(args.prompt ? { prompt: args.prompt } : { agentSessionKind: 'resume' as const }),
         launchAgent: args.agent,
         command: args.command,
         ...(args.cwd ? { cwd: args.cwd } : {}),
@@ -114,7 +116,6 @@ export function launchAiVaultSessionInNewTab(args: ResumeArgs): LaunchAiVaultSes
         ...(args.envToDelete ? { envToDelete: args.envToDelete } : {}),
         ...(args.launchConfig ? { launchConfig: args.launchConfig } : {}),
         ...(args.providerSession ? { providerSession: args.providerSession } : {}),
-        ...(args.launchConfig ? { agentArgs: args.launchConfig.agentArgs } : {}),
         ...(args.deferWorkspaceSelection ? { selectWorktree: false } : {}),
         activate: true
       },

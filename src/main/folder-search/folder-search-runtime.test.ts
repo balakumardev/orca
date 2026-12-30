@@ -54,9 +54,10 @@ it('discovers from the persisted host catalog and resolves only its still-untrac
   })
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Folder RPC dispatch only needs these runtime methods; discovery uses the real reopened store.
   const runtime = {
-    getRuntimeId: () => 'folder-search-host',
-    requireStore: () => store,
-    parts: { browser: noClientBrowserPages }
+    parts: {
+      host: { getRuntimeId: () => 'folder-search-host', requireStore: () => store },
+      browser: noClientBrowserPages
+    }
   } as unknown as OrcaRuntimeService
   const dispatcher = new RpcDispatcher({
     runtime,

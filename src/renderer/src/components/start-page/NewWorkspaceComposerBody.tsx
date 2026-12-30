@@ -1,29 +1,16 @@
-import type { StartPageDraft } from '@/store/slices/ui/start-page-state'
 import { StartPageComposer } from './StartPageComposer'
-import { useNoProjectChoice } from './use-no-project-choice'
-import { useStartPage, type StartPageTaskSource } from './use-start-page'
 import {
-  asksForNewWorkspace,
-  hasComposerModalUnsavedDraft,
-  type ComposerModalData
-} from '../new-workspace/composer/composer-modal-data'
-import { composerSnapshot } from '../new-workspace/composer/composer-snapshot'
-import { composerRecoverySnapshot } from '../new-workspace/composer-auto-submit-open'
-import { useComposerAutoSubmit } from '../new-workspace/use-composer-auto-submit'
-import { forkComposerTargetGuard } from '../new-workspace/composer/composer-modal-auto-submit-wiring'
+  hasRequestedProject,
+  isGenericStartPage,
+  useComposerLaunch
+} from './new-workspace-composer-launch'
+import type { ComposerBodyProps } from './new-workspace-composer-launch'
 import { useComposerSubmitShortcut } from '../new-workspace/composer/use-composer-submit-shortcut'
-import { useCreateAfterEmojiShortcodes } from '../new-workspace/composer/use-create-after-emoji-shortcodes'
-import { toast } from 'sonner'
-import {
-  formatWorkspaceCreateError,
-  getWorkspaceCreateErrorToastMessage
-} from '@/lib/workspace/creation/workspace-create-error-format'
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import React, { Suspense, useRef, useState } from 'react'
 import {
   useManageHostsSettingsAction,
   useManageProjectsSettingsAction
 } from '@/components/new-workspace/type-ahead/manage-settings-navigation'
-import { useAppStore } from '@/store/index'
 import {
   AgentSettingsDialog,
   ComposerAddProjectDialog
@@ -32,199 +19,15 @@ import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/di
 import NewWorkspaceComposerCard from '@/components/new-workspace/composer/NewWorkspaceComposerCard'
 import { restoreAgentSettingsInvoker } from '@/components/agent/restore-agent-settings-invoker'
 import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
-import { useComposerHostedAddProject } from '../new-workspace/project-selection/use-composer-hosted-add-project'
 import { useComposerState } from '@/hooks/useComposerState'
-import type { ComposerSubmitOutcome } from '@/hooks/composer-state/workspace-target/composer-target-store'
 import {
   composerAgentSetupAvailable,
   composerFolderTarget
 } from '@/lib/workspace/creation/quick-workspace-agent-selection'
 import { structuredAgentSessionTargetForHost } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
-import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { useLatestHandler } from '@/lib/use-latest-handler'
 import { getFolderWorkspacePrimaryActionLabel } from '@/lib/workspace/creation/folder/folder-workspace-source-selection'
-import { useComposerQuickAgent } from '../new-workspace/composer/use-composer-quick-agent'
-
-type ComposerBodyProps = {
-  modalData: ComposerModalData
-  onClose: (outcome: ComposerSubmitOutcome) => void
-  isSubmissionCancelled: () => boolean
-  /** The page still has the view: once it was left, what it sent goes on in the background. */
-  isInFront?: () => boolean
-  /** Draws the form as the start page: the frame decides where it goes. */
-  renderPage?: (form: React.ReactNode) => React.ReactNode
-  /** The start page's task box, given by the page so the dialog never loads it. */
-  taskBox?: StartPageTaskSource
-  onDraftChange?: (draft: StartPageDraft) => void
-  /** Told whether a create still runs, which has to finish before the form can go. */
-  onBusyChange?: (busy: boolean) => void
-}
-
-function useComposerLaunch(
-  {
-    modalData,
-    renderPage,
-    taskBox,
-    onDraftChange,
-    onBusyChange,
-    onClose,
-    isSubmissionCancelled,
-    isInFront
-  }: ComposerBodyProps,
-  composer: ReturnType<typeof useComposerState>
-) {
-  const {
-    cardProps,
-    composerRef,
-    submitQuick,
-    createDisabled: formDisabled,
-    parentBranchPrefill,
-    prompt,
-    nameInputRef,
-    selectAddedProjectRepo,
-    selectAddedProjectGroup
-  } = composer
-  const [openedInProject] = useState(() =>
-    Boolean(
-      modalData.initialRepoId ||
-      modalData.initialProjectGroupId ||
-      modalData.initialWorkspaceTarget ||
-      useAppStore.getState().activeWorktreeId
-    )
-  )
-  const noProject = useNoProjectChoice({
-    enabled: renderPage !== undefined && !modalData.lockProject,
-    inProject: openedInProject && cardProps.projectOptions.length > 0,
-    startsWorkspace: asksForNewWorkspace(modalData),
-    resumed: modalData.resumed?.projectless
-  })
-  const agent = useComposerQuickAgent(
-    cardProps,
-    modalData,
-    noProject.agentRows,
-    noProject.blockedReason !== null
-  )
-  const {
-    quickAgent,
-    quickAgentPick,
-    readAgentPick,
-    pickerDraft,
-    readPickerInputs,
-    launchSelection
-  } = agent
-  const { resumed } = modalData
-  const typed = hasComposerModalUnsavedDraft(
-    cardProps,
-    resumed ? { prefilledName: resumed.openedName } : modalData,
-    pickerDraft
-  )
-  const snapshot = composerSnapshot(modalData, cardProps, parentBranchPrefill, {
-    ...quickAgentPick,
-    agent: quickAgent
-  })
-  const page = useStartPage({
-    modalData,
-    composer,
-    taskBox,
-    noProject,
-    agent: quickAgent,
-    readAgentPick,
-    choice: launchSelection.choice,
-    readPickerInputs,
-    changed: typed,
-    onDraftChange,
-    onClose,
-    isCancelled: isSubmissionCancelled,
-    isInFront
-  })
-  const { startsThread, terminalCommand, readCreateOptions } = page
-  const addProject = useComposerHostedAddProject({
-    nameInputRef,
-    selectAddedProjectRepo: useLatestHandler((repoId) => {
-      noProject.choose(false)
-      selectAddedProjectRepo(repoId)
-    }),
-    selectAddedProjectGroup: useLatestHandler((groupId) => {
-      noProject.choose(false)
-      return selectAddedProjectGroup(groupId)
-    })
-  })
-  const [folder, setFolder] = useState<Record<string, unknown> | null>(null)
-  const addingProject = addProject.addProjectOpen || folder !== null
-  const createDisabled =
-    (startsThread ? page.startDisabled : formDisabled) ||
-    (!page.talksToContact && !launchSelection.ready) ||
-    addingProject
-
-  const createNow = useCallback(async (): Promise<void> => {
-    // A preset edit can start while Create waits for emoji shortcodes.
-    if (createDisabled || composerRef.current?.hasAttribute('data-sparse-preset-editing')) {
-      return
-    }
-    const createOptions = readCreateOptions()
-    await submitQuick(quickAgent, {
-      // Blank Terminal is the setup-only create: no agent, and no extra shell beside setup.
-      setupOnly: quickAgent === null && !terminalCommand,
-      ...(terminalCommand ? { terminalCommand } : {}),
-      launchChoice: launchSelection.choice,
-      // Background creation and Retry keep the same authority as the palette selection.
-      targetGuard: forkComposerTargetGuard(modalData),
-      ...createOptions,
-      onLegacyPreparationFailure: (error) => {
-        if (isSubmissionCancelled()) {
-          return
-        }
-        const reopened = composerRecoverySnapshot(modalData, {
-          ...snapshot,
-          ...(prompt.value ? { initialPrompt: prompt.value } : {})
-        })
-        toast.error(getWorkspaceCreateErrorToastMessage(formatWorkspaceCreateError(error)), {
-          action: {
-            label: translate('auto.lib.composerCreateHandoff.reopen', 'Reopen'),
-            onClick: () => {
-              if (createOptions?.onReopen()) {
-                return
-              }
-              if (!isSubmissionCancelled() && useAppStore.getState().activeModal === 'none') {
-                useAppStore.getState().openModal('new-workspace-composer', reopened)
-              }
-            }
-          }
-        })
-      },
-      ...readPickerInputs()
-    })
-  }, [
-    prompt.value,
-    composerRef,
-    createDisabled,
-    quickAgent,
-    terminalCommand,
-    launchSelection.choice,
-    submitQuick,
-    readPickerInputs,
-    readCreateOptions,
-    isSubmissionCancelled,
-    modalData,
-    snapshot
-  ])
-  const submission = useCreateAfterEmojiShortcodes(
-    cardProps,
-    createDisabled,
-    startsThread ? page.start : createNow,
-    modalData.prefilledNameShortcodes
-  )
-  useComposerAutoSubmit({
-    modalData,
-    createDisabled: submission.createBlocked,
-    create: createNow,
-    target: cardProps
-  })
-  const busy = cardProps.creating || page.handingOver || submission.waiting
-  useEffect(() => onBusyChange?.(busy), [busy, onBusyChange])
-  return { agent, typed, page, submission, addProject, addingProject, folder, setFolder }
-}
 
 /** The create form, in its dialog or, with the Unified sidebar on, as the start page. */
 export function NewWorkspaceComposerBody(props: ComposerBodyProps): React.JSX.Element {
@@ -232,9 +35,18 @@ export function NewWorkspaceComposerBody(props: ComposerBodyProps): React.JSX.El
   const t = useTranslate()
   const [preparingWorkspace, setPreparingWorkspace] = useState(!taskBox)
   const composer = useComposerState({
+    preferRecentProject: renderPage !== undefined && isGenericStartPage(modalData),
     preparingWorkspace,
+    awaitingProjectChoice: Boolean(
+      modalData.resumed?.projectlessHostId &&
+      !modalData.resumed.projectless &&
+      !modalData.lockProject &&
+      !hasRequestedProject(modalData)
+    ),
     initialName: modalData.prefilledName ?? '',
-    initialNote: modalData.recovery?.note ?? modalData.resumed?.choices?.note,
+    initialNote:
+      modalData.recovery?.note ?? modalData.initialNote ?? modalData.resumed?.choices?.note,
+    initialNoteIsAuto: modalData.initialNoteIsAuto ?? modalData.resumed?.choices?.autoNote,
     initialLinkedWorkItem: modalData.linkedWorkItem ?? null,
     initialGitHubWorkItem: modalData.initialGitHubWorkItem ?? null,
     initialTaskSourceContext: modalData.taskSourceContext ?? null,
@@ -260,7 +72,7 @@ export function NewWorkspaceComposerBody(props: ComposerBodyProps): React.JSX.El
   const [agentSettingsOpen, setAgentSettingsOpen] = useState(false)
   const agentSettingsMounted = useLatchedOpen(agentSettingsOpen)
   const agentSettingsInvoker = useRef<HTMLButtonElement | null>(null)
-  const { agent, typed, page, submission, addProject, addingProject, folder, setFolder } =
+  const { agent, typed, page, submission, addProject, addingProject, folder, setFolder, runOn } =
     useComposerLaunch(props, composer)
   // Placement depends on the form. Re-render before committing any workspace effects.
   if (preparingWorkspace !== !page.startsThread) {
@@ -285,8 +97,9 @@ export function NewWorkspaceComposerBody(props: ComposerBodyProps): React.JSX.El
       select(...args)
     }
   const isFolderWorkspaceTarget =
+    !page.composerProps?.noProject?.selected &&
     cardProps.projectOptions.find((option) => option.id === cardProps.selectedProjectId)?.kind ===
-    'project-group'
+      'project-group'
   const primaryActionLabel = isFolderWorkspaceTarget
     ? getFolderWorkspacePrimaryActionLabel(t)
     : cardProps.selectedRepoIsGit
@@ -356,12 +169,21 @@ export function NewWorkspaceComposerBody(props: ComposerBodyProps): React.JSX.El
         }
         onQuickAgentChange={handleQuickAgentChange}
         {...cardProps}
-        startPage={page.composerProps && { ...page.composerProps, Composer: StartPageComposer }}
+        startPage={
+          page.composerProps && {
+            ...page.composerProps,
+            projectChips: composer.projectChips,
+            quickOpen: page.composerProps.quickOpen && {
+              ...page.composerProps.quickOpen,
+              disabled: addingProject || submission.waiting
+            },
+            Composer: StartPageComposer
+          }
+        }
         onRepoChange={replacePendingAdd(cardProps.onRepoChange)}
-        onProjectChange={replacePendingAdd(
-          renderPage ? page.onProjectChange : cardProps.onProjectChange
-        )}
+        onProjectChange={replacePendingAdd(page.onProjectChange)}
         onProjectHostSetupChange={replacePendingAdd(cardProps.onProjectHostSetupChange)}
+        noProjectRunOn={runOn && { ...runOn, onChange: replacePendingAdd(runOn.onChange) }}
         onEphemeralVmRecipeChange={replacePendingAdd(cardProps.onEphemeralVmRecipeChange)}
         pendingEmojiShortcodes={pendingEmojiShortcodes}
         projectLocked={modalData.lockProject === true}

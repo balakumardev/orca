@@ -3,19 +3,16 @@ import type {
   ClaudeManagedAccountSummary,
   ClaudeRateLimitAccountsState
 } from '../../../shared/agent-accounts/managed-account-types'
-import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import { defaultProviderAccountOrder } from '#shared/agent-accounts/provider-account-order'
 import {
   normalizeManagedAccountDisplayName,
   withManagedAccountDisplayName
 } from '../../../shared/agent-accounts/managed-account-display-names'
-import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
 import { clearUnsharedClaudeHomeHolds } from '../../rate-limits/providers/claude/claude-usage-holds'
-import type { DefaultLogin, SelectionRouter } from './claude-listing-logins'
+import type { DefaultLogin } from './claude-listing-logins'
 import { claudeStateFile, readClaudeFolderLogin } from '../sign-in/claude-account-folder'
 import { invalidateClaudeLoginRenewalChecks } from '../runtime-auth/claude-login-renewal-due'
 import { savedWslClaudeAccountHome } from '../profiles/wsl/claude-profile-wsl-paths'
-import type { ClaudeRuntimeAuthService } from '../runtime-auth-service'
 import { forgetProjectAgentAccount } from '../../project-agent-accounts/project-agent-account-cleanup'
 import { claudeUsageAccountId, refreshClaudeAccountUsage } from './claude-account-usage-refresh'
 import {
@@ -43,35 +40,16 @@ import {
 export const CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE =
   "Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again."
 
-export type ClaudeAccountSettings = Pick<
-  GlobalSettings,
-  | 'claudeManagedAccounts'
-  | 'activeClaudeManagedAccountId'
-  | 'activeClaudeManagedAccountIdsByRuntime'
-  | 'managedAccountDisplayNames'
-  | 'automaticAccountSwitchFloors'
->
+import type {
+  ClaudeAccountRuntime,
+  ClaudeAccountSettings,
+  ClaudeAccountStore,
+  ClaudeAccountUsage,
+  StateAdds,
+  SummaryAdds
+} from './claude-account-selection-types'
 
-export type ClaudeAccountStore = {
-  getSettings: () => ClaudeAccountSettings
-  updateSettings: (
-    patch: Partial<ClaudeAccountSettings>,
-    options?: { notifyListeners?: boolean }
-  ) => unknown
-}
-
-export type ClaudeAccountRuntime = Pick<
-  ClaudeRuntimeAuthService,
-  'syncForCurrentSelection' | 'publishAll' | 'removeAccountFolder' | 'prepareAccountFolder'
-> & {
-  router: SelectionRouter
-}
-
-export type ClaudeAccountUsage = Pick<
-  RateLimitService,
-  'evictInactiveClaudeCache' | 'refreshForClaudeAccountChange'
-> &
-  Partial<Pick<RateLimitService, 'deleteAccountReadings'>>
+export type * from './claude-account-selection-types'
 
 export class ClaudeAccountSelection {
   constructor(
@@ -101,7 +79,10 @@ export class ClaudeAccountSelection {
           return this.summarize(account, mode)
         } catch (error) {
           console.warn('[claude-accounts] Could not read account folder:', error)
-          return { ...this.savedSummary(account), needsSignIn: true }
+          return {
+            ...this.savedSummary(account),
+            needsSignIn: true
+          } satisfies SummaryAdds<'needsSignIn'>
         }
       })
     )
@@ -119,21 +100,30 @@ export class ClaudeAccountSelection {
       accounts,
       activeAccountId: selection.host,
       activeAccountIdsByRuntime: { host: selection.host, wsl: selection.wsl },
-      ...(accounts.length && { systemDefaultHome: router.systemDefaultHome() }),
-      ...(login && { systemDefaultEmail: login.email }),
-      ...(login?.organizationUuid && { systemDefaultOrganizationUuid: login.organizationUuid }),
-      ...(copied && { systemDefaultMayBeCopied: true })
+      ...(accounts.length &&
+        ({
+          systemDefaultHome: router.systemDefaultHome()
+        } satisfies StateAdds<'systemDefaultHome'>)),
+      ...(login && ({ systemDefaultEmail: login.email } satisfies StateAdds<'systemDefaultEmail'>)),
+      ...(login?.organizationUuid &&
+        ({
+          systemDefaultOrganizationUuid: login.organizationUuid
+        } satisfies StateAdds<'systemDefaultOrganizationUuid'>)),
+      ...(copied &&
+        ({ systemDefaultMayBeCopied: true } satisfies StateAdds<'systemDefaultMayBeCopied'>))
     }
   }
 
   private summarize(account: ClaudeManagedAccount, mode?: 'folders'): ClaudeManagedAccountSummary {
     if (account.managedAuthRuntime === 'wsl') {
       const summary = this.savedSummary(account)
-      return savedWslClaudeAccountHome(account) ? summary : { ...summary, needsSignIn: true }
+      return savedWslClaudeAccountHome(account)
+        ? summary
+        : ({ ...summary, needsSignIn: true } satisfies SummaryAdds<'needsSignIn'>)
     }
     const home = this.runtimeAuth.router.accountHome(account.id)
     if (mode === 'folders') {
-      return { ...this.savedSummary(account), home }
+      return { ...this.savedSummary(account), home } satisfies SummaryAdds<'home'>
     }
     const login = readClaudeFolderLogin(claudeStateFile(home))
     if (login) {
@@ -148,8 +138,10 @@ export class ClaudeAccountSelection {
     }
     const summary = this.savedSummary(account)
     return this.runtimeAuth.router.coveredBySystemDefault(account.id)
-      ? { ...summary, home, runsOnSystemDefault: true }
-      : { ...summary, home, needsSignIn: true }
+      ? ({ ...summary, home, runsOnSystemDefault: true } satisfies SummaryAdds<
+          'home' | 'runsOnSystemDefault'
+        >)
+      : ({ ...summary, home, needsSignIn: true } satisfies SummaryAdds<'home' | 'needsSignIn'>)
   }
 
   private savedSummary(account: ClaudeManagedAccount): ClaudeManagedAccountSummary {
@@ -207,9 +199,10 @@ export class ClaudeAccountSelection {
 
   refreshUsage(
     outgoingAccountId: string | null | undefined,
-    target: ClaudeAccountSelectionTarget | undefined
+    target: ClaudeAccountSelectionTarget | undefined,
+    options?: { skipFetch?: boolean }
   ): void {
-    refreshClaudeAccountUsage(this.rateLimits, outgoingAccountId, target)
+    refreshClaudeAccountUsage(this.rateLimits, outgoingAccountId, target, options)
   }
 
   /** Names only; the account's record, sign-in and selection stay untouched. */
