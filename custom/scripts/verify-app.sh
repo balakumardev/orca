@@ -62,6 +62,12 @@ echo "$exe_name: $arch"
 echo "== codesign --verify --deep --strict"
 codesign --verify --deep --strict --verbose=1 "$app" || fail "codesign verification failed"
 
+echo "== packaged orcad deployment template"
+node -e "require(process.argv[1]).verifyPackagedOrcadTemplate(process.argv[2])" \
+  "$(dirname "$0")/../../config/scripts/orcad-distribution/template/verify-packaged-orcad-template.cjs" \
+  "$app/Contents/Resources" \
+  || fail "packaged orcad deployment template is missing or invalid"
+
 # Signed releases must retain native helper profiles after the outer packaging pass.
 if [ "$mode" != "unsigned" ]; then
   echo "== macOS native helper entitlements"

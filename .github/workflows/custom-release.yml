@@ -191,8 +191,16 @@ jobs:
             echo "| sign / notarize / publish | $SIGN / $NOTARIZE / $PUBLISH |"
           } >>"$GITHUB_STEP_SUMMARY"
 
-  build:
+  orcad-template:
     needs: plan
+    permissions:
+      contents: read
+    uses: ./.github/workflows/custom-orcad-template.yml
+    with:
+      upstream_commit: ${{ needs.plan.outputs.upstream_commit }}
+
+  build:
+    needs: [plan, orcad-template]
     runs-on: ${{ fromJSON(vars.RELEASE_RUNS_ON || '"macos-15"') }}
     timeout-minutes: 150
     # Only a signing run touches environment `release` (and so can only run from ref custom). An unsigned run has no
@@ -283,6 +291,16 @@ jobs:
       - name: Ensure the Electron runtime
         run: custom/scripts/retry.sh 3 pnpm run ensure:electron-runtime
 
+      # Download after build:desktop so nothing can wipe out/orcad-template before electron-builder packages it.
+      - name: Clean any stale orcad deployment template
+        run: rm -rf out/orcad-template
+
+      - name: Download the orcad deployment template
+        uses: actions/download-artifact@v8
+        with:
+          name: orcad-template
+          path: out/orcad-template
+
       # No ORCA_LOCAL_BUILD_VERSION in release mode (the config ignores it there), so the version goes on the command
       # line for both paths: one code path for the stamp. electron-builder never notarizes (-c.mac.notarize=false):
       # custom/scripts/notarize-app.sh does, after the keychain is gone and with the notary key only in that step.
@@ -290,6 +308,7 @@ jobs:
         env:
           ORCA_MAC_RELEASE: ${{ needs.plan.outputs.sign == 'true' && '1' || '' }}
           ORCA_MAC_TEAM_ID: ${{ env.EXPECTED_TEAM_ID }}
+          ORCA_REQUIRE_ORCAD_TEMPLATE: '1'
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ needs.plan.outputs.sign == 'true' && 'true' || 'false' }}
         run: |
           set -euo pipefail
