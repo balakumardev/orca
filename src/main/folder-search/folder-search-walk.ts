@@ -18,6 +18,15 @@ export type WalkLimits = {
   callTimeoutMs: number
 }
 
+function compareFolderNames(a: string, b: string): number {
+  const aDot = a.startsWith('.')
+  const bDot = b.startsWith('.')
+  if (aDot !== bDot) {
+    return aDot ? 1 : -1
+  }
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 async function listChildDirectories(
   directory: PendingDirectory,
   timeoutMs: number
@@ -39,7 +48,7 @@ async function listChildDirectories(
         !isIgnoredNestedRepoDirectory(entry.name, [entry.name], [])
     )
     .map((entry) => entry.name)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort(compareFolderNames)
     .map((name) => ({
       path: join(directory.path, name),
       realPath: join(directory.realPath, name),

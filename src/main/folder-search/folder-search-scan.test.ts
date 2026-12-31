@@ -86,7 +86,7 @@ describe('scanFolderRoots', () => {
     ])
   })
 
-  it('includes dotfolders but skips metadata, node_modules and the nested-repo skip list', async () => {
+  it('includes dotfolders after ordinary folders while skipping metadata, node_modules and the nested-repo skip list', async () => {
     for (const name of ['.config', 'node_modules', 'dist', 'vendor', 'visible']) {
       await makePlainFolder(join(tree.root, name))
     }
@@ -94,11 +94,29 @@ describe('scanFolderRoots', () => {
     await makeGitRoot(join(tree.root, 'visible', '.hidden', 'repo'))
     expect(listed(await scan())).toEqual([
       'folder:',
-      'folder:.config',
       'folder:visible',
+      'folder:.config',
       'folder:visible/.hidden',
       'git-root:visible/.hidden/repo'
     ])
+  })
+
+  it('walks ordinary folders before dotfolders when the entry cap cuts the scan short', async () => {
+    for (const name of ['.claude', '.config', 'personal', 'workspace']) {
+      await makePlainFolder(join(tree.root, name))
+    }
+    await makeGitRoot(join(tree.root, '.claude', 'nested'))
+    await makeGitRoot(join(tree.root, 'personal', 'app'))
+    const result = await scan({ maxEntries: 6 })
+    expect(listed(result)).toEqual([
+      'folder:',
+      'folder:personal',
+      'folder:workspace',
+      'folder:.claude',
+      'folder:.config',
+      'git-root:personal/app'
+    ])
+    expect(result.truncated).toBe(true)
   })
 
   it('never follows a symbolic link', async () => {
