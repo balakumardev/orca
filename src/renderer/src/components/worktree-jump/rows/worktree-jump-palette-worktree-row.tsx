@@ -27,9 +27,9 @@ import type { WorktreeJumpPaletteController } from '../use-worktree-jump-palette
 import { getWorkspaceLastActiveAt } from '../../../../../shared/workspace-cleanup/workspace-last-active'
 import { getWorktreeVisitTimestamp } from '@/lib/workspace/activation/worktree-visit-recency'
 import { WorktreeJumpPaletteProjectChip } from '../worktree-jump-palette-project-create-chip'
+import { HighlightedText } from '@/components/ui/highlighted-text'
 import {
   getPaletteSupportingTextLabel,
-  HighlightedText,
   PaletteHostBadgeChip
 } from './worktree-jump-palette-row-content'
 import { WindowMarkerBadge } from '@/components/window-ownership/WindowMarkerBadge'

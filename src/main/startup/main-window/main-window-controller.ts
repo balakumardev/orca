@@ -1,9 +1,6 @@
 import { app, type BrowserWindow } from 'electron'
 import { createMainWindow, loadMainWindow } from '../../window/createMainWindow'
-import {
-  recordCrashBreadcrumb,
-  recordCoalescedCrashBreadcrumb
-} from '../../crash-reporting/breadcrumbs/crash-breadcrumb-store'
+import { recordCrashBreadcrumb } from '../../crash-reporting/breadcrumbs/crash-breadcrumb-store'
 import { recordDurableCrashBreadcrumb } from '../../crash-reporting/breadcrumbs/durable-crash-breadcrumb'
 import { shouldRecoverRendererAfterProcessGone } from '../../crash-reporting/process-exits/process-gone-classification'
 import { resolveConsent } from '../../telemetry/consent'
@@ -15,17 +12,10 @@ import {
   startWindowsInstallDirAclRepairIfPoisoned
 } from '../windows-install-permissions/windows-install-dir-acl-recovery'
 import { logStartupMilestone } from '../../diagnostics/startup-diagnostics'
-import {
-  notifyMainWindowBecameVisible,
-  notifyMainWindowFocused,
-  notifyMainWindowHidden,
-  trackMainWindowShown
-} from '../../window/visibility/main-window-visibility'
-import { clearTrayAttentionOnFocus, setTrayAttention } from '../../tray/system-tray'
 import { createSystemTrayDeferred } from './main-window-actions'
 import { showRendererRecoveryPrompt } from './main-window-renderer-recovery-prompt'
-import { installMainWindowAgentStatusListeners } from './main-window-agent-status'
 import { mainProcessState as state } from '../main-process-state'
+import { watchBrowserMainWindowReadiness } from '../../browser/guest-lifecycle/browser-main-window-readiness'
 import {
   hasFullTrustWindow,
   isFullTrustWindowSender,
@@ -41,22 +31,16 @@ import {
 } from './main-window-lifecycle-flags'
 import { watchGpuFallbackRecoveredLaunchPrompt } from '../gpu-recovery/gpu-fallback-recovered-launch-gate'
 import { presentGpuFallbackRecoveredLaunchPrompt } from '../gpu-recovery/gpu-lifecycle'
-import {
-  resumeSyntheticTitleSpinnerTimer,
-  stopSyntheticTitleSpinnerTimer
-} from './synthetic-title-runtime'
 import { requireMainWindowServices } from './main-window-service-readiness'
 import { recordRendererLaunchFailureProbe } from '../../window/renderer-recovery/renderer-launch-failure-probe'
-import { watchBrowserMainWindowReadiness } from '../../browser/guest-lifecycle/browser-main-window-readiness'
-import { trackBrowserExtensionMainWindowIfLoaded } from '../../browser/extensions/browser-extension-runtime-hooks'
-
-import { isResourceWindowVisible } from '../../window/visibility/resource-view-admission'
 import {
   applyBackgroundActivationPolicy,
   applyServeDesktopWindowActivationPolicy,
   isWindowlessLaunch
 } from '../../window/activation/foreground-activation-policy'
 import { watchMainWindowLaunch } from './main-window-launch-watch'
+import { trackMainWindowShown } from '../../window/visibility/main-window-visibility'
+import { stopSyntheticTitleSpinnerTimer } from './synthetic-title-runtime'
 import { isDesktopCoreOwnerBackend } from '../../../shared/backend/desktop-core-owner-switch'
 import type { MainWindowOpenOptions } from '../../window/main-window/main-window-contracts'
 import { installedBundleRestart } from '../quit/installed-bundle-restart'
@@ -64,8 +48,14 @@ import { isCrashReportReason } from '../../../shared/crash-reporting/crash-repor
 import { argvRequestsBackgroundOpen } from '../../../shared/app-lifecycle/launch/background-open-argv'
 import { abortMainWindowQuit } from './main-window-quit-abort'
 
+import { installMainWindowLifecycleEvents } from './main-window-lifecycle-events'
+
 const TRAY_CREATE_FALLBACK_MS = 12_000
-const AGENT_STATE_CRASH_BREADCRUMB_MIN_INTERVAL_MS = 30_000
+let backendMainWindowLoadedListener: (() => void) | null = null
+
+export function setBackendMainWindowLoadedListener(listener: (() => void) | null): void {
+  backendMainWindowLoadedListener = listener
+}
 
 export async function openMainWindow(options: MainWindowOpenOptions = {}): Promise<BrowserWindow> {
   logStartupMilestone('open-main-window-start')
@@ -181,9 +171,13 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
     ...(options.revealOnDidFinishLoad === true ? { revealOnDidFinishLoad: true } : {}),
     revealInBackground,
     title: state.devInstanceIdentity?.name ?? app.name,
-    getKeybindings: () => keybindings?.getOverrides() ?? {},
+    getKeybindings: () =>
+      (backendOwned ? state.core.keybindings : keybindings)?.getOverrides() ?? {},
     getFloatingWorkspaceShortcutsActive: () =>
-      keybindings?.committedFloatingWorkspaceShortcutsActive() ?? false,
+      (backendOwned
+        ? state.core.keybindings
+        : keybindings
+      )?.committedFloatingWorkspaceShortcutsActive() ?? false,
     onBeforeReload: ({ ignoreCache, webContentsId }) => {
       if (isFullTrustWindowSender({ id: webContentsId, isDestroyed: () => false })) {
         markExpectedRendererReload(webContentsId)
@@ -232,6 +226,8 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
     const currentStore = state.store
     if (currentStore && resolveConsent(currentStore.getSettings()).effective === 'enabled') {
       trackAppOpenedOnce()
+    } else if (backendOwned) {
+      backendMainWindowLoadedListener?.()
     }
   }
   window.webContents.on('did-finish-load', onFirstWindowLoad)
@@ -269,38 +265,7 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
       throw error
     }
   }
-  const publishResourceVisibility = (): void => {
-    if (!window.isDestroyed()) {
-      window.webContents.send('memory:resourceWindowVisibility', isResourceWindowVisible(window))
-    }
-  }
-  window.on('show', publishResourceVisibility)
-  window.on('restore', publishResourceVisibility)
-  window.on('hide', publishResourceVisibility)
-  window.on('minimize', publishResourceVisibility)
-  trackBrowserExtensionMainWindowIfLoaded(window)
-  window.on('show', resumeSyntheticTitleSpinnerTimer)
-  window.on('restore', resumeSyntheticTitleSpinnerTimer)
-  window.on('hide', stopSyntheticTitleSpinnerTimer)
-  window.on('minimize', stopSyntheticTitleSpinnerTimer)
-  window.on('show', notifyMainWindowBecameVisible)
-  window.on('restore', notifyMainWindowBecameVisible)
-  window.on('focus', notifyMainWindowFocused)
-  window.on('hide', notifyMainWindowHidden)
-  window.on('minimize', notifyMainWindowHidden)
-  window.on('show', () => setTrayAttention(false))
-  window.on('restore', () => setTrayAttention(false))
-  app.off('browser-window-focus', clearTrayAttentionOnFocus)
-  app.on('browser-window-focus', clearTrayAttentionOnFocus)
-  installMainWindowAgentStatusListeners({
-    onRecordAgentState: (agentType, status) =>
-      recordCoalescedCrashBreadcrumb({
-        name: 'agent_state_changed',
-        data: { agentType, state: status },
-        coalesceKey: `agent:${agentType}:${status}`,
-        minIntervalMs: AGENT_STATE_CRASH_BREADCRUMB_MIN_INTERVAL_MS
-      })
-  })
+  installMainWindowLifecycleEvents(window)
   logStartupMilestone('load-start')
   loadMainWindow(window, options.loadObserver)
   hostInitialization.resolve()

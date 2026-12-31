@@ -4,6 +4,7 @@ import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
 import { SidebarActivityBadge, useSidebarActivitySummary } from './sidebar-activity-badge'
 import { activityThreadStatusId } from '@/components/activity/threads/activity-thread-presentation'
 import { agentListStatusNeedsYou } from '../../../../../shared/agent-status/presentation/agent-list-status'
+import { Collapse } from '@/components/ui/collapse'
 import { Input } from '@/components/ui/input'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
@@ -206,8 +207,8 @@ function SidebarAgentsListBody({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {showSearch ? (
-        <div className="shrink-0 border-b border-border px-2 py-1.5">
+      <Collapse open={showSearch} className="shrink-0">
+        <div className="border-b border-border px-2 py-1.5">
           <Input
             ref={activityFilterInputRef}
             value={query}
@@ -225,7 +226,7 @@ function SidebarAgentsListBody({
             aria-label={t('auto.components.activity.ActivityPrototypePage.search', 'Search')}
           />
         </div>
-      ) : null}
+      </Collapse>
       <SidebarActivityList.WithFallback
         recoveryEnabled={visible}
         fallback={visible ? <LoadingMarker /> : null}

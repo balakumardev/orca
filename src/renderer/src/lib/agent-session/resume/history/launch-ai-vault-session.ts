@@ -1,5 +1,6 @@
 import { useAppStore } from '@/store/index'
 import { persistAgentLaunchTabOrder } from '@/lib/agent-session/launch/pane/launch-agent-tab-order'
+import { isTuiAgent } from '#shared/agent-launch/catalog/tui-agent-config'
 import { tuiAgentToAgentKind } from '../../../../../../shared/agent-status/identity/agent-kind'
 import {
   getKnownExecutionHostIdForWorktree,
@@ -109,7 +110,7 @@ export function launchAiVaultSessionInNewTab(args: ResumeArgs): LaunchAiVaultSes
         expectedEnvironmentRuntimeId: args.expectedEnvironmentRuntimeId,
         ...(targetGroupId ? { targetGroupId } : {}),
         ...(args.prompt ? { prompt: args.prompt } : { agentSessionKind: 'resume' as const }),
-        launchAgent: args.agent,
+        ...(isTuiAgent(args.agent) ? { launchAgent: args.agent } : {}),
         command: args.command,
         ...(args.cwd ? { cwd: args.cwd } : {}),
         ...(args.env ? { env: args.env } : {}),
@@ -149,22 +150,29 @@ export function launchAiVaultSessionInNewTab(args: ResumeArgs): LaunchAiVaultSes
   if (args.executionHostId) {
     store.setActiveWorktree(args.worktreeId, args.executionHostId)
   }
+  const launchAgent = isTuiAgent(args.agent) ? args.agent : undefined
   const tab = store.createTab(args.worktreeId, args.targetGroupId, undefined, {
     ...(args.executionHostId ? { executionHostId: args.executionHostId } : {}),
-    launchAgent: args.agent,
+    ...(launchAgent ? { launchAgent } : {}),
     ...(split ? { split } : {}),
     ...(args.cwd ? { startupCwd: args.cwd } : {}),
     pendingStartup: {
       command: args.command,
       ...(args.env ? { env: args.env } : {}),
       ...(args.envToDelete ? { envToDelete: args.envToDelete } : {}),
-      ...(args.launchConfig ? { launchConfig: args.launchConfig, launchAgent: args.agent } : {}),
+      ...(args.launchConfig
+        ? { launchConfig: args.launchConfig, ...(launchAgent ? { launchAgent } : {}) }
+        : {}),
       ...(args.providerSession ? { resumeProviderSession: args.providerSession } : {}),
-      telemetry: {
-        agent_kind: tuiAgentToAgentKind(args.agent),
-        launch_source: 'sidebar',
-        request_kind: 'resume'
-      }
+      ...(launchAgent
+        ? {
+            telemetry: {
+              agent_kind: tuiAgentToAgentKind(launchAgent),
+              launch_source: 'sidebar',
+              request_kind: 'resume'
+            }
+          }
+        : {})
     }
   })
   const initialAiVaultTitle = initialAiVaultTitleForResume(args)

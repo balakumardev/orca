@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react'
 import { returnFocusFromBody } from '@/components/languages/focus-return'
 import { dismissVisibleSparsePresetEditor } from '@/components/sparse/sparse-preset-draft'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { preventOutsideDismissWhenDirty } from '@/lib/overlay-interaction/outside-dismiss-guard'
 import { getWorkspaceComposerInitialFocusTarget } from '@/lib/workspace/creation/workspace-composer-initial-focus'
 import type { composerAutoSubmitDialogProps } from '../composer-auto-submit-open'
 
@@ -9,6 +10,7 @@ type AutoSubmitDialogProps = ReturnType<typeof composerAutoSubmitDialogProps>
 
 export function NewWorkspaceComposerDialog({
   opener,
+  hasUnsavedDraft,
   onDismiss,
   wasDismissed,
   dialog,
@@ -16,6 +18,7 @@ export function NewWorkspaceComposerDialog({
   children
 }: {
   opener: HTMLElement | null | undefined
+  hasUnsavedDraft: boolean
   onDismiss: () => void
   wasDismissed: () => boolean
   dialog: AutoSubmitDialogProps['dialog']
@@ -30,6 +33,7 @@ export function NewWorkspaceComposerDialog({
         ref={dialogRef}
         {...content}
         className="flex max-h-[min(85vh,720px)] flex-col overflow-hidden sm:max-w-lg"
+        onInteractOutside={preventOutsideDismissWhenDirty(() => hasUnsavedDraft)}
         onEscapeKeyDown={(event) => {
           if (dismissVisibleSparsePresetEditor(dialogRef.current)) {
             event.preventDefault()

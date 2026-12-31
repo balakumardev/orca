@@ -186,6 +186,7 @@ function Sidebar({
   const header = (
     <SidebarHeader
       activityInbox={activityInbox}
+      hideActivityBell
       onWorkspaceBoardMenuOpenChange={setWorkspaceBoardMenuOpen}
       collapsible={sections.bots.shown}
       reorderable={sections.bots.shown || sections.threads.shown}

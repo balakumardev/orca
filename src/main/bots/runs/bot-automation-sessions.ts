@@ -1,6 +1,8 @@
 // Where an agent's automation run's prompt goes: a new conversation in the agent's home, a Home Chat, or a chat it names.
 import { randomUUID } from 'node:crypto'
+import type { AutomationBotTarget } from '#shared/automations/automation-definition'
 import type { Bot } from '../../../shared/bot-types'
+import { isTeamShareId } from '#shared/bots/sharing/bot-share-role'
 import type { BotConversationActsFor } from '../../runtime/orchestration/db/bot-requests/bot-conversation-acts-for-store'
 import { agentSessionSendBodyFingerprint } from '../../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import {
@@ -8,10 +10,7 @@ import {
   wireRefusalIsTransientStartFailure
 } from '../../../shared/agent-session/requests/structured-agent-session-dispatch-rejection'
 import { AutomationRetryableStartError } from '../../automations/launch/automation-launch'
-import type {
-  BotAutomationSessions,
-  BotRunReconcile
-} from '../../automations/bot-automation-launch'
+import type { BotAutomationSessions } from '../../automations/bot-automation-launch'
 import type { BotRunSend } from './bot-run-turn-watch'
 import type { InProcessCreateOptions } from '../../native-chat/agent-session-wire/acquisition/structured-agent-session-create-options'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
@@ -22,31 +21,12 @@ import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-w
 import { chatIsIdle, stopChat } from '../../external-conversations/external-conversation-chat'
 import { botChatTakingMail } from '../../runtime/rpc/methods/bots/chats/chat-reach'
 import { botChatGone } from '../../runtime/integrations/automations/runtime-automation-target'
-import { isBotGroupMemberSession } from '../../../shared/bots/groups/bot-group'
-import { botHomes } from '../../../shared/bots/chats/bot-home-of'
 import { sendBotGroupAutomationRun } from '../groups/bot-group-automation-run'
 import { runtimeBotGroups } from '../groups/bot-group-runtime'
+import { isBotGroupMemberSession } from '../../../shared/bots/groups/bot-group'
 import { automationHome } from '../access/bot-conversation-acts-for'
-import { closeSupersededLooks } from '../look-around/bot-superseded-look-close'
-import { isBotSessionThreadLinked } from '../chats/bot-chat-replacement'
 import { releaseAndCloseAutomationRun } from '../chats/bot-finished-run-cleanup'
-import { botHomeRootOf } from '../workspaces/bot-home-chat-name'
-
-const MAX_TRACKED_AUTOMATIONS = 512
-const MAX_TRACKED_FAILED_RUNS_PER_AUTOMATION = 32
-const limitedBackgroundRunsByRuntime = new WeakMap<
-  OrcaRuntimeService,
-  Map<string, Map<string, number>>
->()
-
-function getTrackedLimitedRuns(runtime: OrcaRuntimeService): Map<string, Map<string, number>> {
-  let byAutomation = limitedBackgroundRunsByRuntime.get(runtime)
-  if (!byAutomation) {
-    byAutomation = new Map()
-    limitedBackgroundRunsByRuntime.set(runtime, byAutomation)
-  }
-  return byAutomation
-}
+import { reconcileLimitedBackgroundRuns } from './bot-limited-background-runs'
 
 export type BotAutomationSessionDependencies = {
   chats: Pick<ReturnType<typeof botChatSessions>, 'sendToChat' | 'sendToSession'>
@@ -216,7 +196,13 @@ export function runtimeBotAutomationSessions(
       }),
     sendToGroupRoom: (bot, sessionId, text, run) =>
       sendBotGroupAutomationRun(runtimeBotGroups(runtime), bot, sessionId, text, run),
-    homeOf: (bot, target) => automationHome(runtime, bot, target)
+    homeOf: (bot, target) => {
+      const refusal = automationPersonRefusal(runtime, bot, target)
+      if (refusal) {
+        throw new Error(refusal)
+      }
+      return automationHome(runtime, bot, target)
+    }
   })
   return {
     ...sessions,
@@ -232,87 +218,25 @@ export function runtimeBotAutomationSessions(
   }
 }
 
-async function reconcileLimitedBackgroundRuns(
+/** Why an automation can't run for its person now: the team that gave them the bot no longer does. One
+ *  the owner resumed after removing their share runs. */
+export function automationPersonRefusal(
   runtime: OrcaRuntimeService,
-  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
-  sessionId: string,
-  { automationId, bot, scheduledFor, rerun, succeeded }: BotRunReconcile
-): Promise<void> {
-  if (!succeeded) {
-    if (!host.deps.store.isSessionInBackground(sessionId)) {
-      return
-    }
-    const cut = await host
-      .journalReads(sessionId)
-      .then((reads) => reads.usageLimitCut())
-      .catch(() => null)
-    if (!cut) {
-      return
-    }
-    const byAutomation = getTrackedLimitedRuns(runtime)
-    let tracked = byAutomation.get(automationId)
-    if (!tracked) {
-      if (byAutomation.size >= MAX_TRACKED_AUTOMATIONS) {
-        const oldest = byAutomation.keys().next().value
-        if (oldest !== undefined) {
-          byAutomation.delete(oldest)
-        }
-      }
-      tracked = new Map()
-      byAutomation.set(automationId, tracked)
-    }
-    if (tracked.size >= MAX_TRACKED_FAILED_RUNS_PER_AUTOMATION && !tracked.has(sessionId)) {
-      const oldestSession = tracked.keys().next().value
-      if (oldestSession !== undefined) {
-        tracked.delete(oldestSession)
-      }
-    }
-    tracked.set(sessionId, scheduledFor)
-    return
+  bot: Pick<Bot, 'id' | 'shares'>,
+  target: Pick<AutomationBotTarget, 'home'> | undefined
+): string | null {
+  const accountId = target?.home
+  const throughTeam = bot.shares?.some(
+    (share) =>
+      share.kind === 'account' && share.accountId === accountId && isTeamShareId(share.shareId)
+  )
+  if (!accountId || !throughTeam) {
+    return null
   }
-  const byAutomation = limitedBackgroundRunsByRuntime.get(runtime)
-  const tracked = byAutomation?.get(automationId)
-  if (!tracked || tracked.size === 0) {
-    return
-  }
-  const rootOf = botHomeRootOf(host)
-  const homeRoots = new Set(botHomes(bot).map((entry) => rootOf(entry.sessionId)))
-  const eligible: string[] = []
-  const stale: string[] = []
-  for (const [failedId, failedAt] of tracked.entries()) {
-    const superseded = rerun ? failedAt <= scheduledFor : failedAt < scheduledFor
-    if (failedId === sessionId || !superseded) {
-      continue
-    }
-    const root = rootOf(failedId)
-    if (
-      !host.deps.store.getConversation(failedId) ||
-      !host.deps.store.isSessionInBackground(failedId) ||
-      homeRoots.has(root) ||
-      isBotGroupMemberSession(failedId) ||
-      isBotGroupMemberSession(root) ||
-      isBotSessionThreadLinked(runtime, failedId) ||
-      (root !== failedId && isBotSessionThreadLinked(runtime, root))
-    ) {
-      stale.push(failedId)
-      continue
-    }
-    eligible.push(failedId)
-  }
-  for (const failedId of stale) {
-    tracked.delete(failedId)
-  }
-  if (eligible.length > 0) {
-    await closeSupersededLooks(host, eligible)
-    for (const failedId of eligible) {
-      if (!host.deps.store.isSessionInBackground(failedId)) {
-        tracked.delete(failedId)
-      }
-    }
-  }
-  if (tracked.size === 0 && byAutomation?.get(automationId) === tracked) {
-    byAutomation.delete(automationId)
-  }
+  const access = runtime.parts.bots.records.shareRoles.accessOf({ botId: bot.id, accountId })
+  return access === 'none' || access === 'paused'
+    ? 'The person this automation is for no longer has this bot.'
+    : null
 }
 
 /** A bot conversation's turn, stopped with the chat's own Stop; no installed host runs none. */

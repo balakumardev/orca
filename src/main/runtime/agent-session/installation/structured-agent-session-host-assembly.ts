@@ -1,7 +1,7 @@
+import { getAgentSessionOptionLaunchCatalog } from '#shared/agent-session/options/agent-session-option-catalog'
 import { watchEmptyChatRows } from './structured-agent-session-empty-chat-rows'
 import { structuredQuestionStatusObserver } from './structured-agent-session-question-status-observer'
 import { pruneSharedCodexProofs } from '../../../codex/app-server/shared-servers/codex-shared-server-pool'
-import { createOpenClaudeConversationEntry } from '../../../claude/transcripts/claude-open-chat-retention'
 // Loaded on first host install: the host, router and every provider adapter stay out of startup.
 
 import { writeStructuredAgentSessionOrcaNote } from '../../../native-chat/agent-session-wire/structured-agent-session-orca-note'
@@ -16,19 +16,12 @@ import {
   withProviderNaming
 } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-provider-naming'
 import { setStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { areKeptSharedToolCallersReady } from './kept-shared-tool-callers-ready'
-import { createAgentHomeSessionFileEntry } from '../../../native-chat/chat-files/agent-home-session-file-cleanup'
-import {
-  bindHostChatFileCleanup,
-  createChatFileCleanup,
-  type ChatFileCleanup
-} from '../../../native-chat/chat-files/chat-file-cleanup'
-import { sharedToolProcessCaller } from '../environment/shared-tool-process-callers'
+import type { ChatFileCleanup } from '../../../native-chat/chat-files/chat-file-cleanup'
 import {
   createPendingWritesDrainer,
   type InstalledRuntime
 } from './structured-agent-session-runtime-teardown'
-import { AgentSessionRecoveryCapsule } from '../records/agent-session-recovery-capsule'
+import { AgentSessionRecoveryCapsule } from '../records/recovery/agent-session-recovery-capsule'
 import type { OpenedAgentSessionRecordStore } from '../records/agent-session-record-store-slot'
 import { installAgentSessionAttachments } from './structured-agent-session-attachment-wiring'
 import {
@@ -40,6 +33,8 @@ import { readProviderDetachedJobs } from '../../../provider-process/provider-det
 import { installProviderRelayRecords } from '../../../provider-relay/provider-relay-placed-records'
 import type { StructuredAgentAdapterContext } from './structured-agent-runtime-registration-types'
 import { STRUCTURED_AGENT_RUNTIME_REGISTRATIONS } from './structured-agent-runtime-registrations'
+import { createDynamicCustomAcpAdapterPool } from './dynamic-custom-acp-adapter-pool'
+import { onCustomAcpAgentsChanged } from '../../../acp/launch/custom-acp-launch-registry'
 import { createStructuredAgentSessionLifecycleDelivery } from '../lifecycle/structured-agent-session-lifecycle-delivery'
 import { createStructuredAgentSessionDispatchFollowUps } from '../lifecycle/structured-agent-session-dispatch-followups'
 import type { CatalogOwner } from '../model-catalog/structured-agent-model-catalog-wiring'
@@ -48,6 +43,10 @@ import { createStructuredAgentProviderNamingGate } from './structured-agent-sess
 import { observePRWatchCommittedRows } from '../lifecycle/pr-watch-runtime'
 import { wslMovedChatCheckpointFolder } from '../../../persistence/moving-wsl-projects/desktop-state/wsl-moved-chat-record-lookup'
 import { createHostSidecarPromptSuggestions } from '../../../native-chat/prompt-suggestions/structured-prompt-suggestion-host-factory'
+import {
+  createHostChatFileCleanup,
+  subscribeHostAttentionDelivery
+} from './structured-agent-session-host-extras'
 
 export async function installOnJournal(
   deps: StructuredAgentSessionRuntimeDeps,
@@ -62,9 +61,10 @@ export async function installOnJournal(
     logger: deps.logger,
     // An agent that publishes an observed exit only after its own close work drains it here.
     drainObservedExits: async () => {
-      await Promise.all(
-        registrations.map(({ adapter }) => adapter.drainObservedExits?.() ?? Promise.resolve())
-      )
+      await Promise.all([
+        ...registrations.map(({ adapter }) => adapter.drainObservedExits?.() ?? Promise.resolve()),
+        ...dynamicAgents.adapters().map((item) => item.drainObservedExits?.() ?? Promise.resolve())
+      ])
     }
   })
   const context: StructuredAgentAdapterContext = {
@@ -83,9 +83,18 @@ export async function installOnJournal(
     ({ definition, createAdapter }) => ({ definition, adapter: createAdapter(context) })
   )
   const agents = new StructuredAgentRegistry(registrations)
-  const adapter = new StructuredAgentSessionAdapterRouter(agents, async () => {
-    await Promise.all(registrations.map((registration) => registration.adapter.closeAll()))
-  })
+  const dynamicAgents = createDynamicCustomAcpAdapterPool(agents, context)
+  dynamicAgents.sync(false)
+  const adapter = new StructuredAgentSessionAdapterRouter(
+    agents,
+    async () => {
+      await Promise.all([
+        ...registrations.map((registration) => registration.adapter.closeAll()),
+        ...dynamicAgents.adapters().map((item) => item.closeAll())
+      ])
+    },
+    () => dynamicAgents.retiredAdapters()
+  )
   const providerNaming = createStructuredAgentSessionProviderNaming({
     adapter,
     logger: deps.logger
@@ -109,12 +118,21 @@ export async function installOnJournal(
     ...(deps.idleCompaction ? { idleCompaction: deps.idleCompaction } : {}),
     probeOwner: createStructuredAgentSessionOwnerProbe(deps.hostId),
     probeOwners: createStructuredAgentSessionOwnerProbes(deps.hostId),
+    launchArgsSetEffort: async (agent) => {
+      const args = await deps.resolveLaunchArgs(agent)
+      const effort = getAgentSessionOptionLaunchCatalog(agent)?.unknownModelOptions?.find(
+        (option) => option.id === 'effort'
+      )
+      return effort?.apply.removeAgentArgs?.(args).length !== args.length
+    },
+    resolveLaunchEnv: (provider) => context.environment.resolveAgentEnvironment(provider),
     resolveWorkspacePath: deps.resolveWorkspacePath,
     checkpointFolder: wslMovedChatCheckpointFolder,
     ...(deps.createWorkspacePathResolver
       ? { createWorkspacePathResolver: deps.createWorkspacePathResolver }
       : {}),
     ...(deps.isWorkspaceGone ? { isWorkspaceGone: deps.isWorkspaceGone } : {}),
+    openCodeProfileStatus: deps.openCodeProfileStatus,
     ...(deps.resolveSwitchAccountHome
       ? { resolveSwitchAccountHome: deps.resolveSwitchAccountHome }
       : {}),
@@ -179,25 +197,7 @@ export async function installOnJournal(
   })
   const stopTabs = watchEmptyChatRows(host, deps)
   const stopCodexProofPruning = store.onRecordsChanged(pruneSharedCodexProofs)
-  if (deps.attentionDelivery) {
-    const installed = host
-    const delivery = deps.attentionDelivery
-    installed.subscribeTurnCompletions({
-      id: 'host-attention-delivery',
-      userNotifications: true,
-      includePrompts: true,
-      emit: (event) => {
-        if (event.type === 'end') {
-          return
-        }
-        const sessionId =
-          event.type === 'prompt' ? event.prompt.sessionId : event.completion.sessionId
-        delivery.deliver(event, installed.readStatusSummary(sessionId))
-      },
-      onState: delivery.reconcile,
-      onClosed: delivery.forget
-    })
-  }
+  subscribeHostAttentionDelivery(host, deps.attentionDelivery)
   const turnContextHost = host
   subscribeTurnContextFeeds(
     turnContextHost,
@@ -214,6 +214,7 @@ export async function installOnJournal(
   let stopTurnAttention: (() => void) | undefined
   let stopChatFileSweep: (() => void) | undefined
   let stopCommands: (() => void) | undefined
+  let stopCustomAcpSync: (() => void) | undefined
   let detachCatalog: (() => void) | undefined
   const stopOwnedWork = (): Promise<void> => {
     stopAccountRecovery?.()
@@ -223,7 +224,9 @@ export async function installOnJournal(
     stopTurnAttention?.()
     const namingStopped = providerNaming.stop()
     detachCatalog?.()
+    stopCustomAcpSync?.()
     stopCommands?.()
+    dynamicAgents.unbindAllCommands()
     stopChatFileSweep?.()
     deps.turnContext?.dispose?.()
     deps.attentionDelivery?.clear()
@@ -245,6 +248,7 @@ export async function installOnJournal(
         id: 'host-turn-attention',
         routeWorkerPrompt: (event) => onTurnAttention(event, installed.readStatusSummary),
         includePrompts: true,
+        includeRaisedTogether: true,
         emit: (event) => onTurnAttention(event, installed.readStatusSummary)
       })
     }
@@ -258,31 +262,13 @@ export async function installOnJournal(
       logger: deps.logger
     })
     const installedHost = host
-    chatFileCleanup = createChatFileCleanup({
-      stateDirectory: deps.stateDirectory,
-      listHeldSessionIds: () => (store.readOnly ? null : store.listHeldSessionIds()),
-      listRecords: () => (store.readOnly ? null : store.listRecords()),
-      getRecord: (sessionId) => store.getRecord(sessionId),
-      hasLiveChild: (sessionId) => installedHost.reads.agentRunning(sessionId),
-      serialize: (sessionId, task) => installedHost.serialize(sessionId, task),
-      reconcileRestartLeases: () => installedHost.reconcileRestartLeases(),
-      deleteSessionCheckpoints: (sessionId) => installedHost.deleteSessionCheckpoints(sessionId),
-      extraEntries: [
-        createAgentHomeSessionFileEntry({
-          stateDirectory: deps.stateDirectory,
-          listRecords: () => (store.readOnly ? null : store.listRecords()),
-          isTokenLive: (token) => sharedToolProcessCaller(token) !== null,
-          isCallerSetReady: areKeptSharedToolCallersReady
-        }),
-        createOpenClaudeConversationEntry(store)
-      ],
-      logger: deps.logger
-    })
-    bindHostChatFileCleanup(installedHost, chatFileCleanup)
+    chatFileCleanup = createHostChatFileCleanup(deps, store, installedHost)
     stopChatFileSweep = chatFileCleanup.start()
-    stopCommands = bindAtRestCommandContexts(
-      registrations.map(({ adapter }) => adapter.atRestCommands)
-    )
+    stopCommands = bindAtRestCommandContexts([
+      ...registrations.map(({ adapter }) => adapter.atRestCommands),
+      ...dynamicAgents.activeAdapters().map((item) => item.atRestCommands)
+    ])
+    stopCustomAcpSync = onCustomAcpAgentsChanged(() => dynamicAgents.sync(true))
     detachCatalog = catalogOwner.attach({ store, host })
     void host.deps.modelCatalog?.prewarm()
     setStructuredAgentSessionHost(host)
@@ -299,7 +285,7 @@ export async function installOnJournal(
     journalDatabase,
     waitForRecovery: lifecycle.drain,
     drainPendingWrites: createPendingWritesDrainer(
-      registrations.map(({ adapter }) => adapter),
+      () => [...registrations.map(({ adapter }) => adapter), ...dynamicAgents.adapters()],
       store,
       deps.logger
     ),

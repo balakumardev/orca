@@ -67,6 +67,7 @@ vi.mock('./mac-install/macos-update-running-instances', () => ({
 vi.mock('./lifecycle/serve-supervisor-install-park', () => ({
   parkServeSupervisorsForInstall: async () => ({ kind: 'parked' }),
   commitServeSupervisorPark: async () => {},
+  refreshDesktopRestartCommit: async () => {},
   releaseServeSupervisorPark: async () => {}
 }))
 vi.mock('../window/renderer-relays/native-unload-coordinator', () => ({
@@ -342,6 +343,7 @@ describe('updater hooks for the self-updater patch', () => {
         updater.checkForUpdatesFromMenu()
         updater.checkForUpdates()
         await vi.advanceTimersByTimeAsync(0)
+        await vi.advanceTimersByTimeAsync(0)
         autoUpdaterMock.downloadUpdate.mockResolvedValue(undefined)
         updater.downloadUpdate()
         await vi.advanceTimersByTimeAsync(0)
@@ -446,6 +448,8 @@ async function createUpdaterMocks() {
     emit: (event: string, ...args: unknown[]): void => {
       appEvents.emit(event, ...args)
     },
+    commandLine: { getSwitchValue: vi.fn(() => '') },
+    getPath: vi.fn(() => '/tmp/orca-test-user-data'),
     quit: vi.fn()
   }
 
@@ -457,7 +461,7 @@ async function createUpdaterMocks() {
   const getLinuxPackageTypeMock = vi.fn<() => 'deb' | 'rpm' | 'non-root' | 'unusable'>(() => {
     return getLinuxRootPackageTypeMock() ?? 'non-root'
   })
-  const isExternallyManagedLinuxInstallMock = vi.fn<() => boolean>(() => false)
+  const isExternallyManagedLinuxInstallMock = vi.fn<() => Promise<boolean>>(async () => false)
   const recordUpdaterLifecycleMock = vi.fn()
   const fetchChangelogMock = vi.fn()
   const fetchNudgeMock = vi.fn()
@@ -533,13 +537,13 @@ async function createUpdaterMocks() {
     getLinuxPackageTypeMock.mockReset().mockImplementation(() => {
       return getLinuxRootPackageTypeMock() ?? 'non-root'
     })
-    isExternallyManagedLinuxInstallMock.mockReset().mockReturnValue(false)
+    isExternallyManagedLinuxInstallMock.mockReset().mockResolvedValue(false)
     recordUpdaterLifecycleMock.mockReset()
     fetchNudgeMock.mockReset().mockResolvedValue(null)
     shouldApplyNudgeMock.mockReset().mockReturnValue(false)
     fetchChangelogMock.mockReset().mockResolvedValue(null)
     fetchNewerReleaseTagsMock.mockReset().mockResolvedValue([])
-    fetchLatestStableReleaseTagMock.mockReset().mockResolvedValue({ tag: 'v1.0.51' })
+    fetchLatestStableReleaseTagMock.mockReset().mockResolvedValue({ tag: 'v1.4.259' })
     chooseLocalBuildMock.mockReset()
     closeLocalBuildFeedMock.mockReset()
     startLocalBuildFeedMock.mockReset().mockResolvedValue({

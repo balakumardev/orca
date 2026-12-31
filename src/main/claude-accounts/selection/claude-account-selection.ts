@@ -11,7 +11,6 @@ import {
 import { clearUnsharedClaudeHomeHolds } from '../../rate-limits/providers/claude/claude-usage-holds'
 import type { DefaultLogin } from './claude-listing-logins'
 import { claudeStateFile, readClaudeFolderLogin } from '../sign-in/claude-account-folder'
-import { invalidateClaudeLoginRenewalChecks } from '../runtime-auth/claude-login-renewal-due'
 import { savedWslClaudeAccountHome } from '../profiles/wsl/claude-profile-wsl-paths'
 import { forgetProjectAgentAccount } from '../../project-agent-accounts/project-agent-account-cleanup'
 import { claudeUsageAccountId, refreshClaudeAccountUsage } from './claude-account-usage-refresh'
@@ -21,12 +20,13 @@ import {
   getSelectedClaudeAccountIdForTarget,
   normalizeClaudeAccountSelectionTarget,
   normalizeClaudeRuntimeSelection,
-  pruneInvalidClaudeRuntimeSelection,
   removeClaudeAccountIdFromSelection,
   setSelectedClaudeAccountIdForTarget,
   type ClaudeAccountSelectionTarget
 } from './runtime-selection'
+import type { Store } from '../../persistence/loading-store/store'
 import { CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE } from '../../../shared/agent-accounts/claude/claude-sign-in-link'
+import { invalidateClaudeLoginRenewalChecks } from '../runtime-auth/claude-login-renewal-due'
 import {
   accountHoldsNoLogin,
   claudeSelectionApplier,
@@ -40,16 +40,23 @@ import {
 export const CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE =
   "Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again."
 
+import {
+  pruneClaudeAccountSelection,
+  saveClaudeAccountSettings
+} from './claude-account-selection-settings'
 import type {
   ClaudeAccountRuntime,
   ClaudeAccountSettings,
-  ClaudeAccountStore,
+  ClaudeAccountStore as BaseClaudeAccountStore,
   ClaudeAccountUsage,
   StateAdds,
   SummaryAdds
 } from './claude-account-selection-types'
 
 export type * from './claude-account-selection-types'
+
+export type ClaudeAccountStore = BaseClaudeAccountStore &
+  Partial<Pick<Store, 'updateSettingsAndFlush'>>
 
 export class ClaudeAccountSelection {
   constructor(
@@ -173,14 +180,31 @@ export class ClaudeAccountSelection {
       console.warn('[claude-accounts] Could not delete the account folder:', error)
       throw new Error(CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE)
     }
-    const { claudeManagedAccounts, managedAccountDisplayNames: display } = this.store.getSettings()
-    const accounts = claudeManagedAccounts.filter((entry) => entry.id !== accountId)
-    const names = withManagedAccountDisplayName(display, 'claude', accountId, null)
     this.rateLimits.deleteAccountReadings?.('claude', accountId)
-    this.saveSettings({
-      claudeManagedAccounts: accounts,
-      ...(names ? { managedAccountDisplayNames: names } : {})
-    })
+    invalidateClaudeLoginRenewalChecks()
+    const removalUpdates = ({
+      claudeManagedAccounts,
+      managedAccountDisplayNames: display
+    }: ClaudeAccountSettings) => {
+      const names = withManagedAccountDisplayName(display, 'claude', accountId, null)
+      return {
+        claudeManagedAccounts: claudeManagedAccounts.filter(({ id }) => id !== accountId),
+        ...(names ? { managedAccountDisplayNames: names } : {})
+      }
+    }
+    let accounts: ClaudeManagedAccount[]
+    if (this.store.updateSettingsAndFlush) {
+      // A delayed save could bring back a row without its login after a crash.
+      const flushed = await this.store.updateSettingsAndFlush(
+        {},
+        { notifyListeners: true, deriveUpdates: removalUpdates }
+      )
+      accounts = flushed.claudeManagedAccounts
+    } else {
+      const updates = removalUpdates(this.store.getSettings())
+      this.saveSettings(updates)
+      accounts = updates.claudeManagedAccounts
+    }
     this.rateLimits.evictInactiveClaudeCache(accountId)
     const { router } = this.runtimeAuth
     const toH = (a: ClaudeManagedAccount) => ({
@@ -282,32 +306,10 @@ export class ClaudeAccountSelection {
   }
 
   saveSettings(patch: Partial<ClaudeAccountSettings>): void {
-    if (
-      patch.claudeManagedAccounts ||
-      patch.activeClaudeManagedAccountId !== undefined ||
-      patch.activeClaudeManagedAccountIdsByRuntime
-    ) {
-      invalidateClaudeLoginRenewalChecks()
-    }
-    this.store.updateSettings(patch, { notifyListeners: true })
+    saveClaudeAccountSettings(this.store, patch)
   }
 
   private pruneSelection(): void {
-    const settings = this.store.getSettings()
-    const current = normalizeClaudeRuntimeSelection(settings)
-    const next = pruneInvalidClaudeRuntimeSelection(current, settings.claudeManagedAccounts)
-    if (
-      next.host !== settings.activeClaudeManagedAccountId ||
-      JSON.stringify(next) !== JSON.stringify(current)
-    ) {
-      try {
-        this.saveSettings({
-          activeClaudeManagedAccountId: next.host,
-          activeClaudeManagedAccountIdsByRuntime: next
-        })
-      } catch (error) {
-        console.warn('[claude-accounts] Could not save pruned selection:', error)
-      }
-    }
+    pruneClaudeAccountSelection(this.store, (patch) => this.saveSettings(patch))
   }
 }

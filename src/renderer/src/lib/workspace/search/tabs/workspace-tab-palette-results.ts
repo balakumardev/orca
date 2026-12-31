@@ -24,7 +24,6 @@ import {
   type PaletteActivityRank,
   type PaletteSearchContext
 } from '../../../../../../shared/palette-match/palette-ranking'
-import type { TerminalAgent } from '../../../../../../shared/agent-status/identity/terminal-agent'
 import { getUnifiedTabPaletteExecutionHostId } from '../../ownership/unified-tab-host-ownership'
 import { creditedActivity } from '../palette/palette-habit-credit'
 import type { Worktree } from '../../../../../../shared/worktree/types'
@@ -43,7 +42,7 @@ export type WorkspaceTabPaletteSearchResult = {
   worktreeId: string
   groupId: string
   contentType: WorkspaceTabContentType
-  occupantAgent: TerminalAgent | null
+  occupantAgent: string | null
   title: string
   secondaryText: string
   secondaryMatches: readonly { text: string; ranges: readonly MatchRange[] }[]

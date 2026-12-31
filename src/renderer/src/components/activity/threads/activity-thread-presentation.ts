@@ -1,4 +1,5 @@
 import { agentShownMessage } from '#shared/agent-status/presentation/agent-shown-message'
+import { markdownPlainText } from '#shared/markdown/markdown-plain-text'
 import {
   agentListStatusNeedsYou,
   type AgentListStatus as ActivityThreadStatusId
@@ -36,6 +37,10 @@ import type {
   AgentPaneThread
 } from './activity-thread-types'
 import { uiDateTimeFormat } from '@/i18n/ui-intl-formatters'
+import {
+  previewDuplicatesIdentity,
+  truncatePreservingSurrogates
+} from './activity-thread-preview-text'
 
 const ACTIVITY_THREAD_RESPONSE_RENDER_PREVIEW_MAX_LENGTH = 320
 
@@ -57,18 +62,6 @@ export function formatRelativeTime(
   intlLocale?: string
 ): string {
   return formatUiRelativeTime(timestamp - now, intlLocale, now)
-}
-
-function truncatePreservingSurrogates(value: string, maxLength: number): string {
-  if (value.length <= maxLength) {
-    return value
-  }
-  const truncated = value.slice(0, maxLength)
-  const lastCode = truncated.charCodeAt(truncated.length - 1)
-  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
-    return truncated.slice(0, -1)
-  }
-  return truncated
 }
 
 export function activityThreadResponseRenderPreview({
@@ -272,18 +265,6 @@ export type ActivityThreadRowCopy = {
   workspaceLabel: string
 }
 
-function normalizeScanLabel(value: string): string {
-  return value.trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ')
-}
-
-function previewDuplicatesIdentity(preview: string, labels: readonly string[]): boolean {
-  const normalized = normalizeScanLabel(preview)
-  if (!normalized) {
-    return true
-  }
-  return labels.some((label) => normalized === normalizeScanLabel(label))
-}
-
 export function activityThreadRowCopy(
   thread: AgentPaneThread,
   t?: Translate
@@ -328,3 +309,16 @@ export function activityThreadRowCopy(
 }
 
 export { activityThreadRowIdentity } from './activity-thread-row-identity'
+
+const plainMessagePreviewCache = new WeakMap<AgentPaneThread, string>()
+
+export function activityThreadPlainMessagePreview(thread: AgentPaneThread): string {
+  const cached = plainMessagePreviewCache.get(thread)
+  if (cached !== undefined) {
+    return cached
+  }
+  const { statusKind, statusLine } = activityThreadRowCopy(thread)
+  const preview = statusKind === 'message' ? markdownPlainText(statusLine) : ''
+  plainMessagePreviewCache.set(thread, preview)
+  return preview
+}

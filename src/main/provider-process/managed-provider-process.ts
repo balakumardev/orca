@@ -3,8 +3,7 @@ import {
   awaitProviderChildSpawn,
   directOwnerUnreaped,
   ignoreProviderTransportError,
-  type ProviderChild,
-  type ProviderInputAtExit
+  type ProviderChild
 } from './provider-child'
 import { ProviderStderrTail, STDERR_TAIL_MAX_CHARS } from './provider-stderr-tail'
 import { DirectProviderChild } from './direct-provider-child'
@@ -28,7 +27,6 @@ import {
 } from './provider-process-teardown'
 import type { DescendantTreeVerdict } from '../pty/process-retirement/pty-descendant-exit-verification'
 import { providerSpawnAbsence, type ProviderSpawnAbsence } from './provider-executable-missing'
-import type { ProviderRelayFailure } from '../daemon/protocol/daemon-provider-relay-protocol'
 import {
   acceptProviderWriterClose,
   closeProviderProcess,
@@ -39,27 +37,10 @@ import {
   type ProviderProcessTree
 } from './provider-process-close'
 
+import type { ProviderProcessExit } from './provider-process-exit'
+
 export { STDERR_TAIL_MAX_CHARS }
-
-export type ProviderRelayStopReason =
-  | ProviderRelayFailure
-  | 'idle-stopped'
-  | 'cap-stopped'
-  | 'closed'
-
-export type ProviderProcessExit = {
-  code: number | null
-  signal: NodeJS.Signals | null
-  processless: boolean
-  /** Root absence is known independently of the missing CLI wait status. */
-  outcomeLost?: true
-  /** The CLI's native owner ended without reporting it, as when both are killed from outside Orca. */
-  ownerLost?: true
-  /** State of the CLI's input pipe when a real exit status arrived, or if watcher loss ended it. */
-  inputAtExit?: ProviderInputAtExit
-  /** Why the terminal daemon stopped a relayed agent itself; absent for the agent's own exit. */
-  relayStop?: ProviderRelayStopReason
-}
+export type { ProviderProcessExit, ProviderRelayStopReason } from './provider-process-exit'
 
 type ManagedProviderProcessOptions = {
   site: string
@@ -68,6 +49,8 @@ type ManagedProviderProcessOptions = {
   spawnImpl?: ProviderProcessSpawner
   /** False keeps the launch in this app even where the agent host is available. */
   allowHost?: boolean
+  /** False starts the owner without the installed systemd scope. */
+  useOwnerScope?: boolean
   /** Native owner path for a host without the app's resources (the terminal daemon). */
   ownerExecutable?: string
   platform?: NodeJS.Platform
@@ -148,7 +131,12 @@ export function spawnManagedProviderProcess(
   }
   // Independent rename/copy/probe children also start outside the Chat router's acquisition path.
   managedProviderSourceUpdate.assertStartAllowed()
-  const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
+  const child = spawnProviderProcess(
+    spec,
+    options.spawnImpl,
+    options.allowHost,
+    options.useOwnerScope
+  )
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false
@@ -241,11 +229,10 @@ export function spawnManagedProviderProcess(
     if (absence !== undefined) {
       return absence
     }
-    if (spawnError) {
-      absence = providerSpawnAbsence(spawnError, launch.command, launch.cwd)
-      return absence
+    if (!spawnError) {
+      return null
     }
-    return null
+    return (absence = providerSpawnAbsence(spawnError, launch.command, launch.cwd))
   }
   const terminateTree = (): Promise<ProviderProcessTeardownVerdict> =>
     terminateProviderProcessTree(child, {

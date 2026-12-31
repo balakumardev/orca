@@ -7,7 +7,7 @@ import {
   normalizeCustomWorktreeVisibilitySources,
   normalizeWorktreeVisibilitySourcePreferences
 } from '../../../../shared/worktree/visibility/visibility-sources'
-import type { RepoUpdate } from './repo-state'
+import type { RepoUpdate } from '../../../../shared/rpc-contract/projects/repo-update'
 
 export function sanitizeRepoUpdate(updates: RepoUpdate): RepoUpdate {
   const sanitized = { ...updates }

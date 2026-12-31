@@ -49,7 +49,7 @@ release() {
 }
 
 hold() {
-  local line
+  local line deadline
   mkdir -p "$STATE_DIR" || { echo failed; return 1; }
   if ! mkdir "$LOCK" 2>/dev/null; then
     if holder_alive; then
@@ -73,7 +73,14 @@ hold() {
     return 1
   fi
   echo held
-  while IFS= read -r -t "$HEARTBEAT_TIMEOUT" line; do :; done
+  deadline=$((SECONDS + HEARTBEAT_TIMEOUT))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if IFS= read -r -t 1 line; then
+      deadline=$((SECONDS + HEARTBEAT_TIMEOUT))
+    elif [ $? -le 1 ]; then
+      break
+    fi
+  done
   return 0
 }
 

@@ -98,12 +98,8 @@ describe('existing-profile default cohorts', () => {
     }
   }
   const excludedNewProfileAudience = { version: 1, membership: 'excluded', basis: 'new-profile' }
-  const noCardNotices = { worktreeCardsIntroNoticeSeen: true, worktreeCardsUpdateNoticeSeen: true }
-  const noFreshProfileNotices = {
-    ...noCardNotices,
-    statusBarCompactChangeNoticeDismissed: true,
-    usagePercentageDisplayChangeNoticeDismissed: true
-  }
+  const noCardNotices = { worktreeCardsIntroNoticeSeen: true }
+  const noFreshProfileNotices = { ...noCardNotices }
   const offlineLocation = () => ({
     dataFile: dataFile(),
     databaseFile: profileStateDatabaseFile(testState.dir),
@@ -172,15 +168,14 @@ describe('existing-profile default cohorts', () => {
   })
 
   it.each([
-    ['saved Classic', { experimentalNewWorktreeCardStyle: false }, false, true, false],
-    ['saved New', { experimentalNewWorktreeCardStyle: true }, true, false, false],
-    ['no saved choice', { theme: 'dark' }, false, false, false]
+    ['saved Classic', { experimentalNewWorktreeCardStyle: false }, false, true],
+    ['saved New', { experimentalNewWorktreeCardStyle: true }, true, false],
+    ['no saved choice', { theme: 'dark' }, false, false]
   ])(
     'keeps an existing profile with %s on its cards and notice state',
-    async (_, settings, newCards, introSeen, updateSeen) => {
+    async (_, settings, newCards, introSeen) => {
       const notices = {
-        worktreeCardsIntroNoticeSeen: introSeen,
-        worktreeCardsUpdateNoticeSeen: updateSeen
+        worktreeCardsIntroNoticeSeen: introSeen
       }
       writeDataFile({ ...legacyProfile(settings), ui: notices })
       await expectCardsAcrossRestart(createStore, newCards, notices)
@@ -314,16 +309,13 @@ describe('existing-profile default cohorts', () => {
   )
 
   it.each([
-    ['Classic', false, true, false],
-    ['New', true, false, true]
+    ['Classic', false, true],
+    ['New', true, false]
   ])(
     'keeps a saved %s choice and notice state through an offline hooks change',
-    async (_, newCards, introSeen, compactDismissed) => {
+    async (_, newCards, introSeen) => {
       const notices = {
-        worktreeCardsIntroNoticeSeen: introSeen,
-        worktreeCardsUpdateNoticeSeen: false,
-        statusBarCompactChangeNoticeDismissed: compactDismissed,
-        usagePercentageDisplayChangeNoticeDismissed: !compactDismissed
+        worktreeCardsIntroNoticeSeen: introSeen
       }
       writeDataFile({
         ...legacyProfile({ experimentalNewWorktreeCardStyle: newCards }),
@@ -351,7 +343,7 @@ describe('existing-profile default cohorts', () => {
         dataFile(),
         JSON.stringify({
           ...legacyProfile(saved),
-          ui: { worktreeCardsIntroNoticeSeen: true, worktreeCardsUpdateNoticeSeen: false }
+          ui: { worktreeCardsIntroNoticeSeen: true }
         })
       )
       const location = offlineLocation()

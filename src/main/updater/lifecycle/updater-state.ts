@@ -1,9 +1,14 @@
 import { app } from 'electron'
+import { createRequire } from 'node:module'
+import { AUTO_UPDATE_CHECK_INTERVAL_MS } from '#shared/updater/automatic-update-mode'
 import type { UpdateStatus } from '../../../shared/updater/update-status-types'
+import type { ElectronAutoUpdater } from '../electron-updater-loader'
 import type { UpdateCheckVariant } from './updater-types'
 
-export const AUTO_UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
+export { AUTO_UPDATE_CHECK_INTERVAL_MS }
 export const AUTO_UPDATE_RETRY_INTERVAL_MS = 60 * 60 * 1000
+export const MAX_AUTO_DOWNLOAD_ATTEMPTS = 2
+export const AUTO_DOWNLOAD_STALL_TIMEOUT_MS = 5 * 60 * 1000
 export const TEAM_POLICY_CHECK_RETRY_MS = 15_000
 // #7576: back off persistent feed failures up to this cap; completed checks reset the cadence.
 export const MAX_AUTO_UPDATE_RETRY_INTERVAL_MS = 6 * 60 * 60 * 1000
@@ -54,5 +59,32 @@ export class ReleaseFeedPreflightError extends Error {
   ) {
     super(message)
     this.name = 'ReleaseFeedPreflightError'
+  }
+}
+
+export { recordUpdaterOutcome, setUpdaterOutcomeSink } from './updater-outcome-sink'
+
+export type DownloadCancellationToken = Parameters<ElectronAutoUpdater['downloadUpdate']>[0]
+
+function isCancellationToken(value: unknown): value is NonNullable<DownloadCancellationToken> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'cancel' in value &&
+    typeof value.cancel === 'function' &&
+    'dispose' in value &&
+    typeof value.dispose === 'function'
+  )
+}
+
+export function createDownloadCancellationToken(): DownloadCancellationToken {
+  try {
+    const rt: unknown = createRequire(require.resolve('electron-updater'))('builder-util-runtime')
+    const Ctor =
+      rt && typeof rt === 'object' && 'CancellationToken' in rt ? rt.CancellationToken : null
+    const token: unknown = typeof Ctor === 'function' ? Reflect.construct(Ctor, []) : undefined
+    return isCancellationToken(token) ? token : undefined
+  } catch {
+    return undefined
   }
 }

@@ -164,7 +164,6 @@ describe('project transfer into a profile keeps its floating workspace choice', 
     expect(loaded.workspaceCleanupPolicy?.botWorkspaces.enabled).toBe(true)
     expect(ui).toMatchObject({
       worktreeCardsIntroNoticeSeen: true,
-      worktreeCardsUpdateNoticeSeen: true,
       worktreeCardsV2IntroNoticeSeen: true
     })
   })
