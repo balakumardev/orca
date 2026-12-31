@@ -108,7 +108,11 @@ describe.skipIf(process.platform === 'win32')('a typed claude in a pinned projec
       const selection = new ClaudeAccountSelection(
         {
           getSettings: () => f.settings,
-          updateSettings: (patch) => Object.assign(f.settings, patch)
+          updateSettings: (patch) => Object.assign(f.settings, patch),
+          updateSettingsAndFlush: async (patch, options) => {
+            Object.assign(f.settings, patch, options?.deriveUpdates?.(f.settings as never))
+            return f.settings as never
+          }
         },
         {
           evictInactiveClaudeCache: () => {},

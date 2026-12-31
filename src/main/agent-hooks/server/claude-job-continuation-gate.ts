@@ -2,7 +2,7 @@ import type { ClaudeSessionContinuationTracker } from '../../../shared/agent-hoo
 import { isClaudeSessionId } from '../../../shared/agent-hook-listener/claude-job-state'
 import { readClaudeJobMarker } from '../../../shared/agent-hook-listener/claude-job-marker'
 import { parseAgentHookJson } from '../../../shared/agent-hook-listener/request-body'
-import { readLocalHookOwnerRow } from '../../../shared/agent-hook-listener/presence/agent-hook-owner-presence'
+import { sameAgentStatusTerminalOwner } from '../../../shared/agent-status/identity/agent-status-terminal-owner'
 import type { AgentHookEventPayload } from '../../../shared/agent-hook-listener/listener-event'
 import type { AgentHookSource } from '../../../shared/agent-hook-listener/transport/agent-hook-relay'
 import { readFirstString } from '../../../shared/agent-hook-listener/interactive-tool'
@@ -118,9 +118,25 @@ export class ClaudeJobContinuationGate {
     }
   }
 
+  /** The pane's committed row when a hook posted on this host could belong to it. */
+  private readLocalHookOwnerRow(
+    rows: ReadonlyMap<string, AgentHookEventPayload>,
+    paneKey: string,
+    worktreeId: string | undefined
+  ): AgentHookEventPayload | undefined {
+    const row = rows.get(paneKey)
+    return row &&
+      sameAgentStatusTerminalOwner(
+        { connectionId: row.connectionId ?? null, worktreeId: row.worktreeId },
+        { connectionId: null, worktreeId }
+      )
+      ? row
+      : undefined
+  }
+
   private readBoundSession(paneKey: string, envelope: Record<string, unknown>) {
     const worktreeId = typeof envelope.worktreeId === 'string' ? envelope.worktreeId.trim() : ''
-    const row = readLocalHookOwnerRow(this.deps.rows(), paneKey, worktreeId || undefined)
+    const row = this.readLocalHookOwnerRow(this.deps.rows(), paneKey, worktreeId || undefined)
     return row?.payload.agentType === 'claude' && !row.providerSessionOnly && !row.structuredHost
       ? row.providerSession
       : undefined

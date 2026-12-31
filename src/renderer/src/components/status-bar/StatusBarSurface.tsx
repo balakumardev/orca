@@ -78,7 +78,7 @@ function PendingMenuDismissal({ onDismiss }: { onDismiss: () => void }): null {
   return null
 }
 
-export type StatusBarProps = {
+type StatusBarProps = {
   floatingTerminalOpen: boolean
 }
 

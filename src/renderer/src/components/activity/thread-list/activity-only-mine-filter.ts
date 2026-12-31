@@ -13,7 +13,6 @@ import type { Bot } from '../../../../../shared/bot-types'
 import type { BotGroup } from '../../../../../shared/bots/groups/bot-group'
 import type { BotHomeOwner } from '../../../../../shared/bots/workspaces/bot-homes'
 import { createActivityStoredFlag } from '../activity-stored-flag'
-import { isChildWorkerEntry } from '../inbox/activity-inbox'
 import { botOfWorkspace } from '../inbox/activity-inbox-bot-workspace'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
 import { isBotGroupWorkspace, selectBotHomeWorkspaceIdsKey } from './activity-only-mine-bot-homes'
@@ -21,6 +20,11 @@ import {
   isFinishedThreadStartedByAnotherParty,
   useActivityHideFinishedOthers
 } from './activity-hide-finished-others-filter'
+
+/** A dispatched worker reports to its coordinator, not to you; its coordinator's row speaks for it. */
+function isChildWorkerEntry(entry: { orchestration?: unknown } | null | undefined): boolean {
+  return entry?.orchestration !== undefined
+}
 
 const onlyMineFlag = createActivityStoredFlag('orca-custom.activity.onlyAgentsIStarted')
 const NO_BOTS: readonly Bot[] = []

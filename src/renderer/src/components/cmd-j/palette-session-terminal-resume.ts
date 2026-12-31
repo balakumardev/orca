@@ -16,6 +16,7 @@ import {
 import { guardedAiVaultResumeRequest } from '@/lib/agent-session/resume/history/ai-vault-session-resume-host-request'
 import { paletteSessionOwnerState } from './palette-session-owner-state'
 import { readHostAgentLaunchDefaults } from '@/runtime/agent-launch-settings/agent-launch-settings-transport'
+import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
 
 /**
  * Resumes a closed conversation in a new terminal tab of `workspaceId` with the steps and toasts of the
@@ -63,8 +64,12 @@ export async function resumePaletteSessionInTerminal(
       launchSettings: launchSettings ?? null,
       worktreeId: workspaceId,
       session: prepared,
-      commandOverride: launchSettings?.agentCmdOverrides?.[session.agent],
-      agentArgs: launchSettings?.agentDefaultArgs?.[session.agent]
+      commandOverride: isTuiAgent(session.agent)
+        ? launchSettings?.agentCmdOverrides?.[session.agent]
+        : undefined,
+      agentArgs: isTuiAgent(session.agent)
+        ? launchSettings?.agentDefaultArgs?.[session.agent]
+        : undefined
     })
     await launchAiVaultSessionAndReveal(
       {

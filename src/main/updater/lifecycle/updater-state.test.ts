@@ -2,9 +2,18 @@ import { describe, expect, it, vi } from 'vitest'
 
 const { getVersionMock } = vi.hoisted(() => ({ getVersionMock: vi.fn(() => '1.4.258') }))
 
-vi.mock('electron', () => ({ app: { getVersion: getVersionMock } }))
-
+import { setAppEnvironment } from '#shared/app-lifecycle/app-environment'
 import { isAutoUpdateDisabledForBuild } from './updater-state'
+
+setAppEnvironment({
+  getPath: () => '/tmp/orca-test',
+  getAppPath: () => '/tmp/orca-test',
+  getVersion: () => getVersionMock(),
+  isPackaged: () => false,
+  onWillQuit: () => {},
+  exit: () => {},
+  getAppMetrics: () => []
+})
 
 describe('isAutoUpdateDisabledForBuild', () => {
   it.each([

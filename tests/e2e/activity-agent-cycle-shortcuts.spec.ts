@@ -52,8 +52,7 @@ test.describe('Activity pane shortcuts', () => {
   test.beforeEach(async ({ orcaPage }) => {
     await waitForSessionReady(orcaPage)
     await orcaPage.evaluate(async () => {
-      // Keep the migration intro from covering the sidebar header.
-      const settings = await window.api.settings.set({ agentsSidebarIntroShown: true })
+      const settings = await window.api.settings.set({})
       window.__store?.setState({ settings })
     })
     await waitForActiveWorktree(orcaPage)

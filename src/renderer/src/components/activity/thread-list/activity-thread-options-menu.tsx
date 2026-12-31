@@ -28,7 +28,7 @@ import {
 } from './activity-scope-filter-controls'
 import { ActivityOnlyMineFilterItem } from './activity-only-mine-filter-item'
 import { useActivityOnlyMineFilterCount } from './activity-only-mine-filter'
-import type { ActivityGroupBy } from '../../../../../shared/agent-status/presentation/agents-view-thread-filters'
+import type { ActivityGroupBy } from '#shared/agent-status/presentation/agents-view-thread-filters'
 
 const GROUP_BY_OPTIONS = [
   'none',

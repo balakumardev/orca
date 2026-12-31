@@ -12,7 +12,7 @@ import {
   encodePaletteIdentity,
   preparePaletteActivity,
   type PaletteSearchContext
-} from '../../../../../shared/palette-match/palette-ranking'
+} from '#shared/palette-match/palette-ranking'
 import type { ExtraPaletteItem } from '../worktree-jump-palette-model'
 import type { WorktreeJumpPaletteLocalState } from '../state/use-worktree-jump-palette-local-state'
 
@@ -22,7 +22,7 @@ const FILTER_AWARE_SOURCE_IDS: ReadonlySet<string> = new Set([
   SESSION_SOURCE_ID
 ])
 
-export type PaletteExtraSection = { source: PaletteExtraSource; items: ExtraPaletteItem[] }
+type PaletteExtraSection = { source: PaletteExtraSource; items: ExtraPaletteItem[] }
 
 export function useWorktreeJumpPaletteExtraResults({
   paletteSearchQuery,

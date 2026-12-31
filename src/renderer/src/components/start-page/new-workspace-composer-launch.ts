@@ -9,8 +9,8 @@ import {
   hasComposerModalUnsavedDraft,
   type ComposerModalData
 } from '../new-workspace/composer/composer-modal-data'
-import { composerSnapshot } from '../new-workspace/composer/composer-snapshot'
-import { composerRecoverySnapshot } from '../new-workspace/composer-auto-submit-open'
+import { readNativeChatComposerDraft } from '@/store/native-chat/drafts/native-chat-composer-draft-store'
+import { sameNativeChatComposerDraftContent } from '@/store/native-chat/drafts/native-chat-composer-draft-comparison'
 import { useComposerAutoSubmit } from '../new-workspace/use-composer-auto-submit'
 import { forkComposerTargetGuard } from '../new-workspace/composer/composer-modal-auto-submit-wiring'
 import { useCreateAfterEmojiShortcodes } from '../new-workspace/composer/use-create-after-emoji-shortcodes'
@@ -20,6 +20,7 @@ import {
   getWorkspaceCreateErrorToastMessage
 } from '@/lib/workspace/creation/workspace-create-error-format'
 import { useAppStore } from '@/store/index'
+import { appStoreActions } from '@/store/actions'
 import { useComposerHostedAddProject } from '../new-workspace/project-selection/use-composer-hosted-add-project'
 import type { useComposerState } from '@/hooks/useComposerState'
 import type { ComposerSubmitOutcome } from '@/hooks/composer-state/workspace-target/composer-target-store'
@@ -40,6 +41,8 @@ export type ComposerBodyProps = {
   onDraftChange?: (draft: StartPageDraft) => void
   /** Told whether a create still runs, which has to finish before the form can go. */
   onBusyChange?: (busy: boolean) => void
+  /** Told whether closing the dialog would lose something the user entered. */
+  onUnsavedDraftChange?: (hasUnsavedDraft: boolean) => void
 }
 
 export function hasRequestedProject(data: ComposerModalData): boolean {
@@ -66,6 +69,7 @@ export function useComposerLaunch(
     taskBox,
     onDraftChange,
     onBusyChange,
+    onUnsavedDraftChange,
     onClose,
     isSubmissionCancelled,
     isInFront
@@ -77,8 +81,6 @@ export function useComposerLaunch(
     composerRef,
     submitQuick,
     createDisabled: formDisabled,
-    parentBranchPrefill,
-    readFilled,
     prompt,
     nameInputRef,
     selectAddedProjectRepo,
@@ -86,6 +88,11 @@ export function useComposerLaunch(
   } = composer
   const [openedInWorkspace] = useState(() => Boolean(useAppStore.getState().activeWorktreeId))
   const requestedProject = hasRequestedProject(modalData)
+  // A bare request for a new workspace needs no project either; one without gets its own folder.
+  const defaultToChat =
+    isGenericStartPage({ ...modalData, startsWorkspace: undefined }) &&
+    composer.projectChips?.ranked.length === 0
+  const startInChat = isGenericStartPage(modalData) && modalData.startInChat === true
   const noProject = useNoProjectChoice({
     onStartPage: renderPage !== undefined && !modalData.lockProject,
     // An environment made on create is not a host yet, so its agents stay unknown.
@@ -101,11 +108,8 @@ export function useComposerLaunch(
       ((requestedProject || openedInWorkspace) && cardProps.projectOptions.length > 0),
     startsWorkspace: asksForNewWorkspace(modalData),
     resumed: modalData.resumed,
-    // A bare request for a new workspace needs no project either; one without gets its own folder.
-    defaultToChat:
-      isGenericStartPage({ ...modalData, startsWorkspace: undefined }) &&
-      composer.projectChips?.ranked.length === 0,
-    startInChat: isGenericStartPage(modalData) && modalData.startInChat === true
+    defaultToChat,
+    startInChat
   })
   const agent = useComposerQuickAgent(cardProps, modalData, noProject)
   const { quickAgent, readAgentPick, pickerDraft, readPickerInputs, launchSelection } = agent
@@ -126,31 +130,28 @@ export function useComposerLaunch(
     resumed ? { prefilledName: resumed.openedName } : modalData,
     pickerDraft
   )
-  const pick = readAgentPick()
-  const snapshot = composerSnapshot(
-    modalData,
-    cardProps,
-    parentBranchPrefill,
-    pick?.agent === quickAgent ? pick : { agent: quickAgent }
-  )
   const page = useStartPage({
     modalData,
     composer,
     taskBox,
     noProject,
+    // Only the main window opens a chat without a project; New workspace keeps to agents.
+    opensChat:
+      noProject.defaultChatHost !== null &&
+      (startInChat || (defaultToChat && !asksForNewWorkspace(modalData))),
     hostUpdate,
     agent: quickAgent,
     readAgentPick,
     choice: launchSelection.choice,
     readPickerInputs,
-    // A stopped create is worth finding again under the name it came with.
-    changed: typed || composer.hasStoppedForSetup,
+    // A linked item or a stopped create is worth finding again under the name it came with.
+    changed: typed || cardProps.smartNameSelection !== null || composer.hasStoppedForSetup,
     onDraftChange,
     onClose,
     isCancelled: isSubmissionCancelled,
     isInFront
   })
-  const { startsThread, terminalCommand, readCreateOptions } = page
+  const { startsThread, terminalCommand, readCreateOptions, readResume } = page
   const addProject = useComposerHostedAddProject({
     nameInputRef,
     selectAddedProjectRepo: useLatestHandler((repoId) => {
@@ -165,6 +166,7 @@ export function useComposerLaunch(
   const [folder, setFolder] = useState<Record<string, unknown> | null>(null)
   const addingProject = addProject.addProjectOpen || folder !== null
   const createDisabled =
+    page.composerProps?.botMentionBlocked === true ||
     (startsThread ? page.startDisabled : formDisabled) ||
     (!page.talksToContact &&
       (!launchSelection.ready || hostUpdate?.need === 'start' || hostUpdate?.running === true)) ||
@@ -176,7 +178,23 @@ export function useComposerLaunch(
       return
     }
     const createOptions = readCreateOptions()
-    const { autoFills, pullRequest } = readFilled()
+    const resume = readResume()
+    const openForm = (): void => {
+      appStoreActions.openModal('new-workspace-composer', {
+        ...resume,
+        resumed: resume.resumed && {
+          ...resume.resumed,
+          agentWasInUse: resume.resumed.agent?.agent === quickAgent,
+          // A start page keeps Run, but the script or policy may have changed since.
+          ...(resume.resumed.choices?.setupDecision === 'run'
+            ? { choices: { ...resume.resumed.choices, setupDecision: undefined } }
+            : {})
+        },
+        reopened: true,
+        startsWorkspace: true,
+        ...(prompt.value ? { initialPrompt: prompt.value } : {})
+      })
+    }
     await submitQuick(quickAgent, {
       // Blank Terminal is the setup-only create: no agent, and no extra shell beside setup.
       setupOnly: quickAgent === null && !terminalCommand,
@@ -185,16 +203,11 @@ export function useComposerLaunch(
       // Background creation and Retry keep the same authority as the palette selection.
       targetGuard: forkComposerTargetGuard(modalData),
       ...createOptions,
+      openForm,
       onLegacyPreparationFailure: (error) => {
         if (isSubmissionCancelled()) {
           return
         }
-        const reopened = composerRecoverySnapshot(modalData, {
-          ...snapshot,
-          initialGitHubWorkItem: pullRequest,
-          initialNoteIsAuto: autoFills.autoNote,
-          ...(prompt.value ? { initialPrompt: prompt.value } : {})
-        })
         toast.error(getWorkspaceCreateErrorToastMessage(formatWorkspaceCreateError(error)), {
           action: {
             label: translate('auto.lib.composerCreateHandoff.reopen', 'Reopen'),
@@ -203,7 +216,7 @@ export function useComposerLaunch(
                 return
               }
               if (!isSubmissionCancelled() && useAppStore.getState().activeModal === 'none') {
-                useAppStore.getState().openModal('new-workspace-composer', reopened)
+                openForm()
               }
             }
           }
@@ -223,14 +236,22 @@ export function useComposerLaunch(
     readCreateOptions,
     isSubmissionCancelled,
     modalData,
-    readFilled,
-    snapshot
+    readResume
   ])
   const submission = useCreateAfterEmojiShortcodes(
     cardProps,
     createDisabled,
     startsThread ? page.start : createNow,
-    modalData.prefilledNameShortcodes
+    modalData.prefilledNameShortcodes,
+    () => {
+      const sent = taskBox?.submitted?.current
+      return (
+        (quickAgent === null && !page.talksToContact) ||
+        !taskBox ||
+        !sent ||
+        sameNativeChatComposerDraftContent(sent, readNativeChatComposerDraft(taskBox.draftScopeKey))
+      )
+    }
   )
   useComposerAutoSubmit({
     modalData,
@@ -240,6 +261,9 @@ export function useComposerLaunch(
   })
   const busy = cardProps.creating || page.handingOver || submission.waiting
   useEffect(() => onBusyChange?.(busy), [busy, onBusyChange])
+  // After "Create more" the form is empty, though it differs from what the dialog opened with.
+  const losesDraft = typed && hasComposerModalUnsavedDraft(cardProps, {}, pickerDraft)
+  useEffect(() => onUnsavedDraftChange?.(losesDraft), [losesDraft, onUnsavedDraftChange])
   return {
     agent,
     typed,

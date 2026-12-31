@@ -1,10 +1,11 @@
 import { handlePaletteButtonKeyDown } from '@/components/cmd-j/palette-button-keydown'
 import React from 'react'
 import { Button } from '@/components/ui/button'
+import { HighlightedText } from '@/components/ui/highlighted-text'
 import { ShortcutKeyCombo } from '@/components/ui/ShortcutKeyCombo'
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
-import type { MatchRange } from '../../../../../shared/palette-match/normalized-text'
+import type { MatchRange } from '#shared/palette-match/normalized-text'
 import type { PaletteSearchResult } from '@/lib/workspace/search/worktrees/worktree-palette-search'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { splitPathHeadForElision } from '@/lib/path-display/path-head-elision'
@@ -31,44 +32,6 @@ export function PaletteRowShortcutBadge({
       separatorClassName="text-[9px] text-muted-foreground/60"
     />
   )
-}
-
-export function HighlightedText({
-  text,
-  matchRanges,
-  highlightClassName = 'font-semibold text-foreground'
-}: {
-  text: string
-  matchRanges?: readonly MatchRange[] | null
-  highlightClassName?: string
-}): React.JSX.Element {
-  const ranges = (matchRanges ?? []).filter(
-    (range) => range.start < range.end && range.start < text.length
-  )
-  if (ranges.length === 0) {
-    return <>{text}</>
-  }
-  const parts: React.ReactNode[] = []
-  let cursor = 0
-  for (const range of ranges) {
-    const start = Math.max(cursor, range.start)
-    const end = Math.min(text.length, Math.max(start, range.end))
-    if (start > cursor) {
-      parts.push(text.slice(cursor, start))
-    }
-    if (end > start) {
-      parts.push(
-        <span className={highlightClassName} key={`${start}-${end}`}>
-          {text.slice(start, end)}
-        </span>
-      )
-      cursor = end
-    }
-  }
-  if (cursor < text.length) {
-    parts.push(text.slice(cursor))
-  }
-  return <>{parts}</>
 }
 
 function PaletteOpenTabSecondaryText({
@@ -296,29 +259,7 @@ export function PaletteState({
   )
 }
 
-export function FooterKey({
-  children,
-  compact = false
-}: {
-  children: React.ReactNode
-  compact?: boolean
-}): React.JSX.Element {
-  return (
-    <span
-      className={cn(
-        'border border-border/60 bg-muted/35 font-medium text-foreground/85',
-        compact
-          ? 'inline-flex h-[17px] min-w-[16px] items-center justify-center rounded-[4px] px-[3.5px] text-[9.5px] leading-none'
-          : 'rounded-full px-2 py-0.5 text-[10px]'
-      )}
-    >
-      {children}
-    </span>
-  )
-}
-
 export { PaletteHostBadgeChip } from '@/components/cmd-j/palette-host-chip'
-
 export function getPaletteSupportingTextLabel(
   labelKind: NonNullable<PaletteSearchResult['supportingText']>['labelKind'],
   t: Translate = translate

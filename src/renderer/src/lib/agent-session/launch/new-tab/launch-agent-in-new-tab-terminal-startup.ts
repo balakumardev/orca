@@ -1,3 +1,4 @@
+import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
 import { resolveAgentStartupPlanInputs } from '../../../../../../shared/agent-launch/startup/agent-startup-plan-inputs'
 import type { AgentStartupShell } from '../../../../../../shared/agent-launch/startup/tui-agent-startup-shell'
 import { planLaunchAgentStartupPrompt } from '@/lib/agent-session/launch/prompt/launch-agent-startup-prompt-plan'
@@ -7,7 +8,7 @@ import type { agentTabLaunchStore } from './launch-agent-execution-context'
 
 export function buildTerminalStartupPlan(args: {
   store: ReturnType<typeof agentTabLaunchStore>
-  agent: LaunchAgentInNewTabArgs['agent']
+  agent: TuiAgent
   worktreeId: string
   agentArgs: LaunchAgentInNewTabArgs['agentArgs']
   sessionOptions: LaunchAgentInNewTabArgs['sessionOptions']

@@ -4,6 +4,17 @@ import type * as UpdaterModule from './updater-service'
 import type { CustomUpdaterHost, CustomUpdaterPort } from './custom/custom-updater-types'
 import type { UpdateStatus } from '../../shared/updater/update-status-types'
 import type { BrowserWindow } from 'electron'
+import { setAppEnvironment } from '#shared/app-lifecycle/app-environment'
+
+setAppEnvironment({
+  getPath: () => '/tmp/orca-test',
+  getAppPath: () => '/tmp/orca-test',
+  getVersion: () => '0.0.0',
+  isPackaged: () => false,
+  onWillQuit: () => {},
+  exit: () => {},
+  getAppMetrics: () => []
+})
 
 function updaterMainWindow(send: (channel: string, ...args: unknown[]) => void): BrowserWindow {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the updater reaches its window only through isDestroyed and webContents.isDestroyed/send.
@@ -17,6 +28,7 @@ const {
   appMock,
   autoUpdaterMock,
   armExitWatchdogMock,
+  fetchLatestStableReleaseTagMock,
   nativeUpdaterMock,
   recordUpdaterLifecycleMock,
   moduleFactories,
@@ -41,9 +53,10 @@ vi.mock('./releases/updater-changelog', () => moduleFactories.updaterChangelog()
 vi.mock('./nudges/nudge-campaign', () => moduleFactories.updaterNudge())
 vi.mock('./update-install-exit-watchdog', () => moduleFactories.updateInstallExitWatchdog())
 vi.mock('./releases/updater-prerelease-feed', () => moduleFactories.updaterPrereleaseFeed())
-vi.mock('./releases/updater-latest-stable-release', () =>
-  moduleFactories.updaterLatestStableRelease()
-)
+vi.mock('./releases/updater-latest-stable-release', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...moduleFactories.updaterLatestStableRelease()
+}))
 vi.mock('./releases/updater-release-readiness', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getReleaseDownloadUrl: (
@@ -67,6 +80,7 @@ vi.mock('./mac-install/macos-update-running-instances', () => ({
 vi.mock('./lifecycle/serve-supervisor-install-park', () => ({
   parkServeSupervisorsForInstall: async () => ({ kind: 'parked' }),
   commitServeSupervisorPark: async () => {},
+  refreshDesktopRestartCommit: async () => {},
   releaseServeSupervisorPark: async () => {}
 }))
 vi.mock('../window/renderer-relays/native-unload-coordinator', () => ({
@@ -332,6 +346,7 @@ describe('updater hooks for the self-updater patch', () => {
       'never starts or consults the module for %s',
       async (version) => {
         const fake = fakeCustomUpdater(true)
+        fetchLatestStableReleaseTagMock.mockResolvedValue({ tag: 'v1.4.259' })
         autoUpdaterMock.checkForUpdates.mockImplementation(() => {
           autoUpdaterMock.emit('checking-for-update')
           queueMicrotask(() => autoUpdaterMock.emit('update-available', { version: '1.4.259' }))
@@ -435,6 +450,7 @@ async function createUpdaterMocks() {
   const appMock = {
     isPackaged: true,
     getVersion: vi.fn(() => '1.0.51'),
+    commandLine: { getSwitchValue: vi.fn(() => '') },
     on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
       appEvents.on(event, handler)
       return appMock
@@ -457,7 +473,7 @@ async function createUpdaterMocks() {
   const getLinuxPackageTypeMock = vi.fn<() => 'deb' | 'rpm' | 'non-root' | 'unusable'>(() => {
     return getLinuxRootPackageTypeMock() ?? 'non-root'
   })
-  const isExternallyManagedLinuxInstallMock = vi.fn<() => boolean>(() => false)
+  const isExternallyManagedLinuxInstallMock = vi.fn(async () => false)
   const recordUpdaterLifecycleMock = vi.fn()
   const fetchChangelogMock = vi.fn()
   const fetchNudgeMock = vi.fn()
@@ -533,7 +549,7 @@ async function createUpdaterMocks() {
     getLinuxPackageTypeMock.mockReset().mockImplementation(() => {
       return getLinuxRootPackageTypeMock() ?? 'non-root'
     })
-    isExternallyManagedLinuxInstallMock.mockReset().mockReturnValue(false)
+    isExternallyManagedLinuxInstallMock.mockReset().mockResolvedValue(false)
     recordUpdaterLifecycleMock.mockReset()
     fetchNudgeMock.mockReset().mockResolvedValue(null)
     shouldApplyNudgeMock.mockReset().mockReturnValue(false)
@@ -555,6 +571,7 @@ async function createUpdaterMocks() {
     armExitWatchdogMock,
     nativeUpdaterMock,
     recordUpdaterLifecycleMock,
+    fetchLatestStableReleaseTagMock,
     moduleFactories,
     resetUpdaterMocks
   }

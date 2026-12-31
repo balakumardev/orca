@@ -24,7 +24,6 @@ import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
 import { getRuntimeEnvironmentRevision } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
 import type { FilesystemPathFlavor } from '../../../../../../shared/file-access/filesystem-path-flavor'
 import { isWindowsAbsolutePathLike } from '../../../../../../shared/file-access/cross-platform-path'
-import { readIpcErrorMessage } from '../../../../runtime/errors/ipc-error'
 import type { AiVaultResumeCommandSession } from '../../../../../../shared/ai-vault/resume/ai-vault-resume-startup'
 import { agentForksThroughChat } from '../../../../../../shared/agent-launch/startup/agent-resume-argv'
 import { translate } from '@/i18n/i18n'
@@ -59,7 +58,7 @@ export async function prepareAiVaultSessionForCopy(
   // Offline and older hosts still have a copyable command from the scanner.
   const result = await withTimeout(
     (request ?? ((args) => window.api.aiVault.prepareSessionResume(args)))({
-      agent: session.agent,
+      agent: 'opencode2',
       filePath: session.filePath,
       executionHostId: session.executionHostId,
       hostPairingRevision: session.hostPairingRevision,
@@ -88,35 +87,7 @@ export async function prepareAiVaultTerminalResumeRequest(
   args: AiVaultPrepareSessionResumeArgs,
   request: SessionPreparationRequest = (args) => window.api.aiVault.prepareSessionResume(args)
 ): Promise<AiVaultPrepareSessionResumeResult> {
-  try {
-    return aiVaultTerminalResumeResult(args, await request(aiVaultTerminalResumeRequest(args)))
-  } catch (error) {
-    if (
-      !args.fork &&
-      parseExecutionHostId(args.executionHostId)?.kind === 'runtime' &&
-      !aiVaultSessionNeedsResumePreparation(args) &&
-      isMissingPairedResumePreparation(error)
-    ) {
-      return { useRealCodexHome: false }
-    }
-    throw error
-  }
-}
-
-function isMissingPairedResumePreparation(error: unknown): boolean {
-  if (!(error instanceof Error)) {
-    return false
-  }
-  const desktopPrepareError =
-    error.message.startsWith("Error invoking remote method 'aiVault:prepareSessionResume':") ||
-    error.message.startsWith("Error occurred in handler for 'aiVault:prepareSessionResume':")
-  return (
-    (desktopPrepareError &&
-      readIpcErrorMessage(error) === 'aiVault.prepareSessionResume: method_not_found') ||
-    ('code' in error &&
-      error.code === 'method_not_found' &&
-      error.message === 'Unknown method: aiVault.prepareSessionResume')
-  )
+  return aiVaultTerminalResumeResult(args, await request(aiVaultTerminalResumeRequest(args)))
 }
 
 /** Prepare Switch to Terminal under the chosen account. CLI-forking agents copy at launch (copied:false); chat-forking agents need a host-created independent copy first (copied:true). */

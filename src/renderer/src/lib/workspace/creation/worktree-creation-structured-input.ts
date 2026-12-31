@@ -12,6 +12,7 @@ import { nativeChatComposerHasUserContent } from '@/store/native-chat/attachment
 import type { WorktreeCreationRequest } from '@/lib/workspace/creation/pending-worktree-creation'
 import type { WorktreeCreationCrossWindowHandoff } from '@/lib/workspace/creation/worktree-creation-cross-window-input-sync'
 import { batchPendingChatMessages } from '@/lib/workspace/creation/worktree-creation-queued-chat-messages'
+import { botMentionsAt } from '#shared/bots/turns/bot-mention-context'
 
 export function prepareStructuredWorktreeInput(args: {
   creationId: string
@@ -58,6 +59,7 @@ export function prepareStructuredWorktreeInput(args: {
   const launchInput = { ...promptInput, text: agentText(promptInput.text) }
   const needsChat = (): boolean =>
     Boolean(
+      botMentionsAt(launchInput.text).length > 0 ||
       args.handoff?.hasPendingChatInput ||
       promptAttachments?.length ||
       promptSkills?.length ||

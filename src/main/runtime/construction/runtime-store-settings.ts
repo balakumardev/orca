@@ -156,7 +156,6 @@ export type RuntimeStoreSettings = {
   nativeChatPromptSuggestionPredictor?: GlobalSettings['nativeChatPromptSuggestionPredictor']
   experimentalSharedCodexServers?: GlobalSettings['experimentalSharedCodexServers']
   experimentalSharedCodexServersUserSet?: GlobalSettings['experimentalSharedCodexServersUserSet']
-  experimentalSlackQuestionCards?: GlobalSettings['experimentalSlackQuestionCards']
   nativeChatInheritShellEnvironment?: GlobalSettings['nativeChatInheritShellEnvironment']
   nativeChatShellEnvironmentVariables?: GlobalSettings['nativeChatShellEnvironmentVariables']
   aiVaultSearch?: GlobalSettings['aiVaultSearch']

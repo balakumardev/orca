@@ -68,6 +68,8 @@ type ManagedProviderProcessOptions = {
   spawnImpl?: ProviderProcessSpawner
   /** False keeps the launch in this app even where the agent host is available. */
   allowHost?: boolean
+  /** False starts the owner without the installed systemd scope. */
+  useOwnerScope?: boolean
   /** Native owner path for a host without the app's resources (the terminal daemon). */
   ownerExecutable?: string
   platform?: NodeJS.Platform
@@ -148,7 +150,12 @@ export function spawnManagedProviderProcess(
   }
   // Independent rename/copy/probe children also start outside the Chat router's acquisition path.
   managedProviderSourceUpdate.assertStartAllowed()
-  const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
+  const child = spawnProviderProcess(
+    spec,
+    options.spawnImpl,
+    options.allowHost,
+    options.useOwnerScope
+  )
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false

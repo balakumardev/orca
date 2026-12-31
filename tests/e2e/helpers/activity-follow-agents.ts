@@ -2,10 +2,9 @@ import type { ElectronApplication, Locator, Page } from '@stablyai/playwright-te
 import { expect } from '@stablyai/playwright-test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import {
-  parseAgentHookEndpointFile,
-  type AgentHookEndpoint
-} from '../../../src/shared/agent-hook-listener/transport/agent-hook-endpoint-file'
+import { parseAgentHookEndpointFile } from '../../../src/shared/agent-hook-listener/transport/agent-hook-endpoint-file'
+
+type AgentHookEndpoint = ReturnType<typeof parseAgentHookEndpointFile>
 import { waitForActivePaneHookDescriptor } from '../terminal/input/terminal-active-pane'
 import {
   waitForActiveTerminalManager,
@@ -260,7 +259,7 @@ export async function readHighlightLog(
 export async function prepareActivityFollowSession(page: Page): Promise<boolean> {
   await waitForSessionReady(page)
   await page.evaluate(async () => {
-    const settings = await window.api.settings.set({ agentsSidebarIntroShown: true })
+    const settings = await window.api.settings.set({})
     window.__store?.setState({ settings })
   })
   await waitForActiveWorktree(page)

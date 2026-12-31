@@ -12,9 +12,9 @@ import {
   resolveWorktreeDisplayName
 } from '@/lib/workspace/display/worktree-default-display-name'
 import { useTranslate } from '@/i18n/use-translate'
-import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import { isFolderRepo } from '../../../../../shared/repository/repo-kind'
-import { projectGroupIdFromRepoId } from '../../../../../shared/folder-workspaces/folder-workspace-worktree'
+import { getRepoExecutionHostId } from '#shared/execution-host/execution-host'
+import { isFolderRepo } from '#shared/repository/repo-kind'
+import { projectGroupIdFromRepoId } from '#shared/folder-workspaces/folder-workspace-worktree'
 import { useWorktreeHostConnection } from '@/lib/workspace/ownership/worktree-host-connection-phase'
 import {
   isPaletteCurrentWorktree,
@@ -24,12 +24,12 @@ import {
 import { formatPaletteSessionAge } from '@/components/cmd-j/palette-session-age'
 import type { WorktreePaletteItem } from '../worktree-jump-palette-model'
 import type { WorktreeJumpPaletteController } from '../use-worktree-jump-palette-controller'
-import { getWorkspaceLastActiveAt } from '../../../../../shared/workspace-cleanup/workspace-last-active'
+import { getWorkspaceLastActiveAt } from '#shared/workspace-cleanup/workspace-last-active'
 import { getWorktreeVisitTimestamp } from '@/lib/workspace/activation/worktree-visit-recency'
 import { WorktreeJumpPaletteProjectChip } from '../worktree-jump-palette-project-create-chip'
+import { HighlightedText } from '@/components/ui/highlighted-text'
 import {
   getPaletteSupportingTextLabel,
-  HighlightedText,
   PaletteHostBadgeChip
 } from './worktree-jump-palette-row-content'
 import { WindowMarkerBadge } from '@/components/window-ownership/WindowMarkerBadge'

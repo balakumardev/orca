@@ -3,6 +3,17 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as UpdaterModule from './updater-service'
 import type { BrowserWindow } from 'electron'
 import type { UpdateStatus } from '../../shared/updater/update-status-types'
+import { setAppEnvironment } from '#shared/app-lifecycle/app-environment'
+
+setAppEnvironment({
+  getPath: () => '/tmp/orca-test',
+  getAppPath: () => '/tmp/orca-test',
+  getVersion: () => '0.0.0',
+  isPackaged: () => false,
+  onWillQuit: () => {},
+  exit: () => {},
+  getAppMetrics: () => []
+})
 
 function updaterMainWindow(send: (channel: string, ...args: unknown[]) => void): BrowserWindow {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the updater reaches its window only through isDestroyed and webContents.isDestroyed/send.
@@ -32,6 +43,9 @@ vi.mock('./releases/updater-changelog', () => moduleFactories.updaterChangelog()
 vi.mock('./nudges/nudge-campaign', () => moduleFactories.updaterNudge())
 vi.mock('./update-install-exit-watchdog', () => moduleFactories.updateInstallExitWatchdog())
 vi.mock('./releases/updater-prerelease-feed', () => moduleFactories.updaterPrereleaseFeed())
+vi.mock('./releases/updater-latest-stable-release', () =>
+  moduleFactories.updaterLatestStableRelease()
+)
 vi.mock('./releases/updater-release-readiness', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getReleaseDownloadUrl: (
@@ -206,7 +220,7 @@ async function createUpdaterMocks() {
   const getLinuxPackageTypeMock = vi.fn<() => 'deb' | 'rpm' | 'non-root' | 'unusable'>(() => {
     return getLinuxRootPackageTypeMock() ?? 'non-root'
   })
-  const isExternallyManagedLinuxInstallMock = vi.fn<() => boolean>(() => false)
+  const isExternallyManagedLinuxInstallMock = vi.fn(async () => false)
   const recordUpdaterLifecycleMock = vi.fn()
   const fetchChangelogMock = vi.fn()
   const fetchNudgeMock = vi.fn()
@@ -214,7 +228,7 @@ async function createUpdaterMocks() {
   const armExitWatchdogMock = vi.fn()
   const disarmExitWatchdogMock = vi.fn()
   const fetchNewerReleaseTagsMock = vi.fn()
-  const fetchLatestStableReleaseTagMock = vi.fn<() => Promise<string | null>>()
+  const fetchLatestStableReleaseTagMock = vi.fn<() => Promise<{ tag: string | null }>>()
   const chooseLocalBuildMock = vi.fn()
   const startLocalBuildFeedMock = vi.fn()
   const closeLocalBuildFeedMock = vi.fn()
@@ -245,7 +259,6 @@ async function createUpdaterMocks() {
       disarmUpdateInstallExitWatchdog: disarmExitWatchdogMock
     }),
     updaterPrereleaseFeed: () => ({
-      fetchLatestStableReleaseTag: fetchLatestStableReleaseTagMock,
       fetchNewerReleaseTagsWithReadiness: async (...args: unknown[]) => {
         const result = await fetchNewerReleaseTagsMock(...args)
         return Array.isArray(result)
@@ -254,6 +267,9 @@ async function createUpdaterMocks() {
       },
       getReleaseDownloadUrl: (tag: string) =>
         `https://github.com/stablyai/orca/releases/download/${tag}`
+    }),
+    updaterLatestStableRelease: () => ({
+      fetchLatestStableReleaseTag: fetchLatestStableReleaseTagMock
     }),
     localBuildSwitch: () => ({ chooseLocalBuild: chooseLocalBuildMock }),
     localBuildFeedServer: () => ({ startLocalBuildFeed: startLocalBuildFeedMock })
@@ -280,13 +296,13 @@ async function createUpdaterMocks() {
     getLinuxPackageTypeMock.mockReset().mockImplementation(() => {
       return getLinuxRootPackageTypeMock() ?? 'non-root'
     })
-    isExternallyManagedLinuxInstallMock.mockReset().mockReturnValue(false)
+    isExternallyManagedLinuxInstallMock.mockReset().mockResolvedValue(false)
     recordUpdaterLifecycleMock.mockReset()
     fetchNudgeMock.mockReset().mockResolvedValue(null)
     shouldApplyNudgeMock.mockReset().mockReturnValue(false)
     fetchChangelogMock.mockReset().mockResolvedValue(null)
     fetchNewerReleaseTagsMock.mockReset().mockResolvedValue([])
-    fetchLatestStableReleaseTagMock.mockReset().mockResolvedValue('v1.0.51')
+    fetchLatestStableReleaseTagMock.mockReset().mockResolvedValue({ tag: 'v1.0.61' })
     chooseLocalBuildMock.mockReset()
     closeLocalBuildFeedMock.mockReset()
     startLocalBuildFeedMock.mockReset().mockResolvedValue({

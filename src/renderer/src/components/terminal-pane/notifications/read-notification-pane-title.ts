@@ -1,21 +1,22 @@
-import { FIRST_PANE_ID } from '../../../../../shared/workspace-layout/pane-key'
-import {
-  isTerminalLeafId,
-  parsePaneKey
-} from '../../../../../shared/workspace-layout/stable-pane-id'
+import { FIRST_PANE_ID } from '#shared/workspace-layout/pane-key'
+import { isTerminalLeafId, parsePaneKey } from '#shared/workspace-layout/stable-pane-id'
 import {
   collectRuntimePaneLeafIds,
   liveSlotIdsAreDense,
   resolveRuntimePaneTitleLeafId,
   resolveRuntimePaneTitleLeafIdFromSparseSlots
-} from '../../../../../shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
-import type { AgentType } from '../../../../../shared/agent-status/contracts/agent-status-types'
-import { aiVaultTitleOfSession } from '../../../../../shared/ai-vault/contracts/ai-vault-session-title'
-import {
-  resolvePaneHeaderTitle,
-  type PaneHeaderTitleStatus
-} from '../../../../../shared/agent-status/presentation/pane-header-title'
-import { resolveTerminalTabTitle } from '../../../../../shared/workspace-layout/tab-groups/tab-title-resolution'
+} from '#shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
+import type { AgentStatusEntry, AgentType } from '#shared/agent-status/contracts/agent-status-types'
+import { aiVaultTitleOfSession } from '#shared/ai-vault/contracts/ai-vault-session-title'
+import { resolvePaneHeaderTitle } from '#shared/agent-status/presentation/pane-header-title'
+import { resolveTerminalTabTitle } from '#shared/workspace-layout/tab-groups/tab-title-resolution'
+
+type PaneHeaderTitleStatus = Pick<
+  AgentStatusEntry,
+  'agentType' | 'prompt' | 'orchestration' | 'terminalTitle'
+> & {
+  providerSession?: Pick<NonNullable<AgentStatusEntry['providerSession']>, 'id'> | null
+}
 import type { AppState } from '../../../store/types'
 import { readLiveRuntimePaneTitles } from '../../../store/keyed-subscriptions/live-tab-title-store'
 import { getFirstTerminalTab } from '../../../store/terminals/ownership/terminal-tab-owner-index'

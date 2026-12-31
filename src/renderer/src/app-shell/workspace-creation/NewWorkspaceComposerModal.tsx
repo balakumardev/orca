@@ -1,5 +1,5 @@
 import type { ComposerModalData } from '@/components/new-workspace/composer/composer-modal-data'
-import React, { Suspense } from 'react'
+import React, { Suspense, useState } from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { DirectWorkItemSetupDialog } from '@/components/new-workspace/composer/composer-lazy-dialogs'
 import { NewWorkspaceComposerDialog } from '@/components/new-workspace/composer/NewWorkspaceComposerDialog'
@@ -49,6 +49,7 @@ function ComposerModalBody({
   opener: HTMLElement | null | undefined
   onClose: () => void
 }): React.JSX.Element {
+  const [hasUnsavedDraft, setHasUnsavedDraft] = useState(false)
   // The cancellation owner survives async handoff with the hidden form's original authority.
   const { handleDismiss, isSubmissionCancelled } = useComposerSubmissionCancellation(
     modalData,
@@ -60,6 +61,7 @@ function ComposerModalBody({
   return (
     <NewWorkspaceComposerDialog
       opener={opener}
+      hasUnsavedDraft={hasUnsavedDraft}
       onDismiss={handleDismiss}
       wasDismissed={isSubmissionCancelled}
       dialog={dialog}
@@ -69,6 +71,7 @@ function ComposerModalBody({
         modalData={modalData}
         onClose={onClose}
         isSubmissionCancelled={isSubmissionCancelled}
+        onUnsavedDraftChange={setHasUnsavedDraft}
       />
     </NewWorkspaceComposerDialog>
   )

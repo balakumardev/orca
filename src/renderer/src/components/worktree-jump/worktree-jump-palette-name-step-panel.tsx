@@ -1,7 +1,8 @@
 import type React from 'react'
 import type { ProjectNameStep } from '@/components/cmd-j/palette-project-name-step-store'
 import { useTranslate } from '@/i18n/use-translate'
-import { FooterKey, PaletteHostBadgeChip } from './rows/worktree-jump-palette-row-content'
+import { FooterKeyHint } from '@/components/ui/footer-key-hint'
+import { PaletteHostBadgeChip } from './rows/worktree-jump-palette-row-content'
 
 /** What the palette shows under the input while a worktree name is being typed. */
 export function WorktreeJumpPaletteNameStepPanel({
@@ -37,9 +38,11 @@ export function WorktreeJumpPaletteNameStepPanel({
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 border-t border-border/60 px-3.5 py-2.5 text-[11px] text-muted-foreground/82">
-        <FooterKey>{t('auto.components.WorktreeJumpPalette.f65d992a11', 'Enter')}</FooterKey>
+        <FooterKeyHint>
+          {t('auto.components.WorktreeJumpPalette.f65d992a11', 'Enter')}
+        </FooterKeyHint>
         <span>{t('worktreeJumpPalette.projectCreate.nameCreate', 'Create worktree')}</span>
-        <FooterKey>{t('auto.components.WorktreeJumpPalette.66b5a67bee', 'Esc')}</FooterKey>
+        <FooterKeyHint>{t('auto.components.WorktreeJumpPalette.66b5a67bee', 'Esc')}</FooterKeyHint>
         <span>{t('worktreeJumpPalette.projectCreate.nameBack', 'Back')}</span>
       </div>
     </>

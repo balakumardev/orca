@@ -7,7 +7,8 @@ import {
   DEFAULT_TERMINAL_THEME_LIGHT,
   TERMINAL_THEME_NAME_MAX_LENGTH
 } from '../../../../shared/terminal-themes/terminal-theme-defaults'
-import { lookupTerminalTheme } from '../../../../shared/terminal-themes/terminal-theme-selection'
+import { TERMINAL_THEME_CATALOG } from '../../../../shared/terminal-themes/terminal-theme-catalog'
+import { lookupTerminalSlotTheme } from '../../../../shared/terminal-themes/terminal-theme-selection'
 import { hostMobileTerminalTheme } from '../../session-lifecycle/projection/host-mobile-terminal-theme'
 import { RuntimeClientSettingsController } from './runtime-client-settings'
 
@@ -128,8 +129,16 @@ describe('host terminal theme settings over settings.get / settings.update', () 
   })
 
   it('does not resolve Object.prototype keys in the built-in terminal theme catalog', () => {
-    expect(lookupTerminalTheme(undefined, 'constructor')).toBeNull()
-    expect(lookupTerminalTheme(undefined, 'toString')).toBeNull()
-    expect(lookupTerminalTheme(undefined, '__proto__')).toBeNull()
+    const darkSlot = { terminalThemeDark: 'constructor', terminalThemeLight: 'toString' }
+    const settings = { ...getDefaultSettings('/home/user'), ...darkSlot }
+    expect(lookupTerminalSlotTheme(settings, 'dark')).toEqual(
+      TERMINAL_THEME_CATALOG[DEFAULT_TERMINAL_THEME_DARK]
+    )
+    expect(lookupTerminalSlotTheme(settings, 'light')).toEqual(
+      TERMINAL_THEME_CATALOG[DEFAULT_TERMINAL_THEME_LIGHT]
+    )
+    expect(
+      lookupTerminalSlotTheme({ ...settings, terminalThemeDark: '__proto__' }, 'dark')
+    ).toEqual(TERMINAL_THEME_CATALOG[DEFAULT_TERMINAL_THEME_DARK])
   })
 })
