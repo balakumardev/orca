@@ -86,7 +86,7 @@ Every 15 minutes (and by hand: `gh workflow run custom-rerun-infra.yml --repo ba
 
 ## Alerts (ntfy)
 
-Two topics on ntfy.sh. `bala-build-alerts`: a release was created (the last step of the `publish` job in `custom-release.yml`). `bala-ci-automation-alerts`: anything that needs a person. `custom-alerts.yml` (a `workflow_run` listener, no token, no secret) reports a `custom-sync` or `custom-release` run that failed, timed out or never started on `custom` (a cancelled run, a rehearsal branch and a fork run are ignored). A sync that ends green without landing is reported only when the automation gave up on it, by a step in the `land` job of `custom-sync.yml`, for real runs only. `custom-rerun-infra.yml` is not reported (it runs every 15 minutes).
+Two topics on ntfy.sh. `bala-build-alerts`: a release was created (the last step of the `publish` job in `custom-release.yml`). `bala-ci-automation-alerts`: anything that needs a person. A release that `land` dispatched raises no `workflow_run` event, and a job that timed out or never got a runner ends `cancelled`: the `alert` job of `custom-release.yml` reports those two itself. `custom-alerts.yml` (a `workflow_run` listener, no token, no secret) reports a `custom-sync` or `custom-release` run that failed, timed out or never started on `custom` (a cancelled run, a rehearsal branch and a fork run are ignored). A sync that ends green without landing is reported only when the automation gave up on it, by a step in the `land` job of `custom-sync.yml`, for real runs only. `custom-rerun-infra.yml` is not reported (it runs every 15 minutes).
 
 ## Releases (`custom-release.yml`)
 

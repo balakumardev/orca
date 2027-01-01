@@ -18,6 +18,7 @@ name: custom-release
 #                `build:desktop` have run, and deleted again right after the build / the notarization;
 #              - the keychain is temporary, locked down to codesign, and removed in an `if: always()` step.
 #   publish  ubuntu, only when publish=true, needs plan+build, `contents: write`: uploads the exact verified zip.
+#   alert    ubuntu, only when a job above failed in a way custom-alerts.yml does not report.
 #
 # RUNNER (the `build` job): the repository variable RELEASE_RUNS_ON holds the `runs-on` value as JSON. Unset, the job uses the
 #   hosted `macos-15` (free for this public repo, but GitHub's macOS arm64 pool often never hands out a runner: "The job was not
@@ -490,7 +491,7 @@ jobs:
             "release/$asset" release/manifest.json "release/$asset.sha256"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, (.assets[] | .name)'
 
-      # The release exists: tell the build-alerts topic. A failure of this job is reported by custom-alerts.yml, on the other topic.
+      # The release exists: tell the build-alerts topic. A failure of this job is reported on the other topic (job alert, or custom-alerts.yml).
       - name: Tell Bala the release was created
         run: |
           curl -fsS --retry 3 --retry-delay 2 \
@@ -501,10 +502,15 @@ jobs:
             https://ntfy.sh/bala-build-alerts || echo "ntfy.sh notification failed"
 
   # The sync dispatches releases with the workflow token, and such a run raises no workflow_run event: custom-alerts.yml never
-  # hears that it failed, so it says so itself. A release started by a push is reported by custom-alerts.yml as before.
+  # hears that it failed, so it says so itself. A failed release started by a push is reported by custom-alerts.yml as before.
   alert:
     needs: [plan, orcad-template, build, publish]
-    if: ${{ failure() && github.ref == 'refs/heads/custom' && github.actor == 'github-actions[bot]' }}
+    # A job that timed out or never got a runner ends `cancelled`, which failure() and custom-alerts.yml both miss. A run that a
+    # person cancels stays quiet (!cancelled()).
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/custom'
+      && (contains(needs.*.result, 'cancelled')
+      || (github.actor == 'github-actions[bot]' && contains(needs.*.result, 'failure'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
