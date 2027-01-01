@@ -4,7 +4,7 @@ import type {
   ComputerUsePermissionStatus,
   ComputerUsePermissionStatusResult,
   ComputerUseScreenCaptureSubject
-} from '../../../shared/computer/computer-use-permissions-types'
+} from '#shared/computer/computer-use-permissions-types'
 import {
   resolveMacOSComputerUseAppPath,
   resolveMacOSComputerUseExecutablePath

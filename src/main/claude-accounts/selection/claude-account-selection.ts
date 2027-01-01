@@ -26,6 +26,7 @@ import {
   setSelectedClaudeAccountIdForTarget,
   type ClaudeAccountSelectionTarget
 } from './runtime-selection'
+import type { Store } from '../../persistence/loading-store/store'
 import { CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE } from '../../../shared/agent-accounts/claude/claude-sign-in-link'
 import {
   accountHoldsNoLogin,
@@ -43,13 +44,15 @@ export const CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE =
 import type {
   ClaudeAccountRuntime,
   ClaudeAccountSettings,
-  ClaudeAccountStore,
+  ClaudeAccountStore as ClaudeAccountStoreBase,
   ClaudeAccountUsage,
   StateAdds,
   SummaryAdds
 } from './claude-account-selection-types'
 
 export type * from './claude-account-selection-types'
+
+export type ClaudeAccountStore = ClaudeAccountStoreBase & Pick<Store, 'updateSettingsAndFlush'>
 
 export class ClaudeAccountSelection {
   constructor(
@@ -173,14 +176,22 @@ export class ClaudeAccountSelection {
       console.warn('[claude-accounts] Could not delete the account folder:', error)
       throw new Error(CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE)
     }
-    const { claudeManagedAccounts, managedAccountDisplayNames: display } = this.store.getSettings()
-    const accounts = claudeManagedAccounts.filter((entry) => entry.id !== accountId)
-    const names = withManagedAccountDisplayName(display, 'claude', accountId, null)
     this.rateLimits.deleteAccountReadings?.('claude', accountId)
-    this.saveSettings({
-      claudeManagedAccounts: accounts,
-      ...(names ? { managedAccountDisplayNames: names } : {})
-    })
+    invalidateClaudeLoginRenewalChecks()
+    // A delayed save could bring back a row without its login after a crash.
+    const { claudeManagedAccounts: accounts } = await this.store.updateSettingsAndFlush(
+      {},
+      {
+        notifyListeners: true,
+        deriveUpdates: ({ claudeManagedAccounts, managedAccountDisplayNames: display }) => {
+          const names = withManagedAccountDisplayName(display, 'claude', accountId, null)
+          return {
+            claudeManagedAccounts: claudeManagedAccounts.filter(({ id }) => id !== accountId),
+            ...(names ? { managedAccountDisplayNames: names } : {})
+          }
+        }
+      }
+    )
     this.rateLimits.evictInactiveClaudeCache(accountId)
     const { router } = this.runtimeAuth
     const toH = (a: ClaudeManagedAccount) => ({
