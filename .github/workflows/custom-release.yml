@@ -499,3 +499,24 @@ jobs:
             -H "Click: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
             -d "Orca $VERSION ($TAG) is published, signed and notarized." \
             https://ntfy.sh/bala-build-alerts || echo "ntfy.sh notification failed"
+
+  # The sync dispatches releases with the workflow token, and such a run raises no workflow_run event: custom-alerts.yml never
+  # hears that it failed, so it says so itself. A release started by a push is reported by custom-alerts.yml as before.
+  alert:
+    needs: [plan, orcad-template, build, publish]
+    if: ${{ failure() && github.ref == 'refs/heads/custom' && github.actor == 'github-actions[bot]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Tell Bala the release failed
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -fsS --retry 3 --retry-delay 2 \
+            -H "Title: Orca fork: custom-release failed" \
+            -H "Priority: high" \
+            -H "Tags: warning,orca" \
+            -H "Click: $RUN_URL" \
+            -d "A release that the sync started failed. See the run log: $RUN_URL" \
+            https://ntfy.sh/bala-ci-automation-alerts || echo "ntfy.sh notification failed"

@@ -1,6 +1,7 @@
 name: custom-alerts
 # One ntfy message to ntfy.sh/bala-ci-automation-alerts when the fork's own automation (custom-sync, custom-release) ends badly on the default
 # branch: failed, timed out or never started. A cancelled run is not reported (a person cancelled it, or a newer run replaced it).
+# A release that the sync itself dispatched raises no event here; custom-release.yml (job alert) reports its failure.
 # Two outcomes end GREEN and are reported by a step inside their own workflow instead: a sync that has given up on its PR after its
 # retries (custom-sync.yml, job land), and a release that was created, which goes to ntfy.sh/bala-build-alerts (custom-release.yml, job publish).
 #
