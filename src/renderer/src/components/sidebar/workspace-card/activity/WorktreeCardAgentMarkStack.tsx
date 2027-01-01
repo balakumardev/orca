@@ -3,9 +3,9 @@ import { Activity, ChevronDown, MoreHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
-import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
-import { formatAgentTypeLabel } from '../../../../../../shared/agent-status/presentation/agent-type-label'
-import { agentRowDisplayDotState } from '../../../../../../shared/agent-row-dot-state'
+import type { ExecutionHostId } from '#shared/execution-host/execution-host'
+import { formatAgentTypeLabel } from '#shared/agent-status/presentation/agent-type-label'
+import { agentRowDisplayDotState } from '#shared/agent-row-dot-state'
 import { resolveRowProgramStatus } from '@/lib/program-status/agent-row-presentation'
 import { buildAgentRowLineageTree } from '@/lib/agent-status/presentation/agent-row-lineage-model'
 import type { DashboardAgentRow } from '@/lib/agent-status/presentation/dashboard-agent-row'
@@ -401,7 +401,7 @@ export const WorktreeCardAgentMarkStack = React.memo(function WorktreeCardAgentM
           'size-2.5 shrink-0 text-muted-foreground transition-[opacity,transform] motion-reduce:transition-none',
           compactRootListExpanded
             ? 'opacity-100'
-            : 'hidden -rotate-90 group-hover/agent-stack:block group-focus-visible/agent-stack:block'
+            : '-rotate-90 opacity-0 group-hover/agent-stack:opacity-100 group-focus-visible/agent-stack:opacity-100'
         )}
       />
     </Button>

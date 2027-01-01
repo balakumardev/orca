@@ -174,7 +174,7 @@ export class StructuredAgentSessionStartFlights {
   }
 }
 
-export class StructuredAgentSessionLateStartError extends Error {
+class StructuredAgentSessionLateStartError extends Error {
   constructor() {
     super('the agent start was superseded before it committed')
     this.name = 'StructuredAgentSessionLateStartError'

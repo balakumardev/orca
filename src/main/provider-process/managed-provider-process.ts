@@ -1,10 +1,8 @@
-import { readProviderDetachedJobs, type ProviderDetachedJobs } from './provider-detached-jobs'
+import { readProviderDetachedJobs } from './provider-detached-jobs'
 import {
   awaitProviderChildSpawn,
   directOwnerUnreaped,
-  ignoreProviderTransportError,
-  type ProviderChild,
-  type ProviderInputAtExit
+  ignoreProviderTransportError
 } from './provider-child'
 import { ProviderStderrTail, STDERR_TAIL_MAX_CHARS } from './provider-stderr-tail'
 import { DirectProviderChild } from './direct-provider-child'
@@ -12,15 +10,14 @@ import { providerWriterExitObserved } from './provider-writer-exit-proof'
 import { registerAgentProcess } from '../memory/agent-process-registry'
 import { managedProviderSourceUpdate } from './managed-provider-source-update'
 import { noteRuntimeReleaseUser } from '../node-runtime/managed-runtime-release-users'
-import { spawnProviderProcess, type ProviderProcessSpawner } from './provider-process-spawn'
+import { spawnProviderProcess } from './provider-process-spawn'
 import { RetryableProcessExitProof } from '@orca/process-host/retryable-process-exit-proof'
 import type { ProviderProcessLaunch } from './provider-process-launch'
 import { processEnvWithoutAgentSession } from '../../shared/agent-launch/startup/parent-agent-session-env'
 import {
   PROVIDER_BRIEF_SIGTERM_GRACE_MS,
   PROVIDER_SUPERVISOR_MAX_STOP_MS,
-  createProviderSpawnSpec,
-  type ProviderSupervisorLifetime
+  createProviderSpawnSpec
 } from './provider-process-supervisor'
 import {
   terminateProviderProcessTree,
@@ -28,98 +25,26 @@ import {
 } from './provider-process-teardown'
 import type { DescendantTreeVerdict } from '../pty/process-retirement/pty-descendant-exit-verification'
 import { providerSpawnAbsence, type ProviderSpawnAbsence } from './provider-executable-missing'
-import type { ProviderRelayFailure } from '../daemon/protocol/daemon-provider-relay-protocol'
 import {
   acceptProviderWriterClose,
   closeProviderProcess,
   rootOnlyProviderClosePolicy,
   type ProviderProcessCloseOptions,
-  type ProviderProcessClosePolicy,
   type ProviderProcessCloseResult,
   type ProviderProcessTree
 } from './provider-process-close'
 
 export { STDERR_TAIL_MAX_CHARS }
-
-export type ProviderRelayStopReason =
-  | ProviderRelayFailure
-  | 'idle-stopped'
-  | 'cap-stopped'
-  | 'closed'
-
-export type ProviderProcessExit = {
-  code: number | null
-  signal: NodeJS.Signals | null
-  processless: boolean
-  /** Root absence is known independently of the missing CLI wait status. */
-  outcomeLost?: true
-  /** The CLI's native owner ended without reporting it, as when both are killed from outside Orca. */
-  ownerLost?: true
-  /** State of the CLI's input pipe when a real exit status arrived, or if watcher loss ended it. */
-  inputAtExit?: ProviderInputAtExit
-  /** Why the terminal daemon stopped a relayed agent itself; absent for the agent's own exit. */
-  relayStop?: ProviderRelayStopReason
-}
-
-type ManagedProviderProcessOptions = {
-  site: string
-  /** Defaults to the root-only policy; only a provider with its own reaper overrides it. */
-  policy?: (supervised: boolean) => ProviderProcessClosePolicy
-  spawnImpl?: ProviderProcessSpawner
-  /** False keeps the launch in this app even where the agent host is available. */
-  allowHost?: boolean
-  /** Native owner path for a host without the app's resources (the terminal daemon). */
-  ownerExecutable?: string
-  platform?: NodeJS.Platform
-  inheritedEnv?: NodeJS.ProcessEnv
-  /** Defaults to accepting root exit or delivered writer termination without descendant proof. */
-  acceptClose?: (result: ProviderProcessCloseResult) => boolean
-  /** Defaults to `session`; a one-shot's stdin end completes its request instead of stopping it. */
-  lifetime?: ProviderSupervisorLifetime
-  onOutput?: () => void
-  /** Each stderr line, `cut` past `stderrLineMaxChars`; true withholds it from the tail. */
-  onStderrLine?: (line: string, cut: boolean) => boolean
-  /** Classification prefix cap; independent of the retained stderr tail size. */
-  stderrLineMaxChars?: number
-}
-
-export type ManagedProviderProcess = {
-  child: ProviderChild
-  supervised: boolean
-  /** The spawn failed before a process existed: absence is proven, but no exit was observed. */
-  readonly processless: boolean
-  /** `exited` proves absence, including processless spawn or group cleanup with lost outcome. */
-  readonly rootVerdict: DescendantTreeVerdict
-  /** A real CLI exit status was observed; absence or a processless spawn is not an outcome. */
-  readonly rootExitObserved: boolean
-  /** Retained close evidence on this handle; a late root event keeps its earlier diagnostic. */
-  readonly lastCloseResult: ProviderProcessCloseResult | null
-  /** First exit observation, including processless spawn failure; null before either is observed. */
-  readonly exitStatus: ProviderProcessExit | null
-  readonly exitPromise: Promise<void>
-  /** Direct or supervisor-reported ENOENT for the provider executable. */
-  readonly executableMissing: boolean
-  /** What that ENOENT proves absent; the working folder, not the CLI, when the cwd is gone. */
-  readonly spawnAbsence: ProviderSpawnAbsence | null
-  /** The last 8 KiB of stderr, which the managed process drains so the child never blocks on it. */
-  stderrTail(): string
-  /** Stops stderr capture after retirement while leaving an inherited pipe open and draining. */
-  detachStderr?: () => void
-  /** Jobs the agent's tools left running on their own, which a close would end. */
-  detachedJobs?: () => Promise<ProviderDetachedJobs>
-  onExit(listener: (exit: ProviderProcessExit) => void): void
-  terminateTree(): Promise<ProviderProcessTeardownVerdict>
-  /** A close joining one already in flight shares that close's grace. */
-  close(
-    tree?: ProviderProcessTree,
-    options?: ProviderProcessCloseOptions
-  ): Promise<ProviderProcessCloseResult>
-  /** Writer retirement can finish while explicitly stricter tree cleanup remains retryable. */
-  closeWriter(
-    tree: ProviderProcessTree,
-    options?: ProviderProcessCloseOptions
-  ): Promise<ProviderProcessCloseResult>
-}
+export type {
+  ProviderRelayStopReason,
+  ProviderProcessExit,
+  ManagedProviderProcess
+} from './managed-provider-process-types'
+import type {
+  ProviderProcessExit,
+  ManagedProviderProcess,
+  ManagedProviderProcessOptions
+} from './managed-provider-process-types'
 
 export function spawnManagedProviderProcess(
   launch: ProviderProcessLaunch,
@@ -148,7 +73,12 @@ export function spawnManagedProviderProcess(
   }
   // Independent rename/copy/probe children also start outside the Chat router's acquisition path.
   managedProviderSourceUpdate.assertStartAllowed()
-  const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
+  const child = spawnProviderProcess(
+    spec,
+    options.spawnImpl,
+    options.allowHost,
+    options.useOwnerScope
+  )
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false

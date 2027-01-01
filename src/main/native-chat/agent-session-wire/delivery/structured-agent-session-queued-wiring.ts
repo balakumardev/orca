@@ -52,11 +52,13 @@ export function wireStructuredAgentSessionQueuedMessages(
     )
   }
   let restartContinued = false
-  const mailWaiting = new WeakSet<object>()
+  /** 'released': clients may have read the card as next since, so a new hold is published again. */
+  const mailHolds = new WeakMap<object, 'held' | 'released'>()
   const drain = new StructuredAgentSessionQueuedMessageDrain({
     sessions,
     assertQueuedMessageAllowed: (sessionId, messageId) =>
       context().deps.assertQueuedMessageAllowed?.(sessionId, messageId),
+    chatPaused: (sessionId) => context().deps.chatPaused?.(sessionId) === true,
     getRecord: (sessionId) => context().deps.store.getRecord(sessionId),
     serialize: (sessionId, task) => context().serialize(sessionId, task),
     conversationFence: (sessionId) =>
@@ -108,11 +110,19 @@ export function wireStructuredAgentSessionQueuedMessages(
     agentMailWaits: async (sessionId, run) => {
       const waits = await holdMailForStoppedDistro(context().deps, sessionId, {
         name: 'queue',
-        run
+        run: () => {
+          const released = sessions.get(sessionId)?.journal
+          if (released) {
+            mailHolds.set(released, 'released')
+          }
+          run()
+        }
       })
       const journal = sessions.get(sessionId)?.journal
-      if (journal && waits !== mailWaiting.has(journal)) {
-        mailWaiting[waits ? 'add' : 'delete'](journal)
+      if (journal && (waits ? mailHolds.get(journal) !== 'held' : mailHolds.delete(journal))) {
+        if (waits) {
+          mailHolds.set(journal, 'held')
+        }
         // Else clients still name the card as next and show the chat as working.
         context().publish(sessionId, journal)
       }

@@ -8,8 +8,8 @@ import { getPaletteHostBadge } from '@/components/cmd-j/palette-host-badge'
 import { useTranslate } from '@/i18n/use-translate'
 import type { WorkspaceTabPaletteItem } from '../worktree-jump-palette-model'
 import type { WorktreeJumpPaletteController } from '../use-worktree-jump-palette-controller'
+import { PaletteHostBadgeChip } from '@/components/cmd-j/PaletteHostBadgeChip'
 import {
-  PaletteHostBadgeChip,
   PaletteLocationChip,
   PaletteOpenTabPrimaryLine,
   PaletteRowShortcutBadge
@@ -18,7 +18,7 @@ import { WorktreeJumpPaletteProjectChip } from '../worktree-jump-palette-project
 import { formatPaletteSessionAge } from '@/components/cmd-j/palette-session-age'
 import { resolvePaletteRepoForWorktree } from '@/lib/workspace/search/palette-repo-resolution'
 import { isEditorTabContentType } from '@/store/slices/editor/tabs/editor-tab-content-type'
-import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
+import { getRepoExecutionHostId } from '#shared/execution-host/execution-host'
 import { WindowMarkerBadge } from '@/components/window-ownership/WindowMarkerBadge'
 import { currentWindowKey } from '@/lib/workspace/ownership/window-ownership-client'
 import {

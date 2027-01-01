@@ -1,3 +1,4 @@
+import { botMentionsAt } from '#shared/bots/turns/bot-mention-context'
 import { isPendingCreationInFront } from '@/lib/workspace/creation/worktree-creation-surface'
 import { useAppStore } from '@/store/index'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
@@ -94,9 +95,12 @@ export async function launchStructuredWorktreeSession(
     promptAttachments,
     prepareInput,
     agentText,
-    needsChat,
+    needsChat: hasPreparedChatInput,
     launchInput
   } = prepared
+  // A typed bot mention opens the chat even before it becomes a staged message.
+  const needsChat = (): boolean =>
+    botMentionsAt(launchInput.text).length > 0 || hasPreparedChatInput()
   const retainInput = (): WorktreeCreationStructuredSessionResult =>
     retainWorktreeCreationChatInput({
       creationId: args.creationId,

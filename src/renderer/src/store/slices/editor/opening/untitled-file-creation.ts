@@ -1,21 +1,22 @@
+import { workspaceMemberReason } from '@/lib/workspace/ownership/bot-member-limit'
 import { loadChunkWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { extractIpcErrorMessage } from '@/runtime/errors/ipc-error'
-import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../../../shared/workspace/identity/floating-workspace-id'
+import { FLOATING_TERMINAL_WORKTREE_ID } from '#shared/workspace/identity/floating-workspace-id'
 import {
   assertEditorFileOperationCurrent,
   captureEditorFileOperationProvenance
 } from '@/lib/editor/file-operations/editor-file-operation-provenance'
 import { getEditorFileOperationContext } from '@/lib/editor/file-operations/editor-file-operation-owner'
 import type { UntitledMarkdownFileInfo } from '@/lib/editor/file-operations/create-untitled-markdown'
-import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+import type { RuntimeClientTarget } from '#shared/remote-runtime/host-catalog/runtime-client-target'
 import type { EditorFileOperationProvenance } from '@/lib/editor/file-operations/editor-file-operation-provenance'
 import { resolveCreationTarget } from '../../tabs/tab-group-state'
 import type { EditorSlice } from '../types/editor-slice'
 import type { AppStoreGet, AppStoreSet } from '../../../types'
 
-export type UntitledFileCreationContext = {
+type UntitledFileCreationContext = {
   worktreePath: string
   worktreeId: string
   connectionId: string | undefined
@@ -45,6 +46,11 @@ export async function createUntitledFileInActiveWorkspace(
   }
   const worktree = worktreeId ? state.getKnownWorktreeById(worktreeId) : undefined
   if (!worktreeId || !worktree) {
+    return false
+  }
+  const memberReason = workspaceMemberReason(state, worktreeId)
+  if (memberReason) {
+    toast.error(memberReason)
     return false
   }
   try {

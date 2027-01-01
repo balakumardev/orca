@@ -1,4 +1,4 @@
-import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
+import type { AgentStatusEntry } from '#shared/agent-status/contracts/agent-status-types'
 import {
   buildAgentRowLineageTree,
   resolveAgentRowParentPaneKey,
@@ -10,7 +10,7 @@ import type { ActivityLiveAgentState } from './activity-thread-types'
 type ChildAgentLineageEntry = Pick<AgentStatusEntry, 'terminalHandle' | 'orchestration'>
 
 /** Accept full threads or synthetic structural rows without casts; classifier tests pin compatibility. */
-export type ChildAgentClassifiableThread = {
+type ChildAgentClassifiableThread = {
   paneKey: string
   /** Includes confirmed idle presence; unverifiable is not proof of a live agent. */
   currentAgentState?: ActivityLiveAgentState | null

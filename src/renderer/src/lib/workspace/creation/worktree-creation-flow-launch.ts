@@ -18,10 +18,10 @@ import {
   seedCreatedWorktreeHostTerminal,
   worktreeCreationHostOptions
 } from '@/lib/workspace/creation/worktree-creation-initial-tabs'
-import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import type { OwnershipWorktreeCreationLaunchPayload } from '../../../../../shared/window-ownership/window-ownership-contracts'
+import type { ExecutionHostId } from '#shared/execution-host/execution-host'
+import type { OwnershipWorktreeCreationLaunchPayload } from '#shared/window-ownership/window-ownership-contracts'
 
-export type CreatedWorktreeLaunchOutcome = {
+type CreatedWorktreeLaunchOutcome = {
   readonly ok: boolean
   readonly message?: string
 }

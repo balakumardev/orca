@@ -1,10 +1,11 @@
 import { handlePaletteButtonKeyDown } from '@/components/cmd-j/palette-button-keydown'
 import React from 'react'
 import { Button } from '@/components/ui/button'
+import { HighlightedText } from '@/components/ui/highlighted-text'
 import { ShortcutKeyCombo } from '@/components/ui/ShortcutKeyCombo'
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
-import type { MatchRange } from '../../../../../shared/palette-match/normalized-text'
+import type { MatchRange } from '#shared/palette-match/normalized-text'
 import type { PaletteSearchResult } from '@/lib/workspace/search/worktrees/worktree-palette-search'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { splitPathHeadForElision } from '@/lib/path-display/path-head-elision'
@@ -31,44 +32,6 @@ export function PaletteRowShortcutBadge({
       separatorClassName="text-[9px] text-muted-foreground/60"
     />
   )
-}
-
-export function HighlightedText({
-  text,
-  matchRanges,
-  highlightClassName = 'font-semibold text-foreground'
-}: {
-  text: string
-  matchRanges?: readonly MatchRange[] | null
-  highlightClassName?: string
-}): React.JSX.Element {
-  const ranges = (matchRanges ?? []).filter(
-    (range) => range.start < range.end && range.start < text.length
-  )
-  if (ranges.length === 0) {
-    return <>{text}</>
-  }
-  const parts: React.ReactNode[] = []
-  let cursor = 0
-  for (const range of ranges) {
-    const start = Math.max(cursor, range.start)
-    const end = Math.min(text.length, Math.max(start, range.end))
-    if (start > cursor) {
-      parts.push(text.slice(cursor, start))
-    }
-    if (end > start) {
-      parts.push(
-        <span className={highlightClassName} key={`${start}-${end}`}>
-          {text.slice(start, end)}
-        </span>
-      )
-      cursor = end
-    }
-  }
-  if (cursor < text.length) {
-    parts.push(text.slice(cursor))
-  }
-  return <>{parts}</>
 }
 
 function PaletteOpenTabSecondaryText({
