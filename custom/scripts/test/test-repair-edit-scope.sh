@@ -68,10 +68,10 @@ rt="$tmp/rt"
 git init -q -b main "$rt"
 (
   cd "$rt"
-  mkdir -p src/sub mobile/src mobile/pkg src/__mocks__ .claude/skills/fork-x .claude/skills/other docs
+  mkdir -p src/sub mobile/src mobile/pkg src/__mocks__ .claude/skills/fork-x .claude/skills/other docs/site/content/docs
   echo 1 > src/a.ts; echo 1 > src/sub/c.ts; echo 1 > "src/a b.ts"; echo 1 > "src/é.ts"; echo 1 > src/foo.d.ts; echo 1 > mobile/src/m.ts
   echo 1 > mobile/pkg/package.json; echo 1 > src/__mocks__/m.ts; echo 1 > src/notes.md; echo 1 > src/.hidden.ts; echo 1 > README.md; echo 1 > CLAUDE.md
-  echo 1 > .claude/skills/fork-x/SKILL.md; echo 1 > .claude/skills/other/SKILL.md; echo 1 > docs/a.md; echo 1 > src/run.sh
+  echo 1 > .claude/skills/fork-x/SKILL.md; echo 1 > .claude/skills/other/SKILL.md; echo 1 > docs/a.md; echo 1 > docs/site/content/docs/settings.mdx; echo 1 > docs/site/a.mdx; echo 1 > src/run.sh
   echo 1 > src/real.ts; chmod +x src/real.ts
   ln -s a.ts src/link.ts
   tabname="src/t$(printf '\t')ab.ts"; echo 1 > "$tabname"
@@ -81,7 +81,7 @@ git init -q -b main "$rt"
 )
 rsha="$(git -C "$rt" rev-parse HEAD)"
 got="$(cd "$rt" && release_editable_files "$rsha" | LC_ALL=C sort)"
-want="$(printf '%s\n' mobile/src/m.ts 'src/a b.ts' src/a.ts src/foo.d.ts src/real.ts src/sub/c.ts 'src/é.ts' | LC_ALL=C sort)"
+want="$(printf '%s\n' docs/site/content/docs/settings.mdx mobile/src/m.ts 'src/a b.ts' src/a.ts src/foo.d.ts src/real.ts src/sub/c.ts 'src/é.ts' | LC_ALL=C sort)"
 check "offered: plain, spaced, non-ASCII, executable and nested files, and a release d.ts (editing one is fine, adding one is not)" test "$got" = "$want"
 check "not offered: a symlink, a submodule, a name with a tab (git quotes it), a dot file, a mock, a shell script, a nested package.json, README.md, fork files" \
   test -z "$(printf '%s\n' "$got" | grep -E 'link[.]ts|submodule|t.ab[.]ts|hidden|__mocks__|run[.]sh|package[.]json|^README|CLAUDE|[.]claude' || true)"
@@ -187,7 +187,7 @@ rc=0; printf '%s\n' 'ok*' 'bad|pattern' | glob_alternation > /dev/null 2>&1 || r
 check "a pattern with a character it cannot translate stops the build" test "$rc" = 1
 rc=0; printf '%s\n' 'sp ace' | glob_alternation > /dev/null 2>&1 || rc=$?
 check "...also a space" test "$rc" = 1
-check "every pattern of the two lists is translatable" bash -c ". '$scripts/lib.sh'; printf '%s\n' \"\${OUR_WINS_PATTERNS[@]}\" \"\${REPAIR_EDIT_DENY_PATTERNS[@]}\" | glob_alternation >/dev/null"
+check "every pattern of the two lists is translatable" bash -c ". '$scripts/lib.sh'; printf '%s\n' \"\${OUR_WINS_PATTERNS[@]}\" \"\${REPAIR_EDIT_DENY_PATTERNS[@]}\" \"\${REPAIR_EDIT_ALLOW_PATTERNS[@]}\" | glob_alternation >/dev/null"
 
 # ---- 6. fork scaffolding and upstream CI are denied by the same function ----------------------------------------------------------------
 echo "everything our_wins_path or foreign_ci_path refuses, and everything under .github, is denied"
@@ -196,7 +196,10 @@ for p in custom/BASE custom/scripts/lib.sh .github/pull_request_template.md .git
   if ! repair_edit_denied_path "$p"; then bad "$p must be denied"; n_bad=$((n_bad + 1)); fi
 done
 [ "$n_bad" -gt 0 ] || ok "fork scaffolding, workflows, dependabot, .git: all denied"
-for p in src/main/index.ts mobile/src/m.ts; do if repair_edit_denied_path "$p"; then bad "$p must not be denied"; else ok "$p is not denied"; fi; done
+for p in src/main/index.ts mobile/src/m.ts docs/site/content/docs/settings.mdx; do if repair_edit_denied_path "$p"; then bad "$p must not be denied"; else ok "$p is not denied"; fi; done
+for p in docs/site/content/docs/meta.json docs/site/content/docs/CLAUDE.md docs/site/content/docs/a.md docs/site/contentx/a.mdx docs/site/a.mdx docs/agents-md-refs/a.mdx; do
+  if repair_edit_denied_path "$p"; then ok "$p is denied"; else bad "$p must be denied"; fi
+done
 check "a file at the repository root is denied" repair_edit_denied_path README.md
 check ".git and everything below it is denied (git itself never stores such a path in a tree, so only the case matcher can be asked)" bash -c ". '$scripts/lib.sh'; repair_edit_denied_path .git/config && repair_edit_denied_path src/.git/config && repair_edit_denied_path .git"
 
