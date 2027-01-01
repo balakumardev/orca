@@ -1,6 +1,6 @@
 import {
-  pickApprovedSetupHashes,
-  type ApprovedSetupHashes
+  pickCheckedSetupApproval,
+  type CheckedSetupApproval
 } from '../../../../../shared/worktree/creation/approved-setup-hashes'
 import { useAppStore } from '@/store/index'
 import type { WorktreeCreationRequest } from './pending-worktree-creation'
@@ -114,7 +114,7 @@ export async function prepareWorktreeCreationHooks(
     issueCommandAllowedOnce,
     executionHostId: request.executionHostId ?? preparation.executionHostId,
     setupDecision,
-    ...pickApprovedSetupHashes(confirmed),
+    ...pickCheckedSetupApproval(confirmed),
     issueCommand
   }
   useAppStore.getState().updatePendingWorktreeCreation(creationId, {
@@ -128,12 +128,12 @@ export async function prepareWorktreeCreationHooks(
 export function setupCreateArgs(
   request: Pick<
     WorktreeCreationRequest,
-    'setupOnly' | 'ephemeralVmRecipe' | keyof ApprovedSetupHashes
+    'setupOnly' | 'ephemeralVmRecipe' | keyof CheckedSetupApproval
   >
-): { setupOnly?: boolean; hookTrustContext?: 'vm' } & ApprovedSetupHashes {
+): { setupOnly?: boolean; hookTrustContext?: 'vm' } & CheckedSetupApproval {
   return {
     setupOnly: request.setupOnly,
-    ...pickApprovedSetupHashes(request),
+    ...pickCheckedSetupApproval(request),
     ...(request.ephemeralVmRecipe ? { hookTrustContext: 'vm' as const } : {})
   }
 }

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getPosixClaudeShellFunction } from '../../../shared/shell/launch/agents/claude-shell-function'
+import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import { ClaudeAccountSelection } from '../selection/claude-account-selection'
 import {
   installProjectAgentAccountsStore,
@@ -108,7 +109,13 @@ describe.skipIf(process.platform === 'win32')('a typed claude in a pinned projec
       const selection = new ClaudeAccountSelection(
         {
           getSettings: () => f.settings,
-          updateSettings: (patch) => Object.assign(f.settings, patch)
+          updateSettings: (patch) => Object.assign(f.settings, patch),
+          updateSettingsAndFlush: async (patch, options) => {
+            Object.assign(f.settings, patch)
+            void options
+            // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test stub only supplies the settings fields the selection reads.
+            return f.settings as unknown as GlobalSettings
+          }
         },
         {
           evictInactiveClaudeCache: () => {},

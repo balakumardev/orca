@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useListedDomainParserReady } from '@/components/tab-bar/create-entry/tab-create-entry-url-classification'
-import {
-  ORCA_BROWSER_FOCUS_REQUEST_EVENT,
-  queueBrowserFocusRequest
-} from '@/lib/browser/navigation/browser-focus'
 import { captureCmdJActiveGroupSnapshot } from '@/components/cmd-j/quick-action-context'
-import { usePaletteFallbackFocus } from '@/components/cmd-j/palette-focus-restore-target'
 import { CREATE_WORKTREE_ITEM_ID } from '@/lib/workspace/search/worktrees/worktree-palette-create-action'
 import {
   useWorktreeJumpPaletteCommandSelection,
   useWorktreeJumpPaletteQuerySelectionReset
 } from './use-worktree-jump-palette-command-selection'
+import { useWorktreeJumpPaletteCloseFocus } from './use-worktree-jump-palette-close-focus'
 import { getCmdJOpeningFocus } from '@/lib/workspace/search/palette/cmd-j-open-session'
 import { useAppStore } from '@/store/index'
 import { CREATE_WORKSPACE_QUICK_ACTION_ITEM_ID } from '../worktree-jump-palette-model'
@@ -239,49 +235,20 @@ export function useWorktreeJumpPaletteSelectionLifecycle({
       setSelectedItemId
     ]
   )
-  const focusFallbackSurface = usePaletteFallbackFocus(
-    fallbackFocusOuterFrameRef,
-    fallbackFocusInnerFrameRef
-  )
-  const requestBrowserFocus = useCallback(
-    (detail: { pageId: string; target: 'webview' | 'address-bar' }) => {
-      queueBrowserFocusRequest(detail)
-      window.dispatchEvent(new CustomEvent(ORCA_BROWSER_FOCUS_REQUEST_EVENT, { detail }))
-    },
-    []
-  )
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (open) {
-        return
-      }
-      closeModal()
-      if (skipRestoreFocusRef.current) {
-        return
-      }
-      if (previousActiveTabTypeRef.current === 'browser' && previousBrowserPageIdRef.current) {
-        requestBrowserFocus({
-          pageId: previousBrowserPageIdRef.current,
-          target: previousBrowserFocusTargetRef.current
-        })
-        return
-      }
-      if (previousWorktreeIdRef.current) {
-        focusFallbackSurface(previousFocusElementRef.current)
-      }
-    },
-    [
+  const { focusFallbackSurface, requestBrowserFocus, handleOpenChange } =
+    useWorktreeJumpPaletteCloseFocus({
+      fallbackFocusOuterFrameRef,
+      fallbackFocusInnerFrameRef,
       closeModal,
-      focusFallbackSurface,
-      previousActiveTabTypeRef,
-      previousBrowserFocusTargetRef,
-      previousBrowserPageIdRef,
-      previousFocusElementRef,
-      previousWorktreeIdRef,
-      requestBrowserFocus,
-      skipRestoreFocusRef
-    ]
-  )
+      refs: {
+        skipRestoreFocusRef,
+        previousActiveTabTypeRef,
+        previousBrowserPageIdRef,
+        previousBrowserFocusTargetRef,
+        previousFocusElementRef,
+        previousWorktreeIdRef
+      }
+    })
   return {
     hasAnyWorktrees,
     hasAnySearchableWorktrees,

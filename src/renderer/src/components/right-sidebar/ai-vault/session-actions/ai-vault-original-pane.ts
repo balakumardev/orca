@@ -2,7 +2,7 @@ import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/wo
 import type { AppState } from '@/store/types'
 import type { WorktreeRuntimeOwnerState } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { agentPaneConversationForEntry } from '@/store/slices/agent-status/conversation/agent-pane-conversation'
-import { resolveRuntimePaneTitleLeafId } from '../../../../../../shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
+import { resolveRuntimePaneTitleLeafId } from '#shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
 import {
   LOCAL_EXECUTION_HOST_ID,
   toRuntimeExecutionHostId,
@@ -13,13 +13,10 @@ import {
   getManagedOrcadSshTargetId,
   type ManagedOrcadEnvironmentSummary
 } from '#shared/execution-host/managed-orcad-execution-host'
-import type { AiVaultSession } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
-import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
+import type { AiVaultSession } from '#shared/ai-vault/contracts/ai-vault-types'
+import type { ExecutionHostId } from '#shared/execution-host/execution-host'
 import { aiVaultPaneBelongsToHost, type AiVaultPaneHostState } from './ai-vault-original-pane-host'
-import {
-  parseLegacyNumericPaneKey,
-  parsePaneKey
-} from '../../../../../../shared/workspace-layout/stable-pane-id'
+import { parseLegacyNumericPaneKey, parsePaneKey } from '#shared/workspace-layout/stable-pane-id'
 import {
   agentMatches,
   promptsMatchSession,
@@ -28,7 +25,7 @@ import {
 import type {
   TerminalLayoutSnapshot,
   TerminalPaneLayoutNode
-} from '../../../../../../shared/workspace-layout/terminal-tab-types'
+} from '#shared/workspace-layout/terminal-tab-types'
 
 export type AiVaultOriginalPaneTarget = {
   paneKey: string

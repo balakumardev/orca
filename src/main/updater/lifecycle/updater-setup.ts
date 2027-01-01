@@ -77,14 +77,14 @@ export class UpdaterSetup extends UpdaterSetupForkBase {
   }
 
   checkForUpdates(): void {
-    if (isAutoUpdateDisabledForBuild()) {
+    if (isAutoUpdateDisabledForBuild(app.getVersion())) {
       return
     }
     this.updater.checks.checkInBackground()
   }
 
   checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
-    if (isAutoUpdateDisabledForBuild()) {
+    if (isAutoUpdateDisabledForBuild(app.getVersion())) {
       const { handoff, macStaging, status, schedule } = this.updater
       if (
         handoff.isAdmitted ||
@@ -101,32 +101,34 @@ export class UpdaterSetup extends UpdaterSetupForkBase {
   }
 
   downloadUpdate(automatic = false): void {
-    if (isAutoUpdateDisabledForBuild()) {
+    if (isAutoUpdateDisabledForBuild(app.getVersion())) {
       return
     }
     this.updater.downloads.download(automatic)
   }
 
   applyAutomaticUpdatesSetting(): void {
-    if (isAutoUpdateDisabledForBuild()) {
+    if (isAutoUpdateDisabledForBuild(app.getVersion())) {
       return
     }
     const { settings, status, schedule, results, monitors, downloads } = this.updater
     if (!settings.areBackgroundChecksEnabled()) {
       schedule.clear()
       results.cancelBackgroundCheck()
+      downloads.revealSuppressedOffer()
       return
     }
     if (this.isInitialized) {
       monitors.arm()
     }
     if (!settings.isAutomaticDownloadAndInstallEnabled()) {
+      downloads.revealSuppressedOffer()
       return
     }
     if (status.current.state === 'downloaded' && !status.current.installing) {
       downloads.publishProgress(status.current)
     } else {
-      downloads.downloadOfferAutomatically()
+      downloads.downloadOfferAutomatically({ recheckMetered: true })
     }
   }
 
@@ -134,7 +136,7 @@ export class UpdaterSetup extends UpdaterSetupForkBase {
     trigger: UpdateInstallTrigger,
     isCurrentTeamRestart?: () => boolean
   ): QuitAndInstallAdmission {
-    if (isAutoUpdateDisabledForBuild()) {
+    if (isAutoUpdateDisabledForBuild(app.getVersion())) {
       return { accepted: false, reason: 'unsupported-install' }
     }
     return this.updater.installs.request(trigger, isCurrentTeamRestart)
@@ -149,7 +151,7 @@ export class UpdaterSetup extends UpdaterSetupForkBase {
   }
 
   applyTeamPolicyBeforeQuit(): void {
-    this.updater.quitTimeInstall.applyTeamPolicy()
+    this.updater.quitTimeInstall.prepareForQuit()
   }
 
   recordInstallOnQuit(): Promise<void> {
@@ -259,7 +261,7 @@ export class UpdaterSetup extends UpdaterSetupForkBase {
       })
     }
 
-    if (!app.isPackaged || isAutoUpdateDisabledForBuild()) {
+    if (!app.isPackaged || isAutoUpdateDisabledForBuild(app.getVersion())) {
       return
     }
 

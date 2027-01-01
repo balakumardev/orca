@@ -8,6 +8,7 @@ import {
 import { launchAiVaultSessionAndReveal } from '@/lib/agent-session/resume/history/launch-ai-vault-session-and-reveal'
 import { notifyAiVaultSessionPreparationFailure } from '@/lib/agent-session/resume/history/ai-vault-session-launch-feedback'
 import type { AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
+import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
 import {
   isPaletteSearchHostCurrent,
   paletteSearchHostGuard,
@@ -63,8 +64,12 @@ export async function resumePaletteSessionInTerminal(
       launchSettings: launchSettings ?? null,
       worktreeId: workspaceId,
       session: prepared,
-      commandOverride: launchSettings?.agentCmdOverrides?.[session.agent],
-      agentArgs: launchSettings?.agentDefaultArgs?.[session.agent]
+      commandOverride: isTuiAgent(session.agent)
+        ? launchSettings?.agentCmdOverrides?.[session.agent]
+        : undefined,
+      agentArgs: isTuiAgent(session.agent)
+        ? launchSettings?.agentDefaultArgs?.[session.agent]
+        : undefined
     })
     await launchAiVaultSessionAndReveal(
       {

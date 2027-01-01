@@ -1,8 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
-
-const { getVersionMock } = vi.hoisted(() => ({ getVersionMock: vi.fn(() => '1.4.258') }))
-
-vi.mock('electron', () => ({ app: { getVersion: getVersionMock } }))
+import { describe, expect, it } from 'vitest'
 
 import { isAutoUpdateDisabledForBuild } from './updater-state'
 
@@ -18,9 +14,8 @@ describe('isAutoUpdateDisabledForBuild', () => {
     expect(isAutoUpdateDisabledForBuild(version)).toBe(expected)
   })
 
-  it('reads the running app version when none is passed', () => {
-    getVersionMock.mockReturnValueOnce('1.4.258+custom.7')
-    expect(isAutoUpdateDisabledForBuild()).toBe(true)
+  it('does not treat a missing version as a custom build', () => {
     expect(isAutoUpdateDisabledForBuild()).toBe(false)
+    expect(isAutoUpdateDisabledForBuild('1.4.258+custom.7')).toBe(true)
   })
 })
