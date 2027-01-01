@@ -271,11 +271,19 @@ REPAIR_EDIT_DENY_PATTERNS=(
   '*/AGENTS.md' '*/CLAUDE.md'
 )
 
+# The one exception to the list: the pages of the documentation site. Upstream's unit tests read them (the settings table must state the app's
+# defaults, and a customization changes those), so a repair round has to be able to correct a page. No gate or release builds them into the app.
+REPAIR_EDIT_ALLOW_PATTERNS=('docs/site/content/*.mdx')
+
 # repair_edit_denied_path PATH: may the broad scope NOT offer PATH? (0 = denied)
 repair_edit_denied_path() {
   local pat
   case "$1" in */*) ;; *) return 0 ;; esac
   if our_wins_path "$1" || foreign_ci_path "$1"; then return 0; fi
+  for pat in "${REPAIR_EDIT_ALLOW_PATTERNS[@]}"; do
+    # shellcheck disable=SC2254 # the pattern is meant to be a glob
+    case "$1" in $pat) return 1 ;; esac
+  done
   for pat in "${REPAIR_EDIT_DENY_PATTERNS[@]}"; do
     # shellcheck disable=SC2254 # the pattern is meant to be a glob
     case "$1" in $pat) return 0 ;; esac
@@ -297,15 +305,16 @@ glob_alternation() {
 # One `git ls-tree` (trees only, no blob is fetched) and one awk pass, about 0.2 s for 36000 paths. A path git has to quote (a tab, a quote,
 # a backslash) is left out.
 release_editable_files() {
-  local re
+  local re allow
+  allow="$(printf '%s\n' "${REPAIR_EDIT_ALLOW_PATTERNS[@]}" | glob_alternation)" || die "a pattern of REPAIR_EDIT_ALLOW_PATTERNS cannot be translated"
   re="$(printf '%s\n' "${OUR_WINS_PATTERNS[@]}" "${REPAIR_EDIT_DENY_PATTERNS[@]}" | glob_alternation)" || die "a pattern of OUR_WINS_PATTERNS or REPAIR_EDIT_DENY_PATTERNS has a character glob_alternation cannot turn into a regex"
   # The regex goes in through the environment: awk -v would process the backslashes in it.
-  git -c core.quotePath=false ls-tree -r --full-tree "$1" | DENY_RE="$re" awk -F'\t' '
-    BEGIN { deny = ENVIRON["DENY_RE"] }
+  git -c core.quotePath=false ls-tree -r --full-tree "$1" | DENY_RE="$re" ALLOW_RE="$allow" awk -F'\t' '
+    BEGIN { deny = ENVIRON["DENY_RE"]; allow = ENVIRON["ALLOW_RE"] }
     { split($1, m, " ") }
     m[1] != "100644" && m[1] != "100755" { next }
     { p = $2 }
-    p == "" || substr(p, 1, 1) == "\"" || index(p, "/") == 0 || p ~ deny { next }
+    p == "" || substr(p, 1, 1) == "\"" || index(p, "/") == 0 || (p ~ deny && p !~ allow) { next }
     { print p }'
 }
 

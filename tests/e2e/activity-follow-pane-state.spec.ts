@@ -59,14 +59,24 @@ async function readScrollTop(page: Page): Promise<number> {
   return listScroller(page).evaluate((element) => element.scrollTop)
 }
 
-// A real wheel scroll, which is what the list remembers across a reopen.
+// A real wheel scroll, which is what the list remembers across a reopen. The list shifts its offset as it
+// measures the rows that came into view, so the offset is read once it has stopped moving.
 async function wheelListDown(page: Page, pixels: number): Promise<number> {
   const box = (await listScroller(page).boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.wheel(0, pixels)
-  // The list stores its offset from the scroll event, which fires with the next frame.
-  await settleRender(page)
-  return readScrollTop(page)
+  let previous = 0
+  await expect
+    .poll(async () => {
+      // The list stores its offset from the scroll event, which fires with the next frame.
+      await settleRender(page)
+      const offset = await readScrollTop(page)
+      const stopped = offset > 0 && offset === previous
+      previous = offset
+      return stopped
+    })
+    .toBe(true)
+  return previous
 }
 
 async function collapseGroup(page: Page, label: string): Promise<void> {
@@ -126,7 +136,8 @@ test.describe('Activity follow keeps the list state it does not own', () => {
     // The focused agent is the newest row, so it sits at the top of the list.
     await expect(selectedRow(orcaPage)).toContainText(seed.prompt)
     const scrolledTo = await wheelListDown(orcaPage, 400)
-    expect(scrolledTo).toBe(400)
+    // Far enough from the top that a reopen which forgets the offset cannot pass.
+    expect(scrolledTo).toBeGreaterThan(200)
 
     const reopenings = [
       { sidebarOpen: true, activityPaneOpen: false },
