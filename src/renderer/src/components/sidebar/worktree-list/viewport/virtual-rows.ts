@@ -1,4 +1,4 @@
-import { PINNED_GROUP_KEY } from '../../../../../../shared/sidebar-list/sections/group-keys'
+import { PINNED_GROUP_KEY } from '#shared/sidebar-list/sections/group-keys'
 import { isProjectTodosSlotRow, type RenderRow } from '../listing/render-row'
 import {
   GROUP_HEADER_ROW_HEIGHT,

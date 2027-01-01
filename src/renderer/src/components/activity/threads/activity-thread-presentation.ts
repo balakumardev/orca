@@ -1,29 +1,29 @@
 import { agentShownMessage } from '#shared/agent-status/presentation/agent-shown-message'
+import { markdownPlainText } from '#shared/markdown/markdown-plain-text'
 import {
   agentListStatusNeedsYou,
   type AgentListStatus as ActivityThreadStatusId
-} from '../../../../../shared/agent-status/presentation/agent-list-status'
-import { formatAgentTypeLabel } from '../../../../../shared/agent-status/presentation/agent-type-label'
-import { getAgentRowPrimaryText } from '../../../../../shared/agent-status/presentation/agent-row-primary-text'
-import { showsAgentToolPreview } from '../../../../../shared/agent-status/presentation/agent-row-tool-preview'
+} from '#shared/agent-status/presentation/agent-list-status'
+import { formatAgentTypeLabel } from '#shared/agent-status/presentation/agent-type-label'
+import { getAgentRowPrimaryText } from '#shared/agent-status/presentation/agent-row-primary-text'
+import { showsAgentToolPreview } from '#shared/agent-status/presentation/agent-row-tool-preview'
 import {
   agentMainAgentVerdict,
   agentVerdictDisplayMark,
   type AgentMainAgentVerdictSource
-} from '../../../../../shared/agent-status/lifecycle/agent-main-agent-verdict'
+} from '#shared/agent-status/lifecycle/agent-main-agent-verdict'
 import {
   getActivityThreadTaskTitle,
   getActivityThreadWorkspaceTitle,
   resolveActivityThreadStatusPreview
 } from '@/lib/workspace/activity/activity-thread-display'
-import { formatUiRelativeTime } from '@/i18n/relative-time-format'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import type {
   AgentStatusEntry,
   AgentStatusState
-} from '../../../../../shared/agent-status/contracts/agent-status-types'
-import type { TerminalTab } from '../../../../../shared/workspace-layout/terminal-tab-types'
+} from '#shared/agent-status/contracts/agent-status-types'
+import type { TerminalTab } from '#shared/workspace-layout/terminal-tab-types'
 import { isHistoricalActivityState } from '../events/activity-event-state'
 import {
   isFailedLiveMainAgent,
@@ -35,29 +35,8 @@ import type {
   ActivityLiveAgentState,
   AgentPaneThread
 } from './activity-thread-types'
-import { uiDateTimeFormat } from '@/i18n/ui-intl-formatters'
 
 const ACTIVITY_THREAD_RESPONSE_RENDER_PREVIEW_MAX_LENGTH = 320
-
-const ABSOLUTE_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit'
-}
-
-export function formatAbsoluteDate(timestamp: number, intlLocale?: string): string {
-  return uiDateTimeFormat(ABSOLUTE_DATE_OPTIONS, intlLocale).format(new Date(timestamp))
-}
-
-export function formatRelativeTime(
-  timestamp: number,
-  now = Date.now(),
-  intlLocale?: string
-): string {
-  return formatUiRelativeTime(timestamp - now, intlLocale, now)
-}
 
 function truncatePreservingSurrogates(value: string, maxLength: number): string {
   if (value.length <= maxLength) {
@@ -71,7 +50,7 @@ function truncatePreservingSurrogates(value: string, maxLength: number): string 
   return truncated
 }
 
-export function activityThreadResponseRenderPreview({
+function activityThreadResponseRenderPreview({
   responsePreview
 }: {
   responsePreview: string
@@ -262,9 +241,9 @@ export function activityStatusLabel(status: ActivityThreadStatusId, t: Translate
   }
 }
 
-export type ActivityThreadStatusKind = 'tool' | 'message' | 'state' | 'none'
+type ActivityThreadStatusKind = 'tool' | 'message' | 'state' | 'none'
 
-export type ActivityThreadRowCopy = {
+type ActivityThreadRowCopy = {
   taskTitle: string
   statusLine: string
   statusKind: ActivityThreadStatusKind
@@ -327,4 +306,18 @@ export function activityThreadRowCopy(
   return { taskTitle, statusLine: '', statusKind: 'none', needsAttention, workspaceLabel }
 }
 
+const plainMessagePreviewCache = new WeakMap<AgentPaneThread, string>()
+
+export function activityThreadPlainMessagePreview(thread: AgentPaneThread): string {
+  const cached = plainMessagePreviewCache.get(thread)
+  if (cached !== undefined) {
+    return cached
+  }
+  const { statusKind, statusLine } = activityThreadRowCopy(thread)
+  const preview = statusKind === 'message' ? markdownPlainText(statusLine) : ''
+  plainMessagePreviewCache.set(thread, preview)
+  return preview
+}
+
 export { activityThreadRowIdentity } from './activity-thread-row-identity'
+export { formatAbsoluteDate, formatRelativeTime } from './activity-thread-time-format'

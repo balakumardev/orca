@@ -1,20 +1,15 @@
 import { toast } from 'sonner'
 import type { AppStoreGet, AppStoreSet } from '../types'
-import type { Repo } from '../../../../shared/repository/repo-types'
-import { getRepoKind, isGitRepoKind } from '../../../../shared/repository/repo-kind'
-import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
+import type { Repo } from '#shared/repository/repo-types'
+import { getRepoKind, isGitRepoKind } from '#shared/repository/repo-kind'
+import { getRepoHostIdentity } from '#shared/repository/repo-host-identity'
 import { callRuntimeRpc } from '../../runtime/rpc/calls/runtime-rpc-call'
 import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runtime-client-target'
 import { defaultCreationHost } from '@/runtime/hosts/selection/default-creation-host'
 import { runtimeTargetGuardRequestOptions } from '../../runtime/rpc/targets/runtime-target-guard'
-import { markOnboardingProjectAdded } from '@/store/onboarding/onboarding-project-checklist'
 import { translate } from '@/i18n/i18n'
 import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
-import {
-  getRepoExecutionHostId,
-  LOCAL_EXECUTION_HOST_ID,
-  toRuntimeExecutionHostId
-} from '../../../../shared/execution-host/execution-host'
+import { getRepoExecutionHostId } from '#shared/execution-host/execution-host'
 import type { RepoSlice } from './repo-state'
 import { ERROR_TOAST_DURATION } from './repo-state'
 import { fetchRuntimeAddProjectPathStatus, getRuntimeEnvironmentDisplayName } from './owner-routing'
@@ -22,18 +17,18 @@ import { adoptFromEndpoint } from '../host-catalog/endpoint-catalog-adoption'
 import { mergeProjectCompatibilityForHostRepoChange } from './repo-catalog-identity'
 import { warnIfProjectKnownInAnotherProfile } from '../projects/project-profile-presence'
 import { warnIfProjectCrossesWslFilesystemBoundary } from '../projects/project-wsl-filesystem-boundary-advisory'
-import { selectWorktreesByRepo } from '../workspaces/catalog/workspace-record-fields'
 import {
   clearPendingRuntimeRepoRemoval,
   runExclusiveForRuntimeEnvironment
 } from './pending-runtime-repo-removals'
 import { RuntimeRpcCallError } from '../../runtime/rpc/calls/runtime-rpc-result'
-import { readWslHostWindowsDriveRefusal } from '../../../../shared/remote-runtime/wsl-hosts/wsl-host-windows-drive-refusal'
-import { errorMessage } from '../../../../shared/errors/error-message'
+import { readWslHostWindowsDriveRefusal } from '#shared/remote-runtime/wsl-hosts/wsl-host-windows-drive-refusal'
+import { errorMessage } from '#shared/errors/error-message'
 import { showWslHostWindowsDriveRefusal } from '@/lib/workspace/creation/wsl-host-windows-drive-refusal-toast'
 import { selectWslHostEnvironmentUnavailableReason } from '@/runtime/hosts/wsl/wsl-host-connect-gate'
 import { oneClickAddHost, pickDefaultWslHostFolder } from './pick-default-wsl-host-folder'
 import { showAddProjectFailure } from './wsl-host-ready-for-add'
+import { createAddNonGitFolder } from './repo-add-non-git-folder'
 
 export function createRepoAddActions(
   set: AppStoreSet,
@@ -61,6 +56,9 @@ export function createRepoAddActions(
               throw new Error(result.error)
             }
             repo = result.repo
+            if (result.alreadyExisted === false) {
+              options?.onProjectCreated?.()
+            }
           } else {
             const environmentId = target.environmentId
             // Queued behind any replayed removal, so a re-add of the same project is never undone.
@@ -255,64 +253,8 @@ export function createRepoAddActions(
       return get().addRepoPath(path)
     },
 
-    addNonGitFolder: async (path, options) => {
-      try {
-        const hadProjectBeforeAdd = get().repos.length > 0
-        const repo = await get().addRepoPath(path, 'folder', options)
-        if (!repo) {
-          return null
-        }
-        const onboardingBeforeAdd = await markOnboardingProjectAdded('addedFolder')
-        // Folder activation is a second handoff after the add and must keep the same authority.
-        options?.targetGuard?.assertCurrent()
-        // Why: focus the new folder so the add is visible; lazy-import worktree-activation to avoid a circular module load (it imports the store root).
-        const executionHostId =
-          options?.runtimeEnvironmentId === undefined
-            ? undefined
-            : options.runtimeEnvironmentId
-              ? toRuntimeExecutionHostId(options.runtimeEnvironmentId)
-              : LOCAL_EXECUTION_HOST_ID
-        await get().fetchWorktrees(repo.id, executionHostId ? { executionHostId } : undefined)
-        if (options?.activateFolder === false) {
-          return repo
-        }
-        options?.targetGuard?.assertCurrent()
-        const folderWorktree = selectWorktreesByRepo(get())[repo.id]?.find(
-          (worktree) => executionHostId === undefined || worktree.hostId === executionHostId
-        )
-        if (folderWorktree) {
-          // Why: lazy-import to avoid a circular module load (the launch graph imports the store root).
-          const {
-            resolveDismissedOnboardingFolderAgentLaunch,
-            revealOnboardingFolderWithAgentLaunch
-          } = await import('@/store/onboarding/onboarding-folder-agent-launch')
-          // Why: adding the first folder from Landing skips onboarding's completeRepo hook; carry the default agent into the first terminal here.
-          const launch = await resolveDismissedOnboardingFolderAgentLaunch({
-            worktreeId: folderWorktree.id,
-            store: get(),
-            onboarding: onboardingBeforeAdd,
-            hasExistingProject: hadProjectBeforeAdd,
-            executionHostId: executionHostId ?? LOCAL_EXECUTION_HOST_ID
-          })
-          options?.targetGuard?.assertCurrent()
-          await revealOnboardingFolderWithAgentLaunch({
-            worktreeId: folderWorktree.id,
-            executionHostId,
-            launch,
-            // Reveal can enqueue activation and agent startup after the add has returned.
-            ...(options?.targetGuard ? { targetGuard: options.targetGuard } : {})
-          })
-        }
-        return repo
-      } catch (err) {
-        console.error('Failed to add folder:', err)
-        const message = readIpcErrorDetail(err) ?? String(err)
-        toast.error(translate('auto.store.slices.repos.b7e14472ae', 'Failed to add folder'), {
-          description: message,
-          duration: ERROR_TOAST_DURATION
-        })
-        return null
-      }
-    }
+    addNonGitFolder: createAddNonGitFolder(get, (path, kind, options) =>
+      get().addRepoPath(path, kind, options)
+    )
   }
 }

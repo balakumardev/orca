@@ -19,11 +19,8 @@ import type { WorktreeJumpPaletteController } from './use-worktree-jump-palette-
 import { PaletteList, WorktreeJumpPaletteEntry } from './rows/worktree-jump-palette-entry'
 import { WorktreeJumpPaletteLoadingSkeleton } from './rows/worktree-jump-palette-loading-skeleton'
 import { usePaletteKeyboardSelectionReveal } from './selection/use-palette-keyboard-selection-reveal'
-import {
-  FooterKey,
-  PaletteRetryButton,
-  PaletteState
-} from './rows/worktree-jump-palette-row-content'
+import { FooterKeyHint } from '@/components/ui/footer-key-hint'
+import { PaletteRetryButton, PaletteState } from './rows/worktree-jump-palette-row-content'
 import { WorktreeJumpPaletteCreateHintSlot } from './worktree-jump-palette-create-hint-slot'
 import { WorktreeJumpPaletteFooterScopeKeys } from './worktree-jump-palette-footer-scope-keys'
 import { useWorktreeJumpPaletteProjectCreateShortcut } from './use-worktree-jump-palette-project-create-shortcut'
@@ -319,19 +316,19 @@ export function WorktreeJumpPaletteSurface({
             projectCreate={projectCreate}
           />
           <span className="inline-flex items-center gap-[3px] whitespace-nowrap">
-            <FooterKey compact>
+            <FooterKeyHint compact>
               {t('auto.components.WorktreeJumpPalette.f65d992a11', 'Enter')}
-            </FooterKey>
+            </FooterKeyHint>
             <span>{t('auto.components.WorktreeJumpPalette.45def60329', 'Open')}</span>
           </span>
           <span className="inline-flex items-center gap-[3px] whitespace-nowrap">
-            <FooterKey compact>
+            <FooterKeyHint compact>
               {t('auto.components.WorktreeJumpPalette.66b5a67bee', 'Esc')}
-            </FooterKey>
+            </FooterKeyHint>
             <span>{t('auto.components.WorktreeJumpPalette.75499e01d9', 'Close')}</span>
           </span>
           <span className="inline-flex items-center gap-[3px] whitespace-nowrap">
-            <FooterKey compact>↑↓</FooterKey>
+            <FooterKeyHint compact>↑↓</FooterKeyHint>
             <span>{t('auto.components.WorktreeJumpPalette.ac037cfac2', 'Move')}</span>
           </span>
           <WorktreeJumpPaletteFooterScopeKeys controller={controller} />
