@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test for open-pr.sh: replacing a stale PR of the same branch, adopting the PR of a first attempt on a re-run, and the paths that
+# Test for open-pr.sh: replacing the unmerged PR of the same branch that this run continued, adopting the PR of a first attempt on a re-run, and the paths that
 # existed before (plain, orphan branch, superseded older tags). Real git (a local bare "origin" the script pushes to), stub `gh`.
 # Run: bash custom/scripts/test/test-open-pr-replace.sh      (needs bash, git, jq)
 # SCRIPTS_DIR=<dir> points it at another copy of the scripts.
@@ -8,16 +8,11 @@
 # script's `git push` act on the real bare repository, and `pr create` records what origin held at that moment. So the order
 # (re-check, close with the marker, delete the branch, push, create) and the end state (origin's branch is the new merge commit)
 # are observed, not assumed. The guards: a PR that changed since detect saw it (head moved, merged, from a fork, other base,
-# another author, another branch, turned into a draft) is left alone, and then NOTHING is closed, deleted or pushed and no PR
-# number is output. A branch is deleted only while it still points at the commit detect saw (REPLACE_HEAD / ORPHAN_SHA) and no
-# other open PR uses it: a re-run (attempt 2) that built another candidate, a PR opened on an orphan branch, a person's push after
-# detect, a fork's PR with the same branch name and a PR against another base all have a case.
-#
-# An old failed DRAFT (REPLACE_DRAFT=true, REPLACE_RETRY=n; section "an old failed draft" below): the same close, delete, push, create
-# flow, with the draft rules in place of "must be ready": the PR must still be a draft with the automation's failed-sync title, still
-# 6 hours old, and still touched by nobody but the automation (events, comments, reviews, no key-leak banner), read again at this
-# moment because the sync took hours. The closing comment carries the new text and the same marker. Without REPLACE_DRAFT a draft is
-# never replaced.
+# another author, another branch, a person acted on it, a key-leak banner, an unreadable list) is left alone, and then NOTHING is
+# closed, deleted or pushed and no PR number is output. A branch is deleted only while it still points at the commit detect saw
+# (REPLACE_HEAD / ORPHAN_SHA) and no other open PR uses it: a re-run (attempt 2) that built another candidate, a PR opened on an
+# orphan branch, a person's push after detect, a fork's PR with the same branch name and a PR against another base all have a case.
+# The budget line appended to the description and the `continue` output have their own section.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,8 +27,7 @@ fails=0
 ok() { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fails=$((fails + 1)); }
 BRANCH="sync/v1.4.258"
-NOW="$(jq -n '"2026-11-26T12:00:00Z" | fromdateiso8601')" # "now" of every run (NOW_EPOCH); the draft below is 8 hours old
-MARK=$'superseded: custom moved on, syncing again\n\n<!-- custom-sync:superseded -->\n'
+MARK=$'superseded: continued in a new PR\n\n<!-- custom-sync:superseded -->\n'
 
 mkdir "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
@@ -117,7 +111,10 @@ meta() { jq -n --argjson d "$1" '{draft: $d, labels: ["upstream-sync", "needs-re
 view() { # NUMBER [STATE] [HEAD] [BASE] [CROSS] [LOGIN] [HEADREF] [DRAFT]
   jq -n --arg st "${2:-OPEN}" --arg h "${3:-$OLD_SHA}" --arg b "${4:-custom}" --argjson x "${5:-false}" --arg l "${6:-app/github-actions}" \
     --arg hr "${7:-$BRANCH}" --argjson d "${8:-false}" \
-    '{state: $st, headRefName: $hr, headRefOid: $h, baseRefName: $b, isCrossRepository: $x, author: {login: $l}, isDraft: $d}' > "$FIX/view-$1.json"
+    '{state: $st, headRefName: $hr, headRefOid: $h, baseRefName: $b, isCrossRepository: $x, author: {login: $l}, isDraft: $d, body: "Sync of upstream v1.4.258."}' > "$FIX/view-$1.json"
+  local list # untouched lists: only the automation's events, no comments, no reviews (a case writes its own after this)
+  [ -f "$FIX/events-$1.json" ] || jq -n '[{event: "labeled", actor: {login: "github-actions[bot]"}}]' > "$FIX/events-$1.json"
+  for list in comments reviews revcomments; do [ -f "$FIX/$list-$1.json" ] || echo '[]' > "$FIX/$list-$1.json"; done
 }
 comments() { jq -n --arg l "$2" --arg b "$3" '[{user: {login: $l}, body: $b}]' > "$FIX/comments-$1.json"; }
 addopen() { # NUMBER HEAD [CROSS] [BASE]: one more entry in what `gh pr list --state open --head <branch>` answers (a fork's PR included)
@@ -130,7 +127,7 @@ run() { # env assignments... -> o_out o_rc
   : > "$tmp/gh.log"
   o_rc=0
   o_out="$(cd "$WORK" && env PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" FIX="$FIX" ORIGIN="$ORIGIN" BRANCH="$BRANCH" \
-    GH_TOKEN=dummy REPO=balakumardev/orca FACTS="$tmp/facts.json" PR_OUT="$tmp/pr" RUN_URL=https://example.invalid/run NOW_EPOCH="$NOW" "$@" \
+    GH_TOKEN=dummy REPO=balakumardev/orca FACTS="$tmp/facts.json" PR_OUT="$tmp/pr" RUN_URL=https://example.invalid/run "$@" \
     bash "$scripts/open-pr.sh" 2>&1)" || o_rc=$?
 }
 out_of() { local v; v="$(sed -n "s/^OUTPUT $1=//p" <<<"$o_out")"; printf '%s' "${v%%$'\n'*}"; }
@@ -146,12 +143,12 @@ NAME_PREFIX=""
 
 # ---- replace: the happy path, observed in order ----------------------------------------------------------------------------
 world old; view 43 OPEN "$OLD_SHA"
-run SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_HEAD="$OLD_SHA"
+run SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_HEAD="$OLD_SHA" GENERATION=3
 v="$(line_of '^pr view 43 ')"; c="$(line_of '^pr close 43 ')"; d="$(line_of '-X DELETE repos/balakumardev/orca/git/refs/heads/sync/v1.4.258')"; cr="$(line_of '^pr create ')"
 if [ "$o_rc" = 0 ] && [ -n "$v" ] && [ -n "$c" ] && [ -n "$d" ] && [ -n "$cr" ] && [ "$v" -lt "$c" ] && [ "$c" -lt "$d" ] && [ "$d" -lt "$cr" ]; then ok "stale PR: re-checked, then closed, then its branch deleted, then the new PR created (in that order)"
 else bad "order: rc=$o_rc v=$v c=$c d=$d cr=$cr out=[$o_out] log=[$(tr '\n' ';' < "$tmp/gh.log")]"; fi
 if [ "$(origin_sha)" = "$MERGE_SHA" ] && grep -qF "ORIGIN_AT_CREATE=$MERGE_SHA" "$tmp/gh.log"; then ok "the new merge commit was pushed to the SAME branch name before the PR was created, with no force-push"; else bad "origin=$(origin_sha) want $MERGE_SHA"; fi
-if grep -qF 'superseded: custom moved on, syncing again' "$tmp/gh.log" && grep -qF 'custom-sync:superseded' "$tmp/gh.log"; then ok "the close comment carries the visible text and the marker later runs count by"; else bad "close call: $(grep '^pr close' "$tmp/gh.log")"; fi
+if grep -qF 'continues from this candidate in a new PR (candidate 3 of at most 8)' "$tmp/gh.log" && grep -qF 'custom-sync:superseded' "$tmp/gh.log"; then ok "the close comment carries the visible text and the marker later runs count by"; else bad "close call: $(grep '^pr close' "$tmp/gh.log")"; fi
 if [ "$(out_of pr_number)" = 99 ] && [ "$(out_of merge_sha)" = "$MERGE_SHA" ] && [ "$(out_of draft)" = false ]; then ok "outputs describe the new PR (number, merge_sha, draft)"; else bad "outputs: $o_out"; fi
 if called 'create .*--head sync/v1.4.258' && called 'create .*--base custom' && called '--label upstream-sync' && called '--label needs-review' && ! called 'no-such-label'; then ok "the new PR is created from the branch against custom with the labels that exist"; else bad "create call: $(grep '^pr create' "$tmp/gh.log")"; fi
 if called 'statuses/'"$MERGE_SHA"; then ok "the gate statuses are posted on the new merge commit"; else bad "no status call"; fi
@@ -260,86 +257,55 @@ world merge; view 43 CLOSED "$STALE"; comments 43 "github-actions[bot]" "$MARK"
 run SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_HEAD="$STALE" GITHUB_RUN_ATTEMPT=2
 if [ "$o_rc" = 0 ] && ! called '-X DELETE' && ! called '^pr close ' && called '^pr create ' && [ "$(origin_sha)" = "$MERGE_SHA" ] && [ "$(out_of pr_number)" = 99 ] && grep -qF "not pushing again" <<<"$o_out"; then ok "the branch already holds this run's commit (no PR yet): no delete, no push, the PR is created"; else bad "tip == merge: rc=$o_rc out=[$o_out] log=[$(tr '\n' ';' < "$tmp/gh.log")]"; fi
 
-# ---- a draft is never replaced -----------------------------------------------------------------------------------------------
-NAME_PREFIX="draft: "
-world old; view 43 OPEN "$OLD_SHA" custom false app/github-actions "$BRANCH" true
-run SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_HEAD="$OLD_SHA"; untouched "the PR became a draft between detect and open-pr (a person, or red gates): nothing closed, deleted or pushed"
-if grep -qF "draft" <<<"$o_out"; then ok "draft: and the warning says it is a draft"; else bad "draft text: $o_out"; fi
-NAME_PREFIX=""
-
-# ---- an old failed draft: the same flow, the draft rules ---------------------------------------------------------------------
-T_MANUAL="[needs manual merge] Sync upstream v1.4.258"
-dview() { # NUMBER [HEAD] [TITLE] [CREATED_AT]: an open draft of the automation's, as `gh pr view` reads it, 8 hours old by default
-  view "$1" OPEN "${2:-$OLD_SHA}" custom false app/github-actions "$BRANCH" true
-  jq --arg t "${3:-$T_MANUAL}" --arg c "${4:-2026-11-26T04:00:00Z}" '. + {title: $t, createdAt: $c, body: "**Merge with a MERGE COMMIT.** Sync of upstream v1.4.258."}' \
-    "$FIX/view-$1.json" > "$FIX/v.tmp" && mv "$FIX/v.tmp" "$FIX/view-$1.json"
-  jq -n '[{event: "labeled", actor: {login: "github-actions[bot]"}}]' > "$FIX/events-$1.json"
-  echo '[]' > "$FIX/comments-$1.json"; echo '[]' > "$FIX/reviews-$1.json"; echo '[]' > "$FIX/revcomments-$1.json"
-}
-DRAFT=(SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_DRAFT=true REPLACE_RETRY=2)
-NAME_PREFIX="failed draft: "
-world old; dview 43
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"
-v="$(line_of '^pr view 43 --repo balakumardev/orca --json state')"; c="$(line_of '^pr close 43 ')"; d="$(line_of '-X DELETE repos/balakumardev/orca/git/refs/heads/sync/v1.4.258')"; cr="$(line_of '^pr create ')"
-if [ "$o_rc" = 0 ] && [ -n "$v" ] && [ -n "$c" ] && [ -n "$d" ] && [ -n "$cr" ] && [ "$v" -lt "$c" ] && [ "$c" -lt "$d" ] && [ "$d" -lt "$cr" ] && [ "$(origin_sha)" = "$MERGE_SHA" ] && [ "$(out_of pr_number)" = 99 ]; then
-  ok "an old unattended failed draft: re-checked, closed, its branch deleted, the new PR created, in that order, and the new commit is on origin"
-else bad "draft replace: rc=$o_rc v=$v c=$c d=$d cr=$cr origin=$(origin_sha) out=[$o_out] log=[$(tr '\n' ';' < "$tmp/gh.log")]"; fi
-if called 'unattended failed draft older than 6 hours' && called 'automatic retry 2 of 3' && called 'Automatic retries left after this one: 1' && called 'custom-sync:superseded' \
-   && ! called 'superseded: custom moved on, syncing again'; then ok "the close comment says unattended failed draft, older than 6 hours, automatic retry 2 of 3, 1 left, with the shared marker (not the stale-PR text)"
-else bad "draft close call: $(grep '^pr close' "$tmp/gh.log")"; fi
-if called 'pr view 43 .*--json body' && called 'issues/43/events' && called 'issues/43/comments' && called 'pulls/43/reviews' && called 'pulls/43/comments'; then ok "the draft was judged again right before it was closed (description, events, comments, reviews, inline comments read)"
+# ---- a draft is continued like any unmerged PR, and everything is judged again right before it is closed --------------------
+REPLACE=(SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43)
+draft43() { view 43 OPEN "$OLD_SHA" custom false app/github-actions "$BRANCH" true; }
+world old; draft43
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"
+if [ "$o_rc" = 0 ] && called '^pr close 43 ' && [ "$(origin_sha)" = "$MERGE_SHA" ] && [ "$(out_of pr_number)" = 99 ]; then ok "a draft nobody touched: closed, its branch deleted, the new candidate pushed and opened"
+else bad "draft replace: rc=$o_rc out=[$o_out] log=[$(tr '\n' ';' < "$tmp/gh.log")]"; fi
+if called 'pr view 43 .*--json body' && called 'issues/43/events' && called 'issues/43/comments' && called 'pulls/43/reviews' && called 'pulls/43/comments'; then ok "it was judged again right before it was closed (description, events, comments, reviews, inline comments read)"
 else bad "re-read lists: $(tr '\n' ';' < "$tmp/gh.log")"; fi
-world old; dview 43
-run "${DRAFT[@]}" REPLACE_RETRY=3 REPLACE_HEAD="$OLD_SHA"
-if [ "$o_rc" = 0 ] && called 'automatic retry 3 of 3' && called 'No automatic retry is left after this one'; then ok "the third automatic retry's comment says that none is left"; else bad "retry 3: $(grep '^pr close' "$tmp/gh.log")"; fi
-world old; dview 43; comments 43 "github-actions[bot]" "$(printf 'superseded: this was an unattended failed draft older than 6 hours\n\n<!-- custom-sync:superseded -->\n')"; view 43 CLOSED "$OLD_SHA"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"
-if [ "$o_rc" = 0 ] && ! called '^pr close ' && called '-X DELETE' && [ "$(origin_sha)" = "$MERGE_SHA" ] && [ "$(out_of pr_number)" = 99 ]; then ok "a draft an earlier attempt of this job already closed with the marker: no second close, the branch is replaced and the PR opened"
-else bad "draft closed by an earlier attempt: rc=$o_rc out=[$o_out]"; fi
-
-# Everything is read again now: what changed since detect looked leaves the draft alone and nothing is closed, deleted or pushed.
-world old; dview 43; comments 43 balakumardev "I am fixing this one"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person commented while the sync ran"
-if grep -qF "commented on it" <<<"$o_out"; then ok "failed draft: and the warning says so"; else bad "warning: $o_out"; fi
-world old; dview 43; jq '. + [{event: "labeled", actor: {login: "balakumardev"}}]' "$FIX/events-43.json" > "$FIX/e.tmp" && mv "$FIX/e.tmp" "$FIX/events-43.json"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person edited its labels while the sync ran"
-world old; dview 43; jq '. + [{event: "convert_to_draft", actor: {login: "balakumardev"}}]' "$FIX/events-43.json" > "$FIX/e.tmp" && mv "$FIX/e.tmp" "$FIX/events-43.json"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person turned it back into a draft"
-world old; dview 43; jq -n '[{user: {login: "balakumardev"}}]' > "$FIX/reviews-43.json"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person reviewed it"
-world old; dview 43; jq -n '[{user: {login: "balakumardev"}}]' > "$FIX/revcomments-43.json"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person left an inline review comment"
-world old; dview 43 "$OLD_SHA" "[needs manual merge] Sync upstream v1.4.258 (mine)"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "its title was edited"
-world old; dview 43; jq '. + {body: "> [!CAUTION]\n> **Rotate OCGO_API_KEY.**"}' "$FIX/view-43.json" > "$FIX/v.tmp" && mv "$FIX/v.tmp" "$FIX/view-43.json"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "its description carries a key-leak banner"
-world old; dview 43; rm "$FIX/events-43.json"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "its events cannot be read (never read as 'nobody acted')"
-world old; dview 43
-run "${DRAFT[@]}" REPLACE_HEAD=dddddddddddddddddddddddddddddddddddddddd; untouched "its head is not the commit detect judged"
-world old; view 43 OPEN "$OLD_SHA" custom false app/github-actions "$BRANCH" false
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "it was marked ready for review meanwhile (detect judged a draft)"
-if grep -qF "not a draft any more" <<<"$o_out"; then ok "failed draft: and the warning says it is not a draft any more"; else bad "warning: $o_out"; fi
-world old; dview 43 "$OLD_SHA" "$T_MANUAL" "2026-11-26T09:00:00Z"
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "it is younger than 6 hours at the re-check (a clock or a wrong age is never trusted)"
-world old; dview 43; addopen 45 "$OLD_SHA" false main
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "another open PR (base main) has the branch as its head: the branch rule holds for a draft too"
-world old; dview 43
-run SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_HEAD="$OLD_SHA"; untouched "a quiet old draft WITHOUT REPLACE_DRAFT (detect judged it a ready PR): never replaced"
-world old; view 43 OPEN "$OLD_SHA" custom false app/github-actions "$BRANCH" false
-run "${DRAFT[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "REPLACE_DRAFT=true on a ready PR: left alone"
-world old; dview 43
-run SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_DRAFT=true REPLACE_HEAD="$OLD_SHA"
-if [ "$o_rc" != 0 ] && ! called '^pr close ' && ! called '-X DELETE' && [ "$(origin_sha)" = "$OLD_SHA" ] && grep -qF "REPLACE_RETRY" <<<"$o_out"; then ok "REPLACE_DRAFT=true without a retry number: the job dies before it closes anything"
-else bad "no retry number: rc=$o_rc out=[$o_out]"; fi
-world old; dview 43
-run SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_DRAFT=true REPLACE_RETRY=4 REPLACE_HEAD="$OLD_SHA"
-if [ "$o_rc" != 0 ] && ! called '^pr close '; then ok "a retry number above the cap (4) is refused before anything is closed"; else bad "retry 4: rc=$o_rc out=[$o_out]"; fi
-# The ready PR keeps its own comment text.
-world old; view 43 OPEN "$OLD_SHA"
-run SUPERSEDE='[]' ORPHAN_BRANCH=true REPLACE_PR=43 REPLACE_HEAD="$OLD_SHA" REPLACE_DRAFT=false
-if [ "$o_rc" = 0 ] && called 'superseded: custom moved on, syncing again' && ! called 'unattended failed draft'; then ok "a stale READY PR (REPLACE_DRAFT=false) is closed with the old text, unchanged"; else bad "ready replace text: $(grep '^pr close' "$tmp/gh.log")"; fi
+NAME_PREFIX="judged again: "
+add_event() { jq --arg e "$1" '. + [{event: $e, actor: {login: "balakumardev"}}]' "$FIX/events-43.json" > "$FIX/e.tmp" && mv "$FIX/e.tmp" "$FIX/events-43.json"; }
+world old; draft43; comments 43 balakumardev "I am fixing this one"
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person commented while the sync ran"
+if grep -qF "commented on it" <<<"$o_out"; then ok "judged again: and the warning says so"; else bad "warning: $o_out"; fi
+world old; view 43 OPEN "$OLD_SHA"; comments 43 balakumardev "looking"
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person commented on a READY PR"
+world old; draft43; add_event labeled
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person edited its labels while the sync ran"
+world old; draft43; add_event convert_to_draft
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person turned it back into a draft"
+world old; draft43; jq -n '[{user: {login: "balakumardev"}}]' > "$FIX/reviews-43.json"
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person reviewed it"
+world old; draft43; jq -n '[{user: {login: "balakumardev"}}]' > "$FIX/revcomments-43.json"
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "a person left an inline review comment"
+world old; draft43; jq '. + {body: "> [!CAUTION]\n> **Rotate OCGO_API_KEY.**"}' "$FIX/view-43.json" > "$FIX/v.tmp" && mv "$FIX/v.tmp" "$FIX/view-43.json"
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "its description carries a key-leak banner"
+world old; draft43; rm "$FIX/events-43.json"
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "its events cannot be read (never read as 'nobody acted')"
+world old; draft43
+run "${REPLACE[@]}" REPLACE_HEAD=dddddddddddddddddddddddddddddddddddddddd; untouched "its head is not the commit detect judged"
+world old; draft43; addopen 45 "$OLD_SHA" false main
+run "${REPLACE[@]}" REPLACE_HEAD="$OLD_SHA"; untouched "another open PR (base main) has the branch as its head"
 NAME_PREFIX=""
+
+# ---- the budget line in the description and the `continue` output -------------------------------------------------------------
+budget() { # NAME STATE_LINE CONTINUE ENV...: a run that opens the PR
+  local name="$1" line="$2" go="$3"; shift 3
+  run SUPERSEDE='[]' ORPHAN_BRANCH=false "$@"
+  if [ "$o_rc" = 0 ] && grep -qxF "<!-- custom-sync:state $line -->" "$tmp/pr/pr-body.md" && [ "$(out_of continue)" = "$go" ]; then ok "$name"
+  else bad "$name: rc=$o_rc continue=$(out_of continue) body=[$(tr '\n' ';' < "$tmp/pr/pr-body.md")] out=[$o_out]"; fi
+}
+world none; meta true; budget "a first failed candidate: candidate 1, no stale count, its score" "generation=1 stale=0 score=7" true SCORE=7 GENERATION=1
+world none; meta true; budget "a better score than the one before resets the stale count" "generation=3 stale=0 score=40" true SCORE=40 GENERATION=3 PREV_STALE=2 PREV_SCORE=41
+world none; meta true; budget "no better than before: one more candidate without progress" "generation=3 stale=2 score=41" true SCORE=41 GENERATION=3 PREV_STALE=1 PREV_SCORE=41
+world none; meta true; budget "the third candidate in a row without progress: nobody continues it" "generation=5 stale=3 score=1002" false SCORE=1002 GENERATION=5 PREV_STALE=2 PREV_SCORE=41
+world none; meta true; budget "candidate 8 is the last" "generation=8 stale=0 score=2" false SCORE=2 GENERATION=8 PREV_SCORE=9
+world none; budget "a green candidate that may still fail to land is continuable, and never counts as stale" "generation=2 stale=0 score=0" true SCORE=0 GENERATION=2 PREV_STALE=2 PREV_SCORE=0
+world none; meta true; budget "a score that is no number counts as the worst" "generation=1 stale=0 score=999999" true SCORE=abc
+world none; meta true; budget "a key leak is never continued" "generation=1 stale=0 score=100000" false SCORE=100000 'AGENT_KEY_LEAKS=1=2 2= 3='
 
 # ---- the model API refused every round: no PR, a red run (a draft would block the retry) ---------------------------------------
 agent_facts() { # UNRESOLVED STATUS...: the facts as a run with one model round per STATUS left them

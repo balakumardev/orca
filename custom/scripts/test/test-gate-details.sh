@@ -129,6 +129,15 @@ check "an unknown gate id gets the generic excerpt" has "$(gate_details localiza
 check "an empty or missing log gives an empty excerpt" test -z "$(gate_details unit "$tmp/none.log")$(: > "$tmp/empty.log"; gate_details unit "$tmp/empty.log")"
 
 # ---- part 2: bounds and odd bytes --------------------------------------------------------------------------------------------
+echo "gate_error_count: how much is wrong, for ranking candidates"
+for row in "typecheck tsc-plain 7" "typecheck tsc-pretty 7" "lint oxlint-default 4" "lint oxlint-github 4" "lint oxlint-oneline 4" "format oxfmt-check 1" \
+  "unit vitest-failures 3" "unit vitest-unhandled-epipe-rerun 1" "e2e playwright-list 4" "e2e playwright-dot 4" "e2e playwright-list-real-e2e 2" \
+  "e2e e2e-build-failure 25" "mobile-web mobile-web-zod-locales 1"; do
+  read -r id name want <<<"$row"
+  got="$(gate_error_count "$id" "$fix/$name.txt")"
+  if [ "$got" = "$want" ]; then ok "$id $name: $want"; else bad "$id $name: wanted $want, got $got"; fi
+done
+
 echo "bounds and odd bytes"
 big="$tmp/big.log"
 perl -e 'for my $i (1 .. 3000) { printf "  %d) [electron-headless] › tests/e2e/x%d.spec.ts:10:5 › title %d\n\n    Error: expect(locator).toHaveText(expected) failed\n\n    Expected: \"%s\"\n    Received: \"\"\n\n", $i, $i, $i, "y" x 200 } print "  3000 failed\n"' > "$big"
@@ -206,8 +215,9 @@ if run_gates main; then ok "run-gates.sh ran to the end"; else bad "run-gates.sh
 check "gates.json is valid JSON" jq -e . "$gj"
 check "all eight gates failed (the stubs exit 1)" test "$(jq '[.gates[] | select(.status == "fail")] | length' "$gj")" -eq 8
 gate() { jq -r --arg id "$1" '.gates[] | select(.id == $id) | .'"$2" "$gj"; }
+check "every failing gate has an error count of at least 1" test "$(jq '[.gates[] | select(.status == "fail" and .count >= 1)] | length' "$gj")" -eq 8
 check "every failing gate has details" test "$(jq '[.gates[] | select(.status == "fail" and ((.details // "") | length > 0))] | length' "$gj")" -eq 8
-check "every gate keeps output_tail (the old field) and exit_code" test "$(jq '[.gates[] | select((.output_tail | length) > 0 and .exit_code == 1)] | length' "$gj")" -eq 8
+check "every gate keeps output_tail (the old field) and exit_code" test "$(jq '[.gates[] | select((.output_tail | length) > 0 and .exit_code > 0)] | length' "$gj")" -eq 8 # lint and format run through xargs: 123
 check "no details are longer than 12000 bytes" test "$(jq '[.gates[] | .details // "" | utf8bytelength] | max' "$gj")" -le 12000
 check "e2e details: the assertion the old tail could not show" bash -c '[[ "$1" == *"toHaveAttribute"* && "$1" == *"Received: \"\""* ]]' _ "$(gate e2e details)"
 check "e2e output_tail is still only the tail (no assertion above the cut)" bash -c '[[ "$1" != *"toHaveAttribute"* ]]' _ "$(gate e2e output_tail)"
@@ -242,7 +252,7 @@ check "odd bytes through run-gates.sh: typecheck still has details" jq -e '.gate
 # the prompt block
 if declare -F failing_gates_block >/dev/null; then
   blk="$(failing_gates_block 28000 "$gj")"
-  check "prompt block: every failing gate has a header" test "$(grep -c '^### .* (exit 1) - ' <<<"$blk")" -eq 8
+  check "prompt block: every failing gate has a header" test "$(grep -c -E '^### .* \(exit [0-9]+\) - ' <<<"$blk")" -eq 8
   check "prompt block: the mobile web bundle's verdict reaches the repair prompt" bash -c '[[ "$1" == *"### Mobile web bundle (build:mobile-web) (exit 1) - failure excerpt"* && "$1" == *"zod locale tables reached the page"* ]]' _ "$blk"
   check "prompt block: shows the e2e failure excerpt, not the bare tail" bash -c '[[ "$1" == *"toHaveAttribute"* && "$1" == *"failure excerpt"* ]]' _ "$blk"
   check "prompt block: within the 28000-byte budget" test "$(printf '%s' "$blk" | wc -c | tr -d ' ')" -le 28000

@@ -18,7 +18,8 @@
 # a fresh `retry`.
 # Round 0 (the merge job's candidate, no model) counts only as a RESOLVED merge whose gates reported: a clean or scripted merge with a
 # red gate, which round 2 repaired first (custom-sync.yml). In a conflict sync round 0 is the scripts' merge with its markers and has
-# no gates, so it is never a base and never the `latest` attempt a retry is shown: that path is unchanged.
+# no gates, so it is never a base and never the `latest` attempt a retry is shown. Except a RESUMED round 0 (resume-candidate.sh):
+# it holds the previous run's resolution, so it is a base while unresolved as well.
 # Outputs: mode (repair | retry), prev_round (the base for repair; for retry the latest round that left a candidate, whose
 #          unresolved files go into the prompt, or empty), prev_gates_round (prev_round when that round's gate results
 #          exist, else empty: the agent workflow downloads gate results only for a non-empty value; a partly resolved candidate has
@@ -33,6 +34,8 @@ for n in 0 1 2; do
   log "round $n: unresolved=$(jq -r '.unresolved' "$all/round-$n/sync-facts.json") key_leak=$(jq -r '.key_leak // false' "$all/round-$n/sync-facts.json") score=$score"
   if [ "$n" -eq 0 ]; then
     if [ "$score" -lt 1000 ]; then base=0; base_score="$score"; fi # resolved, gates reported (see the header)
+    # A resumed round 0 carries the previous run's work: it is a base while unresolved too, never thrown away by a retry.
+    if [ "$score" -gt 1000 ] && [ "$score" -lt 100000 ] && jq -e '.resumed != null' "$all/round-0/sync-facts.json" >/dev/null; then base=0; base_score="$score"; fi
     continue
   fi
   latest="$n"
@@ -44,7 +47,7 @@ has_gates() { local g; for g in "$all"/gates-"$1"-*/gates.json; do if [ -s "$g" 
 
 if [ -n "$base" ]; then
   if [ "$base_score" -gt 1000 ]; then log "round 3 continues round $base ($((base_score - 1000)) file(s) still unresolved)"
-  else log "round 3 repairs round $base ($base_score failed gate(s))"; fi
+  else log "round 3 repairs round $base (error score $base_score)"; fi
   gh_out mode repair
   gh_out prev_round "$base"
   if has_gates "$base"; then gh_out prev_gates_round "$base"; else gh_out prev_gates_round ""; fi

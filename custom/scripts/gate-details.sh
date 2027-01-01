@@ -212,6 +212,38 @@ PERL
 }
 
 # gate_details ID LOGFILE
+# gate_error_count ID LOGFILE: how much is left to fix behind a FAILED gate, a positive integer (round_score in lib.sh ranks candidates by it):
+# type errors, failed tests plus failed suites, lint errors, files to format or over a cap, failed specs (25 when no spec ran: the build or the
+# setup broke, which hides everything behind it), 1 for every other gate.
+gate_error_count() {
+  local id="$1" log="$2" prog n=""
+  read -r -d '' prog <<'PERL' || true
+my $id = shift @ARGV;
+my ($n, $tests, $suites, $failed, $passed, %d) = (0);
+while (my $l = <STDIN>) {
+  if ($id eq "typecheck") { $d{$l} = 1 if $l =~ /error TS\d+/ }
+  elsif ($id eq "lint") {
+    if ($l =~ /^Found \d+ warnings? and (\d+) errors?/) { $tests += $1 }
+    elsif ($l =~ /^\S.*?:\d+:\d+: error / || $l =~ /^::error / || $l =~ /^\s+(?:x|\xc3\x97) /) { $n++ }
+  }
+  elsif ($id eq "format") { $n += $1 if $l =~ /Format issues found in(?: above)? (\d+) files?/ }
+  elsif ($id eq "lint-caps") { $n++ if $l =~ /^OVER CAP / }
+  elsif ($id =~ /^unit/) { $tests //= $1 if $l =~ /^\s*Tests\s+(\d+) failed/; $suites //= $1 if $l =~ /Failed Suites (\d+)/ }
+  elsif ($id eq "e2e") { $failed += $1 if $l =~ /^\s{0,4}(\d+) (?:failed|interrupted)\b/; $passed = 1 if $l =~ /^\s{0,4}\d+ (?:passed|flaky)\b/ }
+}
+if ($id eq "typecheck") { $n = keys %d }
+elsif ($id eq "lint") { $n = $tests // $n }
+elsif ($id =~ /^unit/) { $n = ($tests // 0) + ($suites // 0) }
+elsif ($id eq "e2e") { $n = $failed // ($passed ? 1 : 25) }
+print $n
+PERL
+  if [ -s "$log" ]; then n="$(gate_details_clean < "$log" | perl -e "$prog" "$id")" || n=""
+  elif [ "$id" = e2e ]; then n=25
+  fi
+  case "$n" in '' | 0 | *[!0-9]*) n=1 ;; esac
+  printf '%s\n' "$n"
+}
+
 gate_details() {
   local id="$1" log="$2" want="${GATE_DETAILS_BYTES:-$GATE_DETAILS_TARGET}" clean body tail_text="" body_text cut=0 room found=1 tail_lines=6 tail_bytes=800
   case "$want" in ''|*[!0-9]*) want="$GATE_DETAILS_TARGET" ;; esac

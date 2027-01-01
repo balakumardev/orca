@@ -3,7 +3,7 @@
 # Usage: pick-round.sh ALL_DIR   (ALL_DIR holds round-N/ and gates-N-*/ directories from download-artifact)
 #
 # round-0 is what the merge job made without a model (clean, scripted, or an unresolved fallback). Rounds 1..3 are
-# agent attempts. Score = round_score in lib.sh: the number of failed gates; 1000 plus the number of files still carrying
+# agent attempts. Score = round_score in lib.sh: how much is left to fix behind the failed gates (error volume, below 1000); 1000 plus the number of files still carrying
 # conflict markers for an unresolved candidate (so the one that got further wins, not merely the later one), and 1000 for a
 # resolved one whose gates never reported or whose gate job did not finish green (GATES_RESULT/GATES_FAILED); a round whose
 # output contained the API key (its edits were discarded) scores 100000 and loses to everything. Lowest score wins; on a tie

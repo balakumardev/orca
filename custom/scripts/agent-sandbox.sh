@@ -48,7 +48,7 @@ as_agent() { # CMD...: run as the unprivileged user with an empty environment bu
 # The stop check (agent-stop-check.sh): a command hook that Claude Code runs when the agent tries to end its turn and that refuses the stop
 # while a cheap deterministic check is red (its own bounds are in that script). Files and registration are ROOT-OWNED, so the agent (another
 # OS user, no sudo) can neither edit the script, its inputs nor the registration; only its state directory is the agent's.
-#   - the hook directory $AGENT_TOOLS_DIR/stop-hook: the script, lib.sh, gate-details.sh, lint-caps.mjs, lost-lines-claims.sh, files.tsv (the files the round may
+#   - the hook directory $AGENT_TOOLS_DIR/stop-hook: the script, lib.sh, gate-details.sh, lint-caps.mjs, lost-lines-claims.sh, unit-tests.txt (the unit test files that were red), files.tsv (the files the round may
 #     edit, written by agent-round.sh prepare; a repair round's holds the whole editable release tree too, about 30000 lines of kind `release`), lost-files.txt (the files the round's report must account for) and hook.conf (state dir, whether dependencies exist, the upstream commit);
 #   - the registration: $AGENT_CLAUDE_MANAGED_DIR/managed-settings.json. NOT `--settings`: the run uses --safe-mode, which switches off every
 #     hook that comes from `--settings` (measured with the pinned CLI, 2.1.325), while the managed settings, which --safe-mode documents as
@@ -73,6 +73,10 @@ install_stop_hook_core() { # DEPS(0|1): prints the stop_hook object, or the reas
   if [ -s "$SYNC_OUT/stop-check-e2e-specs.txt" ]; then
     { grep -E '^tests/e2e/[A-Za-z0-9._@+/-]+\.spec\.ts$' "$SYNC_OUT/stop-check-e2e-specs.txt" || true; } | { grep -v -F '..' || true; } | sed -n '1,8p' > "$stage/e2e-specs.txt"
   else : > "$stage/e2e-specs.txt"; fi
+  # The unit test files that were red in the previous unit check, for the stop check's unit group.
+  if [ -s "$SYNC_OUT/stop-check-unit-tests.txt" ]; then
+    { grep -E '^[A-Za-z0-9._@+/-]+\.(test|spec)\.[cm]?[jt]sx?$' "$SYNC_OUT/stop-check-unit-tests.txt" || true; } | { grep -v -E '\.\.|^[-/]' || true; } | sed -n '1,20p' > "$stage/unit-tests.txt"
+  else : > "$stage/unit-tests.txt"; fi
   if [ -s "$stage/e2e-specs.txt" ] && [ -x "$AGENT_TOOLS_DIR/bin/agent-e2e" ]; then printf 'E2E_WRAPPER=%s\n' "$AGENT_TOOLS_DIR/bin/agent-e2e" >> "$stage/hook.conf"; fi
   chmod 755 "$stage/agent-stop-check.sh"
   as_root rm -rf "$hook_dir" && as_root mkdir -p "$hook_dir" && as_root cp -R "$stage/." "$hook_dir/" || { echo "cannot install $hook_dir"; return 1; }
@@ -183,10 +187,11 @@ stage_one() {
   return 0
 }
 stage_evidence_core() {
-  local gates="${PREV_GATES:-}" e2e="${PREV_E2E_RESULTS:-}" ev="$AGENT_TOOLS_DIR/evidence" d f rel
-  [ -d "$gates" ] || [ -d "$e2e" ] || { echo "no previous check results were downloaded"; return 1; }
+  local gates="${PREV_GATES:-}" e2e="${PREV_E2E_RESULTS:-}" ev="$AGENT_TOOLS_DIR/evidence" list="$SYNC_OUT/files-you-may-edit.txt" d f rel
+  [ -d "$gates" ] || [ -d "$e2e" ] || [ -s "$list" ] || { echo "no previous check results were downloaded"; return 1; }
   case "$ev" in *[!A-Za-z0-9_./-]*) echo "an unsafe character in the evidence path"; return 1 ;; esac
   STAGE_DIR="$(mktemp -d)"; STAGE_BYTES=0; STAGE_FILES=0; STAGE_CUT=false
+  stage_one "$list" files-you-may-edit.txt text 1000000 # first, so that no limit drops it
   if [ -d "$gates" ]; then
     for d in "$gates"/gates-[0-9]*-static "$gates"/gates-[0-9]*-e2e; do
       [ -d "$d" ] && [ ! -L "$d" ] || continue

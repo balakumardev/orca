@@ -1,8 +1,8 @@
 name: custom-alerts
 # One ntfy message to ntfy.sh/bala-ci-automation-alerts when the fork's own automation (custom-sync, custom-release) ends badly on the default
 # branch: failed, timed out or never started. A cancelled run is not reported (a person cancelled it, or a newer run replaced it).
-# Two outcomes end GREEN and are reported by a step inside their own workflow instead: a sync that opens a draft PR that needs a person
-# (custom-sync.yml, job open-pr), and a release that was created, which goes to ntfy.sh/bala-build-alerts (custom-release.yml, job publish).
+# Two outcomes end GREEN and are reported by a step inside their own workflow instead: a sync that has given up on its PR after its
+# retries (custom-sync.yml, job land), and a release that was created, which goes to ntfy.sh/bala-build-alerts (custom-release.yml, job publish).
 #
 # SECURITY: a workflow_run workflow gets its permissions whatever started the run it reports on, and this repository is public. So this one
 # checks out nothing and runs nothing from that run: every value from the event reaches the script as an environment variable (data), never

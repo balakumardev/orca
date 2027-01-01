@@ -39,6 +39,21 @@ caveat() { # TEXT
   jq --arg c "$1" '.caveats = ((.caveats // []) + [$c])' "$f" > "$tmp" && mv "$tmp" "$f"
 }
 
+# test_weakened PATH: prints why an edit to a failing upstream test may not stay, or nothing. Compared with HEAD, comments left out: fewer
+# `expect(` calls, a new way of not running a test, or no content at all. It cannot see a matcher made weaker; the caveat names the file for that.
+test_weakened() {
+  local p="$1" old new
+  [ -f "$p" ] && [ ! -L "$p" ] && [ -s "$p" ] || { echo "the file is missing or empty"; return 0; }
+  local prog='local $/; my $s = <STDIN> // ""; $s =~ s{/\*.*?\*/}{}gs; $s =~ s{^\s*//.*$}{}mg;
+    my $e = () = $s =~ /\bexpect(?:\s*\.\s*(?:soft|poll))?\s*\(/g;
+    my $k = () = $s =~ /\.\s*(?:skip|only|todo|fixme|fails)\b|\b(?:skipIf|runIf)\b/g; print "$e $k"'
+  old="$(git show "HEAD:$p" 2>/dev/null | perl -e "$prog")" || return 0
+  new="$(perl -e "$prog" < "$p")" || return 0
+  if [ "${new% *}" -lt "${old% *}" ]; then echo "it has fewer expect( calls (${new% *}, before ${old% *})"
+  elif [ "${new#* }" -gt "${old#* }" ]; then echo "it adds .skip, .only, .todo, .fixme, .fails, skipIf or runIf"
+  fi
+}
+
 list_unmerged() { git diff --name-only --diff-filter=U | sort -u; }
 
 # our_side_changed PATH: true when our side holds a change in this unmerged file, whatever its path was before. Stage 1 is the
@@ -373,8 +388,17 @@ cmd_finish_core() {
     : > "$kept"; : > "$gone"; : > "$newkept"; : > "$upstream_kept"
     while IFS= read -r p; do
       [ -n "$p" ] || continue
-      grep -qxF -- "$p" "$allowed" && continue
-      if is_delete_request "$p"; then
+      # A failing test of upstream's is guarded, a conflicted one too; our own tests keep kind `owned` and are not.
+      local failing_test=false weak=""
+      if grep -qxF -- "$p" "$SYNC_OUT/failing-tests.txt" 2>/dev/null \
+        && { grep -qxF -- "$p" "$allowed" || grep -qxF -- "$(printf 'failing-test\t%s' "$p")" "$allowed_tsv"; }; then
+        failing_test=true; weak="$(test_weakened "$p")"
+      fi
+      if [ -z "$weak" ] && grep -qxF -- "$p" "$allowed"; then continue; fi
+      if [ -n "$weak" ]; then
+        git checkout -q HEAD -- "$p"
+        caveat "The agent's edit to the failing test $p was reverted: $weak."
+      elif is_delete_request "$p"; then
         # The prompt tells the model to drop an obsolete file with the delete marker, and in a repair round the file is not a
         # conflict, so nothing else would act on it (2026-11-22: it stayed in the tree and broke typecheck, lint and format).
         # Only a file upstream does not carry is ours alone to drop; an upstream file is only ever edited.
@@ -392,6 +416,7 @@ cmd_finish_core() {
       else
         git add --sparse -- "$p"
         printf '%s\n' "$p" >> "$kept"
+        [ "$failing_test" = false ] || caveat "The agent edited $p, a test of upstream's that failed in the previous check. Check that it still asserts what it did, except where a customization changes that behaviour."
       fi
     done < <(git diff --name-only $diff_against | sort -u)
     # A new file gets the same checks, and is then added: the commit below is written from the index, so a file that is not added is not in it.

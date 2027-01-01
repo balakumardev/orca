@@ -30,7 +30,7 @@ git init -q -b main "$src"
   echo 'test("e", () => {})' > src/epsilon.test.ts
   # upstream files that the broad repair scope never offers: a root file, gate machinery, a generated file and a test
   echo '{"name":"x"}' > package.json; mkdir config; echo 'export const gate = 1' > config/gate.mjs
-  echo 'export const g = 1' > src/shared.generated.ts; echo 'test("s", () => {})' > src/shared.test.ts
+  echo 'export const g = 1' > src/shared.generated.ts; echo 'test("s", () => { expect(1).toBe(1) })' > src/shared.test.ts
   git add -A && git commit -q -m "upstream 1.0.0" && git tag v1.0.0
   git branch custom
   edit() { awk -v t="$2" -v n="$3" 'NR == n { print t; next } { print }' "src/$1.ts" > "src/$1.new" && mv "src/$1.new" "src/$1.ts"; }
@@ -117,6 +117,12 @@ case "$mode" in
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
   repair-rm) # deletes an upstream file
     rm src/delta.ts
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  repair-test-weaken) # skips the failing upstream test
+    echo 'test.skip("s", () => { expect(1).toBe(1) })' > src/shared.test.ts
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  repair-test-update) # updates what the failing upstream test expects
+    echo 'test("s", () => { expect(2).toBe(2) })' > src/shared.test.ts
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
   resolve-extra) # resolves the three conflicted files, and also edits an upstream file no customization owns and adds a file
     for f in alpha beta gamma; do resolve "$f"; done
@@ -205,14 +211,14 @@ check "the prompt tells the model the real counts" grep -q 'src/beta.ts (content
 check "the prompt does not double them" test -z "$(grep -F 'src/beta.ts (content, 6' "$tmp/r1.out/agent-prompt.txt" || true)"
 check "no turn cap: the plan has no turn count" jq -e 'has("max_turns") | not' "$tmp/r1.out/agent-plan.json"
 check "no turn cap: the CLI is started without --max-turns" test -z "$(grep -F -e '--max-turns' "$tmp/bin/args" || true)"
-check "the only cap is the 1 hour wall clock" test "$(jq -r .wall_seconds "$tmp/r1.out/agent-plan.json")" = 3600
+check "the only cap is the 90 minute wall clock" test "$(jq -r .wall_seconds "$tmp/r1.out/agent-plan.json")" = 5400
 check "round 1 resolved everything" test "$(facts r1 .unresolved)" = false
 check "a successful round says ok in the job summary" grep -q 'Result: ok\.' "$tmp/r1.summary"
 check "no repair edits are recorded for a first round" test "$(facts r1 '.repair_edits // [] | length')" = 0
 
 echo "round 2 (repair, flash): wider scope, stops early with edits kept"
 round r2 repair repair-max-turns 2 flash r1
-check "repair on Flash: the same 1 hour wall clock" test "$(jq -r .wall_seconds "$tmp/r2.out/agent-plan.json")" = 3600
+check "repair on Flash: the same 90 minute wall clock" test "$(jq -r .wall_seconds "$tmp/r2.out/agent-plan.json")" = 5400
 check "repair prompt: the conflicted files are not given a hunk count" test -z "$(grep -F 'conflict hunk(s)' "$tmp/r2.out/agent-prompt.txt" || true)"
 check "repair prompt: the conflicted files are listed as conflicted in the merge" grep -q 'src/beta.ts (content, conflicted in the merge' "$tmp/r2.out/agent-prompt.txt"
 check "repair prompt: the owned, non-conflicted file is editable" grep -q '^- src/epsilon.ts (owned by a customization)' "$tmp/r2.out/agent-prompt.txt"
@@ -274,6 +280,18 @@ check "...with a caveat" test "$(facts rs '.caveats | map(select(contains("src/d
 round rr repair repair-rm 2 flash r1
 check "an upstream file a repair deleted is put back" test -n "$(git -C "$tmp/rr.repo" ls-tree "$(facts rr .merge_sha)" -- src/delta.ts)"
 
+echo "round 2 (repair): an upstream test that failed in the previous unit check may be updated, not weakened"
+mkdir -p "$tmp/ft-gates/gates-1-static/logs"
+jq -n '{schema: 1, gates: [{id: "unit", status: "fail", exit_code: 1, output_tail: ""}]}' > "$tmp/ft-gates/gates-1-static/gates.json"
+printf ' FAIL  src/shared.test.ts > s\n FAIL  src/not-there.test.ts > s\n Test Files  1 failed (1)\n' > "$tmp/ft-gates/gates-1-static/logs/unit.log"
+round ft1 repair repair-test-update 2 flash r1 "$tmp/ft-gates"
+check "the failing test is editable, as kind failing-test" grep -q -x -F "$(printf 'failing-test\tsrc/shared.test.ts')" "$tmp/ft1.out/allowed-edit-files.tsv"
+check "the prompt lists it and the list is also written to a file" bash -c "grep -q '^- src/shared.test.ts (a test that failed' '$tmp/ft1.out/agent-prompt.txt' && grep -q '^- src/shared.test.ts ' '$tmp/ft1.out/files-you-may-edit.txt'"
+check "the stop check gets the red unit test files that exist" test "$(cat "$tmp/ft1.out/stop-check-unit-tests.txt")" = "src/shared.test.ts"
+check "an update that keeps the assertions stays, and the reviewer is told" bash -c "git -C '$tmp/ft1.repo' show '$(facts ft1 .merge_sha):src/shared.test.ts' | grep -q 'expect(2)' && jq -e '.caveats | map(select(contains(\"edited src/shared.test.ts, a test of upstream\"))) | length == 1' '$tmp/ft1.out/sync-facts.json'"
+round ft2 repair repair-test-weaken 2 flash r1 "$tmp/ft-gates"
+check "an added .skip is reverted with a caveat" bash -c "git -C '$tmp/ft2.repo' show '$(facts ft2 .merge_sha):src/shared.test.ts' | grep -q '^test(' && jq -e '.caveats | map(select(contains(\"failing test src/shared.test.ts was reverted: it adds .skip\"))) | length == 1' '$tmp/ft2.out/sync-facts.json'"
+
 echo "round 1 (first): a resolve round keeps its narrow scope: no upstream file, no new file"
 round rx first resolve-extra 1 flash
 check "the edit to an upstream file no customization owns is reset in a resolve round" test -z "$(git -C "$tmp/rx.repo" show "$(facts rx .merge_sha):src/delta.ts" | grep -F 'EDITED IN A RESOLVE ROUND' || true)"
@@ -300,9 +318,9 @@ check "marker on a file upstream has: the reviewer is told it was reverted" test
 
 echo "every mode and tier gets the same wall clock and no turn count"
 round r2f repair repair-max-turns 2 flash r1
-check "repair on Flash: 1 hour" test "$(jq -r .wall_seconds "$tmp/r2f.out/agent-plan.json")" = 3600
+check "repair on Flash: 90 minutes" test "$(jq -r .wall_seconds "$tmp/r2f.out/agent-plan.json")" = 5400
 round r3r retry resolve 3 flash r2
-check "retry on round 3: 1 hour, no turn count" bash -c "test \"\$(jq -r .wall_seconds '$tmp/r3r.out/agent-plan.json')\" = 3600 && jq -e 'has(\"max_turns\") | not' '$tmp/r3r.out/agent-plan.json'"
+check "retry on round 3: 90 minutes, no turn count" bash -c "test \"\$(jq -r .wall_seconds '$tmp/r3r.out/agent-plan.json')\" = 5400 && jq -e 'has(\"max_turns\") | not' '$tmp/r3r.out/agent-plan.json'"
 
 echo "round 2 (retry) after round 1's job crashed: a fresh merge, no previous round to show"
 round r2c retry resolve 2 flash
@@ -350,7 +368,7 @@ Orca-Custom-Patch: test"
 src_saved="$src"; base_saved="$BASE_SHA"; up_saved="$UPSTREAM_SHA"
 src="$many"; BASE_SHA="$(git -C "$many" rev-parse custom)"; UPSTREAM_SHA="$(git -C "$many" rev-parse 'v1.0.1^{commit}')"
 round m1 first noop 1 flash
-check "14 conflicted files: still no turn count, still 1 hour" bash -c "jq -e 'has(\"max_turns\") | not' '$tmp/m1.out/agent-plan.json' && test \"\$(jq -r .wall_seconds '$tmp/m1.out/agent-plan.json')\" = 3600"
+check "14 conflicted files: still no turn count, still 90 minutes" bash -c "jq -e 'has(\"max_turns\") | not' '$tmp/m1.out/agent-plan.json' && test \"\$(jq -r .wall_seconds '$tmp/m1.out/agent-plan.json')\" = 5400"
 check "14 conflicted files: all 14 are offered to the model" test "$(jq -r .files "$tmp/m1.out/agent-plan.json")" = 14
 
 echo "a modify/delete conflict is the agent's decision: it keeps the file or drops it, nobody has to step in"
