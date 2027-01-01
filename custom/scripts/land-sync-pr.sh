@@ -19,13 +19,13 @@
 #      job, or a person's merge landing in the same minute, must not release twice).
 # Not landing is not an error when the reason is expected (draft, red gates, custom moved): exit 0, the reason goes to the job
 # summary (and to a PR comment). With CONTINUE=true (open-pr.sh: the budget of the tag is not spent) the next custom-sync run is
-# dispatched right away; it continues from this candidate (the cron is the backstop when the dispatch fails). Otherwise the
-# automation has given up: output gave_up=true, and the workflow tells a person. An unexpected error exits non-zero and never
-# dispatches.
+# dispatched right away; it continues from this candidate (the cron is the backstop when the dispatch fails). CONTINUE=later leaves
+# that to the scheduled run. Otherwise the automation has given up: output gave_up=true, and the workflow tells a person. An
+# unexpected error exits non-zero and never dispatches.
 #
 # Env: GH_TOKEN REPO PR_NUMBER MERGE_SHA BASE_SHA ROUND BRANCH BASE_BRANCH IS_TEST TAG_IS_RELEASE INPUT_REF DRAFT
 #      GATES_RESULT ("0=success 1=skipped ..." job results by round) GATES_FAILED ("0=0 1= ..." failed outputs by round)
-#      RUN_URL TAG CONTINUE; Outputs: gave_up (true when not landed and CONTINUE is not true); from the runner: GITHUB_EVENT_NAME GITHUB_REF GITHUB_STEP_SUMMARY. LAND_NAP = seconds between polls (default 5).
+#      RUN_URL TAG CONTINUE; Outputs: gave_up (true when not landed and CONTINUE is neither true nor later); from the runner: GITHUB_EVENT_NAME GITHUB_REF GITHUB_STEP_SUMMARY. LAND_NAP = seconds between polls (default 5).
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -54,7 +54,9 @@ view() { local r; r="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json "$1")" && j
 # next_run: the candidate did not land. Continue by itself, or give up; sets NEXT to the sentence that says which.
 NEXT=""
 next_run() {
-  if [ "${CONTINUE:-}" != true ]; then
+  if [ "${CONTINUE:-}" = later ]; then
+    NEXT="The next scheduled sync continues from this candidate by itself."
+  elif [ "${CONTINUE:-}" != true ]; then
     gh_out gave_up true
     NEXT="The automation has given up on this candidate: it waits for a person (or for a newer release)."
   elif gh workflow run custom-sync.yml --repo "$REPO" --ref custom; then

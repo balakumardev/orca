@@ -51,7 +51,7 @@ fresh() { # NAME: a clone of custom with the fresh round 0 of the merge job in $
   mkdir -p "$d"
   git clone -q --no-hardlinks --single-branch --branch custom "$src" "$d/repo"
   git -C "$d/repo" fetch -q origin 'refs/tags/*:refs/tags/*'
-  ( cd "$d/repo" && sync_env "$d/out" bash "$scripts/sync-merge.sh" start && { [ -f .git/MERGE_HEAD ] && sync_env "$d/out" bash "$scripts/sync-merge.sh" finish || true; } ) > "$d/start.log" 2>&1
+  ( cd "$d/repo" && sync_env "$d/out" bash "$scripts/sync-merge.sh" start && { [ -f .git/MERGE_HEAD ] && sync_env "$d/out" NO_MODEL=1 bash "$scripts/sync-merge.sh" finish || true; } ) > "$d/start.log" 2>&1
 }
 resume() { # NAME HEAD
   local d="$tmp/$1"
@@ -144,5 +144,148 @@ resume broken "$BASE0"
 check "not a candidate: the run goes on" grep -q 'OUTPUT resumed=false' "$tmp/broken/resume.log"
 check "not a candidate: the fresh commit is untouched" test "$(git -C "$tmp/broken/repo" rev-parse sync/v1.0.1)" = "$before"
 check "not a candidate: the facts are untouched" test "$(fact broken '.merge_sha')|$(fact broken '.resumed')" = "$before|null"
+
+# ---- conflicts without markers: a previous decision stands while custom did not touch the file -------------------------------------
+src="$tmp/source2"
+git init -q -b main "$src"
+numbered() { seq 1 20 | sed "s/^/$1 line /"; }
+(
+  cd "$src"
+  mkdir src
+  for f in dropped kept removed later; do numbered "$f" > "src/$f.ts"; done
+  git add -A && git commit -q -m "upstream 1.0.0" && git tag v1.0.0
+  git branch custom
+  git rm -q src/dropped.ts src/kept.ts
+  edit src/removed.ts "removed UPSTREAM" 5 && edit src/later.ts "later UPSTREAM" 5
+  git add -A && git commit -q -m "upstream 1.0.1" && git tag v1.0.1
+  git checkout -q custom
+  edit src/dropped.ts "dropped CUSTOM" 5 && edit src/kept.ts "kept CUSTOM" 5 && git rm -q src/removed.ts
+  mkdir -p src custom && echo v1.0.0 > custom/BASE
+  for f in edited obsolete other; do numbered "ours-$f" > "src/ours-$f.ts"; done
+  git add -A && git commit -q -m "our change
+
+Orca-Custom-Patch: test"
+)
+UPSTREAM_SHA="$(git -C "$src" rev-parse 'v1.0.1^{commit}')"
+BASE0="$(git -C "$src" rev-parse custom)"
+
+fresh first
+(
+  cd "$tmp/first/repo"
+  git checkout -q -B sync/v1.0.1 "$BASE0"
+  rm -f "$tmp/first/out/sync-facts.json"
+  sync_env "$tmp/first/out" bash "$scripts/sync-merge.sh" start
+  echo DELETE-THIS-FILE > src/dropped.ts
+  echo DELETE-THIS-FILE > src/removed.ts
+  edit src/kept.ts "kept FITTED" 10
+  sync_env "$tmp/first/out" bash "$scripts/sync-merge.sh" finish
+  edit src/ours-edited.ts "ours-edited REPAIRED" 10
+  echo DELETE-THIS-FILE > src/ours-obsolete.ts
+  sync_env "$tmp/first/out" bash "$scripts/sync-merge.sh" finish --repair
+  git push -q origin sync/v1.0.1
+) > "$tmp/first/prev.log" 2>&1 || { bad "the candidate with marker-free decisions was built"; tail -n 30 "$tmp/first/prev.log"; exit 1; }
+HEAD2="$(git -C "$src" rev-parse sync/v1.0.1)"
+
+( cd "$src" && edit src/ours-other.ts "ours-other MOVED" 2 && git add -A && git commit -q -m "custom moves elsewhere" )
+fresh stand; resume stand "$HEAD2"
+check "untouched by custom: every decision stands" test "$(fact stand '.unresolved')|$(fact stand .outcome)" = "false|scripted"
+check "untouched by custom: a dropped file stays dropped" absent stand src/dropped.ts
+check "untouched by custom: a deleted file stays deleted" absent stand src/removed.ts
+check "untouched by custom: a kept file keeps the model's fit" has_line stand src/kept.ts "kept FITTED"
+
+(
+  cd "$src"
+  edit src/dropped.ts "dropped CUSTOM TWO" 15 && edit src/kept.ts "kept CUSTOM TWO" 15
+  git rm -q src/later.ts
+  git add -A && git commit -q -m "custom changes the decided files"
+)
+open_list=src/dropped.ts,src/kept.ts,src/later.ts,src/removed.ts
+fresh touched; resume touched "$HEAD2"
+check "decided files changed by custom: no resume" grep -q 'OUTPUT resumed=false' "$tmp/touched/resume.log"
+check "decided files changed by custom: the fresh merge stands" has_line touched src/kept.ts "kept CUSTOM TWO"
+
+# ---- a candidate no model worked on (skip_agent publishes round 0) is not continued as decided ------------------------------------
+fresh skipped
+check "no model: conflicts without markers are not decided" test "$(fact skipped .unresolved)|$(fact skipped '.unresolved_files | sort | join(",")')" = "true|$open_list"
+git -C "$tmp/skipped/repo" push -q -f origin sync/v1.0.1:sync/skipped
+fresh after; resume after "$(git -C "$tmp/skipped/repo" rev-parse sync/v1.0.1)"
+check "continued from it: still open, outcome conflicts" test "$(fact after .outcome)|$(fact after '.unresolved_files | sort | join(",")')" = "conflicts|$open_list"
+
+# ---- a round cut short decides what it changed; the next run keeps the rest open --------------------------------------------------
+fresh half
+(
+  cd "$tmp/half/repo"
+  echo DELETE-THIS-FILE > src/dropped.ts
+  edit src/kept.ts "kept FITTED" 10
+  printf 'src/later.ts\nsrc/removed.ts\n' > "$tmp/half/untouched.txt"
+  sync_env "$tmp/half/out" UNTOUCHED="$tmp/half/untouched.txt" bash "$scripts/sync-merge.sh" finish --repair
+  git push -q -f origin sync/v1.0.1:sync/half
+) > "$tmp/half/round.log" 2>&1 || { bad "the cut-short round ran"; tail -n 30 "$tmp/half/round.log"; }
+check "cut short: only the files it left alone stay open" test "$(fact half '.unresolved_files | sort | join(",")')" = src/later.ts,src/removed.ts
+fresh rest; resume rest "$(git -C "$tmp/half/repo" rev-parse sync/v1.0.1)"
+check "continued from it: the open list is the same" test "$(fact rest '.unresolved_files | sort | join(",")')" = src/later.ts,src/removed.ts
+check "continued from it: the decisions stand" has_line rest src/kept.ts "kept FITTED"
+check "continued from it: the dropped file stays dropped" absent rest src/dropped.ts
+
+# ---- what custom may change under a candidate: upstream moves x.ts to y.ts and deletes gone.ts ------------------------------------
+src="$tmp/source3"
+git init -q -b main "$src"
+(
+  cd "$src"
+  mkdir src
+  for f in x gone; do numbered "$f" > "src/$f.ts"; done
+  git add -A && git commit -q -m "upstream 1.0.0" && git tag v1.0.0
+  git branch custom
+  git mv src/x.ts src/y.ts && git rm -q src/gone.ts
+  git add -A && git commit -q -m "upstream 1.0.1" && git tag v1.0.1
+  git checkout -q custom
+  edit src/gone.ts "gone CUSTOM" 5
+  mkdir -p src custom && echo v1.0.0 > custom/BASE
+  for f in edited quiet; do numbered "ours-$f" > "src/ours-$f.ts"; done
+  echo '{"name":"fixture"}' > package.json
+  git add -A && git commit -q -m "our change
+
+Orca-Custom-Patch: test"
+)
+UPSTREAM_SHA="$(git -C "$src" rev-parse 'v1.0.1^{commit}')"
+BASE0="$(git -C "$src" rev-parse custom)"
+fresh third
+(
+  cd "$tmp/third/repo"
+  echo DELETE-THIS-FILE > src/gone.ts
+  numbered grown >> src/y.ts
+  edit src/ours-edited.ts "ours-edited REPAIRED" 10
+  sync_env "$tmp/third/out" bash "$scripts/sync-merge.sh" finish --repair
+  git push -q origin sync/v1.0.1
+) > "$tmp/third/prev.log" 2>&1 || { bad "the third candidate was built"; tail -n 30 "$tmp/third/prev.log"; exit 1; }
+HEAD3="$(git -C "$src" rev-parse sync/v1.0.1)"
+
+moved_on() { # NAME CMD...: custom is BASE0 plus what CMD changes; then the fresh merge and the resume of the third candidate
+  git -C "$src" reset -q --hard "$BASE0"
+  ( cd "$src" && "${@:2}" && git add -A && git commit -q -m "$1" )
+  fresh "$1"; resume "$1" "$HEAD3"
+}
+refused() { grep -q 'OUTPUT resumed=false' "$tmp/$1/resume.log"; } # NAME
+
+moved_on fix edit src/x.ts "x FIXED" 5
+check "moved, repaired, then fixed by custom: no resume" refused fix
+check "moved, repaired, then fixed by custom: the fix is in the moved file" has_line fix src/y.ts "x FIXED"
+
+moved_on back edit src/gone.ts "gone CUSTOM TWO" 15
+check "custom changes a file the candidate deleted: no resume" refused back
+check "custom changes a file the candidate deleted: it is back and open" has_line back src/gone.ts "gone CUSTOM TWO"
+check "custom changes a file the candidate deleted: listed unresolved" test "$(fact back '.unresolved_files | join(",")')" = src/gone.ts
+
+moved_on drop git rm -q src/ours-edited.ts
+check "custom deletes a file a repair edited: no resume" refused drop
+check "custom deletes a file a repair edited: it stays deleted" absent drop src/ours-edited.ts
+
+moved_on quiet git rm -q src/ours-quiet.ts
+check "custom deletes a file nobody else touched: resumed" test "$(fact quiet '.resumed.pr')|$(fact quiet .unresolved)" = "7|false"
+check "custom deletes a file nobody else touched: deleted, the candidate's work stays" absent quiet src/ours-quiet.ts
+check "custom deletes a file nobody else touched: the repair edit stays" has_line quiet src/ours-edited.ts "ours-edited REPAIRED"
+
+moved_on manifest edit package.json '{"name":"fixture2"}' 1
+check "custom changes package.json: no resume" refused manifest
 
 if [ "$fails" -eq 0 ]; then echo "resume-candidate: all checks passed"; else echo "resume-candidate: $fails check(s) FAILED"; exit 1; fi

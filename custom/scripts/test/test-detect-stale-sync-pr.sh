@@ -271,8 +271,8 @@ budget() { printf '%s|%s|%s' "$(out_of generation)" "$(out_of prev_stale)" "$(ou
 expect_budget() { if [ "$d_rc" = 0 ] && [ "$(out_of replace_pr)" = 43 ] && [ "$(budget)" = "$2" ]; then ok "$1"; else bad "$1: rc=$d_rc budget=[$(budget)] out=[$d_out]"; fi; }
 reset; pristine; pr OPEN 43; body 43 $'Sync.\n\n'"$(state 3 1 41)"$'\n'; : > "$FIX/branch-exists"
 run; expect_budget "the state marker gives the next candidate number and the progress counts" "4|1|41"
-reset; pristine; pr OPEN 43; body 43 "$(state 7 2 9)"$'\nmore text\n'"$(state 2 0 1003)"; : > "$FIX/branch-exists"
-run; expect_budget "the last marker line wins" "3|0|1003"
+reset; pristine; pr OPEN 43; body 43 "$(state 7 2 9)"$'\nmore text\n'"$(state 2 0 1000000003)"; : > "$FIX/branch-exists"
+run; expect_budget "the last marker line wins, an unresolved score included" "3|0|1000000003"
 reset; pristine; pr OPEN 43; body 43 $'Sync.\r\n'"$(state 3 1 41)"$'\r\n'; : > "$FIX/branch-exists"
 run; expect_budget "a description with CRLF line ends is read" "4|1|41"
 reset; pristine; pr OPEN 43; body 43 "text $(state 7 2 9)"$'\n<!-- custom-sync:state generation=7 stale=2 score=x -->\n<!-- custom-sync:state generation=9999 stale=0 score=1 -->'; : > "$FIX/branch-exists"

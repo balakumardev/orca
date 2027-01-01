@@ -184,7 +184,13 @@ score_is "2 type errors, 1 failed test, 8 over-cap files, an e2e build failure" 
 pick_case "fewer errors beat fewer red gates" "$a" 2
 base_case "and round 3 repairs that candidate" "$a" repair 2
 a="$tmp/v2"; mk "$a" 1 false 0; counts "$a" 1 typecheck=5000 unit=900 lint=900 format=900 e2e=900 lint-caps=900
-score_is "a resolved candidate can never reach the unresolved tier" "$a" 1 999
+score_is "error counts are not capped" "$a" 1 9500
+a="$tmp/v4"; mk "$a" 1 false 0; mk "$a" 2 false 0; counts "$a" 1 typecheck=250; counts "$a" 2 typecheck=1500
+score_is "1500 type errors score 1500, so 1500 -> 250 is progress" "$a" 2 1500
+pick_case "250 type errors beat 1500, whichever round came later" "$a" 1
+base_case "and round 3 repairs the 250, not the later 1500" "$a" repair 1
+a="$tmp/v5"; mk "$a" 1 false 0; counts "$a" 1 typecheck=5000000000
+score_is "no count reaches the unresolved tier" "$a" 1 999999999
 a="$tmp/v3"; mk "$a" 1 false 0
 jq -n '{gates: [{id: "install", status: "fail", count: 1}, {id: "typecheck", status: "skip", note: "skipped: dependency install failed"}, {id: "e2e", status: "skip", note: "no Playwright specs in scope"}]}' > "$a/gates-1-static/gates.json"
 score_is "a gate that could not run costs 25, an ordinary skip nothing" "$a" 1 26

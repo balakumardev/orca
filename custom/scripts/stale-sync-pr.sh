@@ -58,7 +58,7 @@ sync_state_marker() { printf '<!-- custom-sync:state generation=%s stale=%s scor
 read_sync_state() {
   local line
   SYNC_PR_GENERATION=1 SYNC_PR_STALE=0 SYNC_PR_SCORE=""
-  line="$(tr -d '\r' <<<"$1" | grep -E '^<!-- custom-sync:state generation=[0-9]{1,3} stale=[0-9]{1,3} score=[0-9]{1,6} -->$' | tail -n 1 || true)"
+  line="$(tr -d '\r' <<<"$1" | grep -E '^<!-- custom-sync:state generation=[0-9]{1,3} stale=[0-9]{1,3} score=[0-9]{1,10} -->$' | tail -n 1 || true)"
   [[ "$line" =~ generation=([0-9]+)\ stale=([0-9]+)\ score=([0-9]+) ]] || return 0
   SYNC_PR_GENERATION=$((10#${BASH_REMATCH[1]}))
   SYNC_PR_STALE=$((10#${BASH_REMATCH[2]}))

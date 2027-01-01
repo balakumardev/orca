@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Continue the previous candidate of a sync tag instead of starting from zero (stale-sync-pr.sh says when). Runs in the `merge` job
 # after `sync-merge.sh start` (and `finish`): the fresh merge onto the CURRENT custom is the committed round 0, and this script lays the
-# previous candidate's resolution over it and commits again with the same two parents, through `sync-merge.sh finish --repair`, so the
-# marker check, the repair bookkeeping and the bundle are the repair rounds' own code. Run at the root of the checkout.
+# previous head's tree over it and commits again with the same two parents, through `sync-merge.sh finish --repair`, so the marker
+# check, the repair bookkeeping and the bundle are the repair rounds' own code. Run at the root of the checkout.
 #
-# The overlay is a 3-way merge of trees: base = the custom tip the previous run started from, ours = the previous head, theirs = the
-# new custom tip. A file custom did not touch keeps the previous content (resolutions, repair edits, new and deleted files), a file
-# custom changed is merged, and a conflict keeps its markers and is listed unresolved. Any failure leaves the fresh candidate as it
-# was (a warning, and the run goes on from zero): a broken resume must never stop the sync.
+# The tree is the previous head's. For what custom changed since the previous run started (our-wins paths: always the fresh merge's):
+#   (a) upstream did not touch it between the two tags and the previous candidate did not touch it: the fresh merge's version, which
+#       is custom's new one with the script's import repoints;
+#   (b) custom modified a file that the previous candidate also has, present at both tags or at neither: `git merge-file` (base =
+#       custom before, ours = previous head, theirs = custom now); a conflict stays open;
+#   (c) anything else, and any package.json or pnpm-lock.yaml: no resume.
+# No resume, like any failure, leaves the fresh candidate as it was (a warning; the run goes on from zero): it must never stop the sync.
+# What the previous candidate left open stays open.
 #
 # Env: SYNC_OUT (round-0, committed), RESUME_HEAD (previous head sha), RESUME_PR (its PR number, for the caveat)
 # Outputs: resumed (true|false); with true also outcome and unresolved, which replace the merge job's.
@@ -45,56 +49,79 @@ prev_link="$(git rev-parse "$RESUME_HEAD^2")"
   || die "the previous candidate was merged from another upstream commit or another BASE tag"
 git merge-base --is-ancestor "$prev_base" "$base_sha" || die "custom did not move forward from ${prev_base:0:10}"
 
-rc=0
-git -c merge.conflictStyle=zdiff3 -c merge.directoryRenames=false -c core.quotePath=false merge-tree --write-tree --no-messages \
-  --name-only -X find-renames=30% --merge-base="$prev_base" "$RESUME_HEAD" "$base_sha" > "$work/merged" || rc=$?
-[ "$rc" -le 1 ] || die "git merge-tree failed with exit $rc"
-tree="$(sed -n 1p "$work/merged")"
-sed -e 1d -e '/^$/d' "$work/merged" > "$work/conflicted"
-git -c core.quotePath=false diff --name-only --no-renames "$prev_base" "$base_sha" > "$work/custom-changed"
-
-# The files the previous candidate left unresolved: the lines of its sentinel file that name a file.
-: > "$work/prev-unresolved"
+# The files the previous candidate left unresolved: the lines of its sentinel file that name a file of any side (it may have none).
+: > "$work/open"
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  if git cat-file -e "$RESUME_HEAD:$p" 2>/dev/null; then printf '%s\n' "$p" >> "$work/prev-unresolved"; fi
+  for rev in "$RESUME_HEAD" "$prev_base" "$base_sha" "$upstream_sha"; do
+    if git cat-file -e "$rev:$p" 2>/dev/null; then printf '%s\n' "$p" >> "$work/open"; break; fi
+  done
 done < <(git show "$RESUME_HEAD:custom/UNRESOLVED-MERGE.txt" 2>/dev/null || true)
 
-# Fork infrastructure, upstream CI, the lockfile and generated files are never carried: the fresh merge already has the right ones.
-by_rule() { our_wins_path "$1" || foreign_ci_path "$1" || generated_path "$1" || [ "$1" = pnpm-lock.yaml ]; }
 listed() { jq -e --arg p "$1" '.conflicts | any(.path == $p)' "$facts" >/dev/null; }
-blob() { git rev-parse -q --verify "$1:$2" 2>/dev/null || true; } # REV PATH -> object id, empty when absent
+entry() { git ls-tree "$1" -- "$2" | cut -f1; } # REV PATH -> "mode type id", empty when absent
+take() { # REV PATH: the file as REV has it, or gone
+  if git cat-file -e "$1:$2" 2>/dev/null; then git checkout -q "$1" -- "$2"; else git rm --sparse -q -f --ignore-unmatch -- "$2"; fi
+}
+merge_custom_change() { # PATH: rule (b)
+  local rc=0
+  git cat-file blob "$prev_base:$1" > "$work/base"
+  git cat-file blob "$base_sha:$1" > "$work/theirs"
+  git cat-file blob "$RESUME_HEAD:$1" > "$work/ours"
+  git merge-file -q --zdiff3 -L 'previous candidate' -L 'custom before' -L 'custom now' "$work/ours" "$work/base" "$work/theirs" || rc=$?
+  [ "$rc" -lt 128 ] || die "not resumable: git merge-file failed on $1 (exit $rc)" # a binary file
+  git checkout -q "$RESUME_HEAD" -- "$1"
+  cat "$work/ours" > "$1"
+  [ "$rc" -eq 0 ] || printf '%s\n' "$1" >> "$work/open"
+}
 
-: > "$work/carried"
+git -c core.quotePath=false diff --name-status --no-renames "$prev_base" "$base_sha" > "$work/custom-diff"
+: > "$work/custom-changed"
+while IFS=$'\t' read -r status p; do
+  [ -n "$p" ] || continue
+  printf '%s\n' "$p" >> "$work/custom-changed"
+  if our_wins_path "$p"; then continue; fi
+  case "$p" in package.json | */package.json | pnpm-lock.yaml) die "not resumable: custom changed $p" ;; esac
+  old="$(entry "$old_commit" "$p")"; new="$(entry "$upstream_sha" "$p")"
+  before="$(entry "$prev_base" "$p")"; prev="$(entry "$RESUME_HEAD" "$p")"; now="$(entry "$base_sha" "$p")"
+  if [ "$old" = "$new" ] && [ "$prev" = "$before" ]; then continue; fi # (a): the fresh merge is checked out
+  # (b), for a regular file whose mode is the same on all three sides.
+  if [ "$status" = M ] && [ "${old:+present}" = "${new:+present}" ] && [[ "${before%% *}" = 100* ]] \
+    && [ "${before%% *}" = "${prev%% *}" ] && [ "${before%% *}" = "${now%% *}" ]; then
+    merge_custom_change "$p"
+  else
+    die "not resumable: custom changed $p, which the previous candidate or upstream changed too ($status)"
+  fi
+done < "$work/custom-diff"
+
+# Everything else is the previous head's.
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  if by_rule "$p"; then continue; fi
-  # Unresolved before and changed by custom since: the fresh merge's markers are the better start.
-  if grep -qxF -- "$p" "$work/prev-unresolved" && grep -qxF -- "$p" "$work/custom-changed"; then continue; fi
-  # Neither the previous candidate nor upstream changed it: the fresh merge knows better (it repoints imports in custom's new code).
-  if [ "$(blob "$RESUME_HEAD" "$p")" = "$(blob "$prev_base" "$p")" ] && [ "$(blob "$old_commit" "$p")" = "$(blob "$upstream_sha" "$p")" ] && ! listed "$p"; then continue; fi
-  if git cat-file -e "$tree:$p" 2>/dev/null; then
-    git checkout -q "$tree" -- "$p"
-  elif listed "$p"; then
-    git rm --sparse -q -f -- "$p"
+  if our_wins_path "$p" || grep -qxF -- "$p" "$work/custom-changed"; then continue; fi
+  if git cat-file -e "$RESUME_HEAD:$p" 2>/dev/null || listed "$p"; then
+    take "$RESUME_HEAD" "$p"
   elif ! git cat-file -e "$upstream_sha:$p" 2>/dev/null; then
     printf '%s\n' "$DELETE_SENTINEL" > "$p" # a file of ours a repair round deleted: finish removes it, as it did then
   else
-    continue
+    die "not resumable: the previous candidate lacks $p, which upstream has"
   fi
-  printf '%s\n' "$p" >> "$work/carried"
-done < <(git -c core.quotePath=false diff --name-only --no-renames "$fresh" "$tree")
+done < <(git -c core.quotePath=false diff --name-only --no-renames "$fresh" "$RESUME_HEAD")
+{ git -c core.quotePath=false diff --name-only --no-renames "$fresh"; git -c core.quotePath=false ls-files --others --exclude-standard; } \
+  | LC_ALL=C sort -u > "$work/carried"
 
-# finish judges only the files the facts list as conflicted: what did not resolve here, now or before, must be in that list.
+# finish judges only the files the facts list as conflicted. A conflict of the fresh merge that is not open was decided by the
+# previous candidate (`agent`); an open one stays `unresolved`, which with NO_MODEL=1 also holds for one without markers.
+open_json="$(jq -R -s -c 'split("\n") | map(select(length > 0))' "$work/open")"
+jq --argjson open "$open_json" '.conflicts |= map(if (.resolution == "pending" or .resolution == "agent" or .resolution == "unresolved")
+  then .path as $p | .resolution = (if ($open | index($p)) then "unresolved" else "agent" end) else . end)' "$facts" > "$work/facts" && cp "$work/facts" "$facts"
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  if by_rule "$p" || { [ ! -f "$p" ] && ! listed "$p"; }; then continue; fi
+  if listed "$p" || [ ! -f "$p" ]; then continue; fi
   kind=other
-  if [ -f "$p" ] && has_markers "$p"; then kind=content; fi
-  jq --arg p "$p" --arg k "$kind" --argjson h "$([ -f "$p" ] && count_markers "$p" || echo 0)" '
-    if (.conflicts | any(.path == $p)) then .conflicts |= map(if .path == $p then .resolution = "unresolved" else . end)
-    else .conflicts += [{path: $p, kind: $k, hunks: $h, resolution: "unresolved"}] end' "$facts" > "$work/facts" && cp "$work/facts" "$facts"
-done < <(cat "$work/conflicted" "$work/prev-unresolved" | sort -u)
+  if has_markers "$p"; then kind=content; fi
+  jq --arg p "$p" --arg k "$kind" --argjson h "$(count_markers "$p")" \
+    '.conflicts += [{path: $p, kind: $k, hunks: $h, resolution: "unresolved"}]' "$facts" > "$work/facts" && cp "$work/facts" "$facts"
+done < <(LC_ALL=C sort -u "$work/open")
 
 # What the previous candidate's repair rounds added or edited beyond the conflicts: in edit scope and gate scope again.
 new_files=() upstream_edits=()
@@ -113,7 +140,7 @@ facts_set repair_upstream_edits "$(json_list ${upstream_edits[@]+"${upstream_edi
 cp "$work/our-files.txt" "$SYNC_OUT/our-files.txt"
 [ -z "$(git diff --name-only HEAD -- package.json ':(glob)**/package.json')" ] || facts_set lockfile_pending true
 
-bash "$tools/sync-merge.sh" finish --repair
+NO_MODEL=1 bash "$tools/sync-merge.sh" finish --repair
 
 unresolved="$(facts_get .unresolved)"
 outcome=scripted

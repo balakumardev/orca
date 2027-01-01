@@ -22,7 +22,7 @@ name: custom-sync
 #   agent3   Flash REPAIRS the best candidate of rounds 1 and 2 (or of rounds 0 and 2 after a merge that needed no model) with that
 #            candidate's real gate output (same wider edit scope as round 2), or continues the one that got furthest; only when
 #            no round left a usable candidate does it start again from scratch
-#            A red round 0 thus costs at most two Flash hours (about $16) per run, on the run's first attempt only
+#            A red round 0 thus costs at most two rounds of 90 minutes (about $24) per run, on the run's first attempt only
 #            On custom, a round whose job crashed (lost runner, timeout) does not stop the later rounds unless its scan
 #            counted a leak; when no round left a candidate at all, open-pr opens no PR and fails, so the next scheduled
 #            sync tries again
@@ -31,7 +31,7 @@ name: custom-sync
 #            PR it continues; on a re-run of the failed jobs adopt the PR attempt 1 opened (custom/scripts/open-pr.sh)
 #   land     real runs only, all gates green, custom unchanged: check-run `gates / result`, merge commit, dispatch the release
 #            (custom/scripts/land-sync-pr.sh). A merge by the workflow token starts no `push:` workflow, hence the dispatch.
-#            Not landed: dispatch custom-sync again, which continues the PR.
+#            Not landed: dispatch custom-sync again, which continues the PR (left to the cron after a runner fault or skip_agent).
 #
 # Why the merge is not `git merge <tag>`: upstream release tags are not ancestors of one another, so a plain merge
 # conflicts in dozens of files nobody touched. sync-merge.sh merges with the previous BASE tag as the merge base
@@ -168,6 +168,7 @@ jobs:
         working-directory: repo
         env:
           SYNC_OUT: ${{ runner.temp }}/out/round-0
+          NO_MODEL: '1' # conflicts without markers stay listed unresolved, so a later run never takes them as decided
         # Round 0 is what scripts alone can do. When git left real conflicts this is the fallback that always exists:
         # the merge with its conflict markers and a sentinel file, which the agent rounds try to improve on and which
         # becomes a draft [needs manual merge] PR if nothing better comes out of them (or skip_agent is set).
@@ -496,6 +497,7 @@ jobs:
           GENERATION: ${{ needs.detect.outputs.generation }}
           PREV_STALE: ${{ needs.detect.outputs.prev_stale }}
           PREV_SCORE: ${{ needs.detect.outputs.prev_score }}
+          SKIP_AGENT: ${{ github.event.inputs.skip_agent }}
           # The same two strings as the step above. When no model round left a candidate because their jobs crashed, open-pr.sh opens no
           # PR and fails (such a draft would spend one of the tag's candidates on nothing), so the next scheduled sync tries again.
           AGENT_RESULTS: ${{ format('1={0} 2={1} 3={2}', needs.agent1.result, needs.agent2.result, needs.pick3.result == 'failure' && 'failure' || needs.agent3.result) }}

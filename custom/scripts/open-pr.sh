@@ -25,13 +25,15 @@
 #   - No PR at all, and exit 1, when nothing was resolved because the model API refused every round (401-403), or because the agent
 #     jobs crashed and no round left a candidate: such a draft would spend a generation on nothing, so the next sync retries it.
 #   - The description ends with the state line (sync_state_marker): which candidate of the tag this is, how many in a row made no
-#     progress, and its score. `continue` is false when the budget in stale-sync-pr.sh is spent or a key leaked: nobody continues it.
+#     progress, and its score. A resolved candidate whose gates never reported passes the count and score before it on unchanged.
+#     `continue` is false when the budget in stale-sync-pr.sh is spent or a key leaked (nobody continues it), `later` when the
+#     scheduled sync should (no gate result, or a run started with skip_agent), true when the next run is to start now.
 #
 # Outputs: pr_url, pr_number, merge_sha, draft, continue (custom-sync's land job reads them).
 # Env: GH_TOKEN, REPO (owner/name), FACTS (sync-facts.json of the chosen round), PR_OUT (output of make-pr-body.sh),
 #      SUPERSEDE (JSON array of PR numbers), ORPHAN_BRANCH (true/false), ORPHAN_SHA (the commit the leftover branch held when detect
 #      looked), REPLACE_PR and REPLACE_HEAD (the PR to replace), SCORE (pick-round.sh), GENERATION, PREV_STALE and PREV_SCORE
-#      (detect-release.sh), RUN_URL, AGENT_RESULTS and AGENT_KEY_LEAKS (optional, "1=<x> 2=<y>
+#      (detect-release.sh), SKIP_AGENT (the run's skip_agent input), RUN_URL, AGENT_RESULTS and AGENT_KEY_LEAKS (optional, "1=<x> 2=<y>
 #      3=<z>": the agent job results and leak counts), GITHUB_REF (set by Actions)
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -52,11 +54,17 @@ title="$(cat "$PR_OUT/pr-title.txt")"
 draft="$(jq -r .draft "$PR_OUT/pr-meta.json")"
 
 # ---- the budget of the tag (stale-sync-pr.sh) --------------------------------------------------------------------------------
-number() { [[ "${1:-}" =~ ^[0-9]{1,6}$ ]]; }
-generation=1 score=999999 stale=0
+number() { [[ "${1:-}" =~ ^[0-9]{1,10}$ ]]; }
+generation=1 score=$SCORE_KEY_LEAK stale=0
 if number "${GENERATION:-}" && [ "$GENERATION" -gt 0 ]; then generation=$((10#$GENERATION)); fi
 if number "${SCORE:-}"; then score=$((10#$SCORE)); fi
-if [ "$draft" = true ] && number "${PREV_SCORE:-}" && [ "$score" -ge "$((10#$PREV_SCORE))" ]; then
+# Resolved, but no gate reported (a runner fault): nothing was measured, so it says nothing about progress.
+unmeasured=false
+if [ "$score" -eq "$SCORE_NO_GATES" ]; then
+  unmeasured=true
+  if number "${PREV_STALE:-}"; then stale=$((10#$PREV_STALE)); fi
+  if number "${PREV_SCORE:-}"; then score=$((10#$PREV_SCORE)); fi
+elif [ "$draft" = true ] && number "${PREV_SCORE:-}" && [ "$score" -ge "$((10#$PREV_SCORE))" ]; then
   stale=1
   if number "${PREV_STALE:-}"; then stale=$((10#$PREV_STALE + 1)); fi
 fi
@@ -65,7 +73,11 @@ for kv in ${AGENT_KEY_LEAKS:-}; do
   if [[ "${kv#*=}" =~ ^[0-9]+$ ]] && [ "${kv#*=}" -gt 0 ]; then leaked=true; fi
 done
 go_on=false
-if [ "$leaked" != true ] && [ "$generation" -lt "$SYNC_MAX_GENERATIONS" ] && [ "$stale" -lt "$SYNC_MAX_STALE" ]; then go_on=true; fi
+if [ "$leaked" != true ] && [ "$generation" -lt "$SYNC_MAX_GENERATIONS" ] && [ "$stale" -lt "$SYNC_MAX_STALE" ]; then
+  go_on=true
+  # Not started at once after a runner fault, nor from a run a person started without the model (the next one would use it).
+  if [ "$unmeasured" = true ] || [ "${SKIP_AGENT:-}" = true ]; then go_on=later; fi
+fi
 printf '\n%s\n' "$(sync_state_marker "$generation" "$stale" "$score")" >> "$PR_OUT/pr-body.md"
 existing_labels="$(gh label list --repo "$REPO" --limit 200 --json name --jq '.[].name')"
 labels=()

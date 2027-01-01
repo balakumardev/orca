@@ -10,7 +10,7 @@
 #
 # The base is the candidate pick-round.sh would publish if the pipeline stopped now, restricted to rounds worth continuing: the
 # round's output did not contain the API key and its merge is either resolved with gates that reported, or only PARTLY resolved
-# (round_score in lib.sh: 1000 + the files still carrying conflict markers). A partly resolved candidate is continued, never
+# (round_score in lib.sh: SCORE_UNRESOLVED + the files still open). A partly resolved candidate is continued, never
 # restarted: v1.4.261 ran out of turns in round 1 with 16 of its 22 model files resolved, the restart threw those away and the
 # stronger, slower model resolved fewer (11) in its own 60 turns. Lowest score wins (a resolved candidate always beats an unresolved one);
 # on a tie the later round (it saw more information).
@@ -28,25 +28,25 @@
 . "$(dirname "$0")/lib.sh"
 
 all="${1:?usage: pick-repair-base.sh ALL_DIR}"
-base="" base_score=999999 latest=""
+base="" base_score=$SCORE_KEY_LEAK latest=""
 for n in 0 1 2; do
   score="$(round_score "$all" "$n")" || { log "round $n: no candidate (no facts or no bundle)"; continue; }
   log "round $n: unresolved=$(jq -r '.unresolved' "$all/round-$n/sync-facts.json") key_leak=$(jq -r '.key_leak // false' "$all/round-$n/sync-facts.json") score=$score"
   if [ "$n" -eq 0 ]; then
-    if [ "$score" -lt 1000 ]; then base=0; base_score="$score"; fi # resolved, gates reported (see the header)
+    if [ "$score" -lt "$SCORE_NO_GATES" ]; then base=0; base_score="$score"; fi # resolved, gates reported (see the header)
     # A resumed round 0 carries the previous run's work: it is a base while unresolved too, never thrown away by a retry.
-    if [ "$score" -gt 1000 ] && [ "$score" -lt 100000 ] && jq -e '.resumed != null' "$all/round-0/sync-facts.json" >/dev/null; then base=0; base_score="$score"; fi
+    if [ "$score" -gt "$SCORE_UNRESOLVED" ] && [ "$score" -lt "$SCORE_KEY_LEAK" ] && jq -e '.resumed != null' "$all/round-0/sync-facts.json" >/dev/null; then base=0; base_score="$score"; fi
     continue
   fi
   latest="$n"
-  # 1000 exactly = resolved but its gates never reported: nothing to repair from. 100000 = key leak.
-  if [ "$score" -ne 1000 ] && [ "$score" -lt 100000 ] && [ "$score" -le "$base_score" ]; then base="$n"; base_score="$score"; fi
+  # SCORE_NO_GATES = resolved but its gates never reported: nothing to repair from.
+  if [ "$score" -ne "$SCORE_NO_GATES" ] && [ "$score" -lt "$SCORE_KEY_LEAK" ] && [ "$score" -le "$base_score" ]; then base="$n"; base_score="$score"; fi
 done
 
 has_gates() { local g; for g in "$all"/gates-"$1"-*/gates.json; do if [ -s "$g" ]; then return 0; fi; done; return 1; }
 
 if [ -n "$base" ]; then
-  if [ "$base_score" -gt 1000 ]; then log "round 3 continues round $base ($((base_score - 1000)) file(s) still unresolved)"
+  if [ "$base_score" -gt "$SCORE_UNRESOLVED" ]; then log "round 3 continues round $base ($((base_score - SCORE_UNRESOLVED)) file(s) still unresolved)"
   else log "round 3 repairs round $base (error score $base_score)"; fi
   gh_out mode repair
   gh_out prev_round "$base"

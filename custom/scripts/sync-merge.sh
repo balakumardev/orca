@@ -39,19 +39,56 @@ caveat() { # TEXT
   jq --arg c "$1" '.caveats = ((.caveats // []) + [$c])' "$f" > "$tmp" && mv "$tmp" "$f"
 }
 
-# test_weakened PATH: prints why an edit to a failing upstream test may not stay, or nothing. Compared with HEAD, comments left out: fewer
-# `expect(` calls, a new way of not running a test, or no content at all. It cannot see a matcher made weaker; the caveat names the file for that.
+# test_weakened PATH: prints why an edit to a failing upstream test may not stay, or nothing. A textual comparison with HEAD, comments left out:
+# the file may not lose assertions, matcher calls or test declarations, nor gain a way of not running or not checking a test. It cannot see an
+# expected value or a matcher weakened in other ways, rows dropped from an `each` table, an assertion removed inside a helper, or a new mock; the
+# caveat names the file for that.
 test_weakened() {
-  local p="$1" old new
+  local p="$1" old prog
   [ -f "$p" ] && [ ! -L "$p" ] && [ -s "$p" ] || { echo "the file is missing or empty"; return 0; }
-  local prog='local $/; my $s = <STDIN> // ""; $s =~ s{/\*.*?\*/}{}gs; $s =~ s{^\s*//.*$}{}mg;
-    my $e = () = $s =~ /\bexpect(?:\s*\.\s*(?:soft|poll))?\s*\(/g;
-    my $k = () = $s =~ /\.\s*(?:skip|only|todo|fixme|fails)\b|\b(?:skipIf|runIf)\b/g; print "$e $k"'
-  old="$(git show "HEAD:$p" 2>/dev/null | perl -e "$prog")" || return 0
-  new="$(perl -e "$prog" < "$p")" || return 0
-  if [ "${new% *}" -lt "${old% *}" ]; then echo "it has fewer expect( calls (${new% *}, before ${old% *})"
-  elif [ "${new#* }" -gt "${old#* }" ]; then echo "it adds .skip, .only, .todo, .fixme, .fails, skipIf or runIf"
-  fi
+  read -r -d '' prog <<'PERL' || true
+    sub code {
+      open my $h, "<", $_[0] or exit 1;
+      local $/;
+      my $s = <$h> // "";
+      $s =~ s{(?<![^\s(\{\[;,=])/\*.*?\*/}{}gs; # not the "/*" inside a glob such as "src/**/*.ts"
+      $s =~ s{^\s*//.*$}{}mg;
+      $s =~ s{([;{}),])[ \t]+//.*$}{$1}mg;
+      return $s;
+    }
+    my ($old, $new) = (code($ARGV[0]), code($ARGV[1]));
+    my $off = qr/(?:skip|only|todo|fixme|fails)/;
+    my $lit = qr/true|false|null|undefined|\d+|'[^'\n]*'|"[^"\n]*"/;
+    for (
+      ["expect( or assert calls", qr/\bexpect(?:\s*\.\s*(?:soft|poll))?\s*\(|(?<![.\w\$])assert(?:\.\w+)?\s*\(/],
+      ["matcher calls", qr/\.\s*to(?:Be\w*|Equal|StrictEqual|Match\w*|Contain\w*|Have\w+|Throw\w*|Satisfy|Pass)\s*\(/],
+      ["test declarations", qr/(?<![.\w\$])(?:it|test)(?:\.(?:each|for|concurrent|sequential|skipIf|runIf|$off))*(?=[(`<])/],
+    ) {
+      my ($what, $re) = @$_;
+      my ($was, $is) = (scalar(() = $old =~ /$re/g), scalar(() = $new =~ /$re/g));
+      if ($is < $was) { print "it has fewer $what ($is, before $was)"; exit }
+    }
+    for (
+      ["a way not to run a test (.skip, .only, .todo, .fixme, .fails, skipIf, runIf or skip())",
+        qr/\.\s*$off\b|\[\s*['"]$off['"]\s*\]|\b(?:skipIf|runIf)\b|(?<![.\w\$])skip\s*\(/],
+      ["a skip, only, todo or fails test option", qr/[{,]\s*['"]?(?:skip|only|todo|fails)['"]?\s*:(?!\s*false\b)|,\s*\{\s*(?:skip|only|todo|fails)\s*\}\s*,/],
+      ["an early return or an if (false)", qr/\breturn(?=[ \t]*(?:;|\}|$))|\bif\s*\(\s*(?:false|0)\s*\)/m],
+      ["an empty catch", qr/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/],
+      ["a check that hardly checks (toBeDefined, toBeTruthy, toBeFalsy, or a literal compared with itself)",
+        qr/\.\s*to(?:BeDefined|BeTruthy|BeFalsy)\b|\bexpect\s*\(\s*($lit)\s*\)\s*\.\s*to(?:Be|Equal|StrictEqual)\s*\(\s*\g{-1}\s*\)/],
+    ) {
+      my ($what, $re) = @$_;
+      my ($was, $is) = (scalar(() = $old =~ /$re/g), scalar(() = $new =~ /$re/g));
+      if ($is > $was) { print "it adds $what"; exit }
+    }
+    # The same number of skips with another condition, such as skipIf(isWindows) turned into skipIf(true).
+    my $cond = qr/(?:\b(?:skipIf|runIf)|\.(?:skip|fixme))\s*\(\s*((?:[^()\n,]|\((?:[^()\n]|\([^()\n]*\))*\))*)/;
+    my %had = map { $_ => 1 } $old =~ /$cond/g;
+    for ($new =~ /$cond/g) { if (!$had{$_}) { print "it changes when a test is skipped"; exit } }
+PERL
+  old="$(mktemp)"
+  if git show "HEAD:$p" > "$old" 2>/dev/null; then perl -e "$prog" "$old" "$p" || echo "it could not be compared with the version before"; fi
+  rm -f "$old"
 }
 
 list_unmerged() { git diff --name-only --diff-filter=U | sort -u; }
@@ -454,6 +491,11 @@ cmd_finish_core() {
     kind="$(jq -r --arg p "$p" '.conflicts[] | select(.path == $p) | .kind' "$facts")"
     res=ok; drop=false
     if [ "$key_leak" = true ]; then res="the agent's output contained the API key; its edits were discarded"
+    # A file without markers that no decision covers yet (`agent`) stays open when no model ran (NO_MODEL=1: round 0, a resume), or
+    # when the round did not end normally and left it as it was (listed in the UNTOUCHED file, agent-round.sh).
+    elif [ "$kind" != content ] && [ "$kind" != both-added ] \
+      && { [ "${NO_MODEL:-}" = 1 ] || grep -qxF -- "$p" "${UNTOUCHED:-/dev/null}"; } \
+      && jq -e --arg p "$p" '.conflicts | any(.path == $p and .resolution != "agent")' "$facts" >/dev/null; then res="no model has decided it"
     elif [ "$kind" != content ] && [ "$kind" != both-added ]; then
       # Modify/delete, and every other kind without markers (a rename conflict, a file placed by git): the file in the tree is one
       # side's version. The agent keeps it (untouched or edited to fit upstream), or replaces it with the delete sentinel; a file

@@ -122,6 +122,15 @@ red_unit_tests() {
     done | sed -n '1,20p'
 }
 
+# conflict_state: "PATH<TAB>HASH" of every conflicted file of the facts as the tree has it now ("-": absent).
+conflict_state() {
+  local p
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    printf '%s\t%s\n' "$p" "$(if [ -f "$p" ]; then git hash-object -- "$p"; else echo -; fi)"
+  done < <(jq -r '.conflicts[].path' "$SYNC_OUT/sync-facts.json")
+}
+
 cmd_prepare() {
   local p prev_facts="${PREV_DIR:+$PREV_DIR/sync-facts.json}"
   if [ "$MODE" = repair ]; then
@@ -146,6 +155,8 @@ cmd_prepare() {
       facts_set agent "$(jq -c '.agent // null' "$SYNC_OUT/prev-facts.json")"
     fi
   fi
+  # What the model is handed, so that `finish` can tell what it changed (in a first round HEAD is not that state).
+  conflict_state > "$SYNC_OUT/conflicts-before.tsv"
 
   local files nfiles check old_tag resume=0 nresume=0
   old_tag="$(facts_get .old_base_tag)"
@@ -832,7 +843,15 @@ cmd_finish() {
   # AGENT_KEY_LEAK=1 makes sync-merge.sh throw away every edit of this round and mark the candidate unresolved.
   local leak_flag=0
   [ "$leaks" -eq 0 ] || leak_flag=1
-  if [ "$MODE" = repair ]; then AGENT_KEY_LEAK="$leak_flag" bash "$TOOLS_DIR/sync-merge.sh" finish --repair; else AGENT_KEY_LEAK="$leak_flag" bash "$TOOLS_DIR/sync-merge.sh" finish; fi
+  # A round that did not end normally (exit code, watchdog, clock, is_error; also refused, skipped, unreadable) decides only
+  # the files without markers that it changed.
+  local untouched="$SYNC_OUT/untouched.txt"
+  : > "$untouched"
+  if [ "$(jq -r '.exit_code // -1' <<<"$run")" != 0 ] || [ "$errflag" != false ]; then
+    conflict_state > "$SYNC_OUT/conflicts-after.tsv"
+    { grep -x -F -f "$SYNC_OUT/conflicts-before.tsv" "$SYNC_OUT/conflicts-after.tsv" || [ $? -eq 1 ]; } | cut -f1 > "$untouched"
+  fi
+  if [ "$MODE" = repair ]; then UNTOUCHED="$untouched" AGENT_KEY_LEAK="$leak_flag" bash "$TOOLS_DIR/sync-merge.sh" finish --repair; else UNTOUCHED="$untouched" AGENT_KEY_LEAK="$leak_flag" bash "$TOOLS_DIR/sync-merge.sh" finish; fi
 }
 
 case "${1:-}" in

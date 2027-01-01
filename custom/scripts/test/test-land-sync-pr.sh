@@ -156,6 +156,8 @@ continued "a draft PR" DRAFT=true
 continued "custom moved during the sync" TIP_BEFORE="$OTHER"
 run "budget spent" CONTINUE=false GATES_FAILED="0= 1=3 2=1 3="
 if [ "$l_rc" = 0 ] && no_writes && grep -qx 'OUTPUT gave_up=true' <<<"$l_out"; then ok "budget spent: no dispatch, gave_up=true"; else bad "gave up: rc=$l_rc calls=[$(cat "$l_log")] out=[$l_out]"; fi
+run "left to the schedule" CONTINUE=later DRAFT=true
+if [ "$l_rc" = 0 ] && [ "$(calls 'workflow run')" = 0 ] && ! grep -q '^OUTPUT gave_up=' <<<"$l_out" && grep -q 'next scheduled sync continues' <<<"$l_out"; then ok "CONTINUE=later: nothing dispatched, not given up"; else bad "later: rc=$l_rc calls=[$(cat "$l_log")] out=[$l_out]"; fi
 run "the dispatch fails" CONTINUE=true DRAFT=true DISPATCH_FAIL_FIRST=5
 if [ "$l_rc" = 0 ] && ! grep -q '^OUTPUT gave_up=' <<<"$l_out" && grep -q 'could not start the next sync run' <<<"$l_out"; then ok "a failed dispatch is a warning: the cron is the backstop"; else bad "dispatch failure: rc=$l_rc out=[$l_out]"; fi
 run "landed" CONTINUE=true

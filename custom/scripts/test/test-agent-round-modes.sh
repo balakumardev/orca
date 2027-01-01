@@ -128,6 +128,13 @@ case "$mode" in
     for f in alpha beta gamma; do resolve "$f"; done
     echo "delta EDITED IN A RESOLVE ROUND" >> src/delta.ts; echo 'export const n = 1' > src/new-file.ts
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":5,"result":"resolved","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
+  cut) # edits nothing and runs out of turns
+    printf '{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":81,"result":"","usage":{"input_tokens":10,"output_tokens":5}}\n'
+    exit 1 ;;
+  cut-drop) # removes one modify/delete file, then runs out of turns
+    printf 'DELETE-THIS-FILE\n' > src/gone.ts
+    printf '{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":81,"result":"","usage":{"input_tokens":10,"output_tokens":5}}\n'
+    exit 1 ;;
   noop) # edits nothing
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
   partial) # resolves one of the three files, then runs out of turns (exit 1, like the real CLI)
@@ -290,7 +297,38 @@ check "the prompt lists it and the list is also written to a file" bash -c "grep
 check "the stop check gets the red unit test files that exist" test "$(cat "$tmp/ft1.out/stop-check-unit-tests.txt")" = "src/shared.test.ts"
 check "an update that keeps the assertions stays, and the reviewer is told" bash -c "git -C '$tmp/ft1.repo' show '$(facts ft1 .merge_sha):src/shared.test.ts' | grep -q 'expect(2)' && jq -e '.caveats | map(select(contains(\"edited src/shared.test.ts, a test of upstream\"))) | length == 1' '$tmp/ft1.out/sync-facts.json'"
 round ft2 repair repair-test-weaken 2 flash r1 "$tmp/ft-gates"
-check "an added .skip is reverted with a caveat" bash -c "git -C '$tmp/ft2.repo' show '$(facts ft2 .merge_sha):src/shared.test.ts' | grep -q '^test(' && jq -e '.caveats | map(select(contains(\"failing test src/shared.test.ts was reverted: it adds .skip\"))) | length == 1' '$tmp/ft2.out/sync-facts.json'"
+check "an added .skip is reverted with a caveat" bash -c "git -C '$tmp/ft2.repo' show '$(facts ft2 .merge_sha):src/shared.test.ts' | grep -q '^test(' && jq -e '.caveats | map(select(contains(\"failing test src/shared.test.ts was reverted: it adds a way not to run a test\"))) | length == 1' '$tmp/ft2.out/sync-facts.json'"
+
+echo "test_weakened: the shortcuts it refuses and the updates it keeps"
+eval "$(sed -n '/^test_weakened()/,/^}/p' "$scripts/sync-merge.sh")"
+tw="$tmp/tw"; git init -q "$tw"
+tw_base=("it('a', () => { expect(f()).toBe(1) })" "it('b', () => { checkRow(g) })" "it.skipIf(isWin)('c', () => { expect(h()).toEqual([2]) })")
+printf '%s\n' "${tw_base[@]}" > "$tw/a.test.ts"
+git -C "$tw" add a.test.ts; git -C "$tw" commit -q -m base
+# tw_case WANT INDEX NEW_LINE: the base file with one line replaced; WANT is a part of the reason, empty when the edit may stay.
+tw_case() {
+  local want="$1" n="$2" line="$3" got
+  local -a l=("${tw_base[@]}")
+  l[n]="$line"
+  printf '%s\n' "${l[@]}" > "$tw/a.test.ts"
+  got="$(cd "$tw" && test_weakened a.test.ts)"
+  if [ -z "$want" ]; then check "kept: ${line:-(line removed)} $got" test -z "$got"; else check "refused ($want): ${line:-(line removed)}" grep -qF -- "$want" <<<"$got"; fi
+}
+tw_case "test option" 0 "it('a', { skip: true }, () => { expect(f()).toBe(1) })"
+tw_case "test option" 0 "it('a', { retry: 2, only: true }, () => { expect(f()).toBe(1) })"
+tw_case "not to run a test" 0 "it('a', (ctx) => { ctx.skip(); expect(f()).toBe(1) })"
+tw_case "not to run a test" 0 "it('a', ({ skip }) => { skip(); expect(f()).toBe(1) })"
+tw_case "fewer test declarations" 1 ""
+tw_case "fewer matcher calls" 0 "it('a', () => { expect(f()) })"
+tw_case "fewer expect( or assert calls" 0 "it('a', () => { f() }) // expect(f()).toBe(1)"
+tw_case "early return" 0 "it('a', () => { return; expect(f()).toBe(1) })"
+tw_case "empty catch" 0 "it('a', () => { try { expect(f()).toBe(1) } catch {} })"
+tw_case "hardly checks" 0 "it('a', () => { expect(f()).toBeTruthy() })"
+tw_case "hardly checks" 0 "it('a', () => { expect(1).toBe(1) })"
+tw_case "when a test is skipped" 2 "it.skipIf(true)('c', () => { expect(h()).toEqual([2]) })"
+tw_case "" 0 "it('a', () => { expect(f()).toBe(7) })"
+tw_case "" 2 "it.skipIf(isWin)('c, renamed', () => { expect(h()).toEqual([3]) })"
+tw_case "" 1 "it('b', () => { checkRow(g, 'src/**/*.ts', { skip: false }) }); it('d', () => { expect(/x/.test(s)).toBe(true) })"
 
 echo "round 1 (first): a resolve round keeps its narrow scope: no upstream file, no new file"
 round rx first resolve-extra 1 flash
@@ -378,12 +416,15 @@ git init -q -b main "$gone"
   cd "$gone"
   mkdir src
   seq 1 20 | sed "s/^/gone line /" > src/gone.ts
+  seq 1 20 | sed "s/^/changed line /" > src/changed.ts
   git add -A && git commit -q -m "upstream 1.0.0" && git tag v1.0.0
   git branch custom
   git rm -q src/gone.ts
+  sed -i.bak '5s/.*/changed UPSTREAM/' src/changed.ts && rm -f src/changed.ts.bak
   git add -A && git commit -q -m "upstream 1.0.1" && git tag v1.0.1
   git checkout -q custom
   sed -i.bak '5s/.*/gone CUSTOM/' src/gone.ts && rm -f src/gone.ts.bak
+  git rm -q src/changed.ts
   mkdir custom && echo v1.0.0 > custom/BASE
   git add -A && git commit -q -m "our change
 
@@ -404,6 +445,13 @@ check "a file the model replaced with the delete line is removed from the merge"
 check "dropped: the merge is resolved" test "$(facts d2 .unresolved)" = false
 check "dropped: the decision is recorded" test "$(facts d2 '.conflicts[] | select(.path == "src/gone.ts") | .decision')" = deleted
 check "dropped: the resolution is the agent's" test "$(facts d2 '.conflicts[] | select(.path == "src/gone.ts") | .resolution')" = agent
+
+round cut1 first cut 1 flash
+check "a round cut short: a file it left alone stays open, on either side of the merge" test "$(facts cut1 '.unresolved_files | sort | join(",")')" = src/changed.ts,src/gone.ts
+round cut2 first cut-drop 1 flash
+check "a round cut short: the file it changed is decided, the other stays open" test "$(facts cut2 '.unresolved_files | join(",")')|$(facts cut2 '.conflicts[] | select(.path == "src/gone.ts") | .decision')" = "src/changed.ts|deleted"
+round cut3 repair cut 2 flash d2
+check "a later round cut short keeps the decisions made before it" test "$(facts cut3 .unresolved)" = false
 
 echo "a conflict of an unusual kind (a rename conflict, a file git placed after a move) is the model's too: no human step is left"
 cp -R "$tmp/d1.out" "$tmp/d3.out"

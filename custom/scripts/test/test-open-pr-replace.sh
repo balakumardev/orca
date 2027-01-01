@@ -301,11 +301,15 @@ budget() { # NAME STATE_LINE CONTINUE ENV...: a run that opens the PR
 world none; meta true; budget "a first failed candidate: candidate 1, no stale count, its score" "generation=1 stale=0 score=7" true SCORE=7 GENERATION=1
 world none; meta true; budget "a better score than the one before resets the stale count" "generation=3 stale=0 score=40" true SCORE=40 GENERATION=3 PREV_STALE=2 PREV_SCORE=41
 world none; meta true; budget "no better than before: one more candidate without progress" "generation=3 stale=2 score=41" true SCORE=41 GENERATION=3 PREV_STALE=1 PREV_SCORE=41
-world none; meta true; budget "the third candidate in a row without progress: nobody continues it" "generation=5 stale=3 score=1002" false SCORE=1002 GENERATION=5 PREV_STALE=2 PREV_SCORE=41
+world none; meta true; budget "the third candidate in a row without progress: nobody continues it" "generation=5 stale=3 score=1000000002" false SCORE=1000000002 GENERATION=5 PREV_STALE=2 PREV_SCORE=41
 world none; meta true; budget "candidate 8 is the last" "generation=8 stale=0 score=2" false SCORE=2 GENERATION=8 PREV_SCORE=9
 world none; budget "a green candidate that may still fail to land is continuable, and never counts as stale" "generation=2 stale=0 score=0" true SCORE=0 GENERATION=2 PREV_STALE=2 PREV_SCORE=0
-world none; meta true; budget "a score that is no number counts as the worst" "generation=1 stale=0 score=999999" true SCORE=abc
-world none; meta true; budget "a key leak is never continued" "generation=1 stale=0 score=100000" false SCORE=100000 'AGENT_KEY_LEAKS=1=2 2= 3='
+world none; meta true; budget "gates never reported: the count and score pass on unchanged, left to the schedule" "generation=3 stale=2 score=41" later SCORE=1000000000 GENERATION=3 PREV_STALE=2 PREV_SCORE=41
+world none; meta true; budget "gates never reported on the first candidate: no run started now" "generation=1 stale=0 score=1000000000" later SCORE=1000000000 GENERATION=1
+world none; meta true; budget "gates never reported on candidate 8: still the last" "generation=8 stale=0 score=1000000000" false SCORE=1000000000 GENERATION=8
+world none; meta true; budget "a skip_agent run never starts the next one" "generation=2 stale=0 score=7" later SCORE=7 GENERATION=2 SKIP_AGENT=true
+world none; meta true; budget "a score that is no number counts as the worst" "generation=1 stale=0 score=2000000000" true SCORE=abc
+world none; meta true; budget "a key leak is never continued" "generation=1 stale=0 score=2000000000" false SCORE=2000000000 'AGENT_KEY_LEAKS=1=2 2= 3='
 
 # ---- the model API refused every round: no PR, a red run (a draft would block the retry) ---------------------------------------
 agent_facts() { # UNRESOLVED STATUS...: the facts as a run with one model round per STATUS left them

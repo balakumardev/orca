@@ -13,7 +13,7 @@
 # An existing PR for sync/<tag> ends the search (a merged one means custom/BASE moved on, one a person closed or touched means "no")
 # UNLESS it is the automation's own, untouched and unmerged: then this run CONTINUES it (outputs replace_pr, replace_head; generation,
 # prev_stale, prev_score count the budget; orphan_branch and orphan_sha: the commit the branch held). resume-candidate.sh lays its
-# resolution over the new merge and open-pr.sh re-checks and replaces it. The rules and the budget are in stale-sync-pr.sh.
+# tree over the new merge where that is safe, and open-pr.sh re-checks and replaces it. The rules and the budget are in stale-sync-pr.sh.
 # FINISH FIRST: while an older release (still newer than custom/BASE) has such a PR within budget, it is the target, not a newer one.
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
