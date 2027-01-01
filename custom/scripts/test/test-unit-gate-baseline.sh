@@ -141,6 +141,7 @@ git -C "$repo" init -q
 printf 'v1.0.0\n' > "$repo/custom/BASE"
 : > "$repo/src/upstream-only.txt"
 : > "$repo/$ORIGIN"
+mkdir -p "$repo/.github/workflows"; : > "$repo/.github/workflows/release-cut.yml"; : > "$repo/.github/workflows/custom-keep.yml"; : > "$repo/.github/dependabot.yml"
 git -C "$repo" add -A && git -C "$repo" commit -q -m "upstream release"
 git -C "$repo" tag v1.0.0
 : > "$repo/src/mine/mine.test.ts"
@@ -158,6 +159,7 @@ cat > "$repo/bin/pnpm" <<'STUB'
 echo "$* [in $PWD]" >> "$STUB_CALLS"
 [ "$1" != install ] || exit "${INSTALL_RC:-0}"
 if [[ " $* " == *" --reporter=json "* ]]; then
+  find .github -type f | LC_ALL=C sort | tr '\n' ' ' > "$STUB_CALLS.gh"
   out=""
   for a in "$@"; do case "$a" in --outputFile=*) out="${a#--outputFile=}" ;; esac; done
   [ "${UP_NO_JSON:-}" != 1 ] || exit 2
@@ -211,6 +213,8 @@ UP_FAILED="$UP_SAME" run_gate same "$real"
 if [ "$g_status" = pass ] && grep -q "also fail on pristine upstream v1.0.0" <<<"$g_note" && grep -q "$FILE" <<<"$g_warn" && grep -q 'not counted\|Not counted' <<<"$g_warn"; then
   ok "gate: the same test fails on the pristine release = pass, with the test named in the note and the warning"
 else bad "gate same: status=$g_status note=[$g_note] warn=[$g_warn]"; fi
+if [ "$(cat "$tmp/calls.txt.gh")" = ".github/workflows/custom-keep.yml " ]; then ok "gate: the release's worktree has no upstream workflow or dependabot file, as after a sync"
+else bad "gate foreign-ci: the worktree held [$(cat "$tmp/calls.txt.gh")]"; fi
 if grep -q -E '^install --frozen-lockfile \[in .*/tree\]$' "$tmp/calls.txt" && grep -q -- "--reporter=json" "$tmp/calls.txt" && grep -q -- "$FILE" <<<"$(grep -- '--reporter=json' "$tmp/calls.txt")"; then
   ok "gate: dependencies are installed in the worktree of the release, and only the failed test file is run there"
 else bad "gate calls: $(cat "$tmp/calls.txt")"; fi

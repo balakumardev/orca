@@ -318,7 +318,7 @@ INSTALL_FAILED=0
 needs_install() { case "$1" in typecheck|lint|format|unit|unit-related|localization|e2e-ratchet|mobile-web) return 0 ;; esac; return 1; }
 
 record() { # id name status exit seconds
-  local id="$1" name="$2" status="$3" rc="$4" secs="$5" tail_text="" notes="" warns="[]" have_details=false
+  local id="$1" name="$2" status="$3" rc="$4" secs="$5" tail_text="" notes="" warns="[]" have_details=false count=0
   local details_file="$OUT/logs/$id.details.txt" # a second `local`: in the first one $id would still be the CALLER's (dynamic scope)
   [ -s "$OUT/logs/$id.log" ] && tail_text="$(strip_ansi < "$OUT/logs/$id.log" | tail -n 40 | tail -c 3500)"
   [ -s "$OUT/notes/$id.txt" ] && notes="$(paste -sd' ' "$OUT/notes/$id.txt")"
@@ -330,10 +330,12 @@ record() { # id name status exit seconds
     if gate_details "$id" "$OUT/logs/$id.log" > "$details_file" 2>/dev/null && [ -s "$details_file" ]; then have_details=true; else rm -f "$details_file"; fi
   fi
   [ "$have_details" = true ] || details_file=/dev/null
+  # How much is left behind a failed gate (round_score ranks the candidates by it); a counting bug must not take the run down.
+  if [ "$status" = fail ]; then count="$(gate_error_count "$id" "$OUT/logs/$id.log" 2>/dev/null || echo 1)"; fi
   jq -n -c --arg id "$id" --arg name "$name" --arg status "$status" --argjson rc "$rc" --argjson secs "$secs" \
-    --arg note "$notes" --arg tail "$tail_text" --argjson warns "$warns" --rawfile details "$details_file" --argjson have_details "$have_details" \
+    --arg note "$notes" --arg tail "$tail_text" --argjson warns "$warns" --rawfile details "$details_file" --argjson have_details "$have_details" --argjson count "${count:-1}" \
     '{id: $id, name: $name, status: $status, exit_code: $rc, seconds: $secs, note: $note, warnings: $warns, output_tail: $tail}
-      + (if $have_details then {details: $details} else {} end)' \
+      + (if $status == "fail" then {count: $count} else {} end) + (if $have_details then {details: $details} else {} end)' \
     >> "$OUT/results.jsonl"
 }
 

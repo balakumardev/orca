@@ -342,7 +342,8 @@ repair_new_file_keepable() {
 # allowed_edit_tsv FACTS REPAIR UPSTREAM_SHA: the files a model round may edit, one `<kind><TAB><path>` per line, sorted by path, from the facts
 # of the candidate and (reading $SYNC_OUT/our-files.txt and $SYNC_OUT/extra-edit-files.txt) the repair extras. REPAIR is 1 or empty.
 # kind: the conflict kind (content, both-added, deleted-by-them, deleted-by-us, other), `owned` (a file our customization commits own),
-# `moved` (a file the hunk-survival gate named), `new` (a file an earlier repair round added: facts.repair_new_files) or `release` (every other
+# `failing-test` (a test or spec of the new release that failed in the previous check; sync-merge.sh finish reverts a weakened one), `moved` (a
+# file the hunk-survival gate named), `new` (a file an earlier repair round added: facts.repair_new_files) or `release` (every other
 # file of the new release, see below). ONE list for two readers, so they cannot drift apart: sync-merge.sh finish enforces it (only the paths),
 # and agent-round.sh prepare hands it to the stop check the agent runs inside (agent-stop-check.sh). A path keeps the first kind it gets.
 # Resolve round: exactly the files the merge left conflicted. Repair round: those plus the files our customization commits own, never fork
@@ -361,6 +362,12 @@ allowed_edit_tsv() {
           if our_wins_path "$p" || foreign_ci_path "$p"; then continue; fi
           printf 'owned\t%s\n' "$p"
         done < "$SYNC_OUT/our-files.txt"
+      fi
+      if [ -s "$SYNC_OUT/failing-tests.txt" ]; then
+        while IFS= read -r p; do
+          case "$p" in *.test.* | *.spec.*) ;; *) continue ;; esac
+          if release_edit_path_ok "$upstream_sha" "$p"; then printf 'failing-test\t%s\n' "$p"; fi
+        done < "$SYNC_OUT/failing-tests.txt"
       fi
       if [ -s "$SYNC_OUT/extra-edit-files.txt" ]; then
         while IFS= read -r p; do
@@ -393,19 +400,24 @@ gate_pair() {
 
 # round_score ALL_DIR N: print how bad round N's candidate is (lower wins); return 1 when the round left no candidate (no
 # sync-facts.json or no merge.bundle, e.g. its job crashed). ALL_DIR holds the downloaded round-N/ and gates-N-*/ directories.
-# Resolved merge: the number of failed gates; 1000 when its gates never reported. Unresolved merge: 1000 plus the number of files
-# still carrying conflict markers (at least 1), so a candidate that resolved more of them wins and any candidate that really
-# passed or failed its gates beats every unresolved one. 100000 when the round's output contained the API key (its edits were
-# discarded): it loses to everything, even to a candidate with every file unresolved.
+# Resolved merge: how much is left to fix, 0 (green) and up: the sum over its failed gates of the gate's `count` (gate_error_count in
+# gate-details.sh; 1 when a record has none), plus 25 for each gate that could not run because the dependency install failed. Not
+# capped in practice, so 1500 -> 250 type errors reads as progress (stale-sync-pr.sh). SCORE_NO_GATES when its gates never reported.
+# Unresolved merge: SCORE_UNRESOLVED plus the number of files still open (at least 1), so a candidate that resolved more of them
+# wins and any candidate that really passed or failed its gates beats every unresolved one. SCORE_KEY_LEAK when the round's output
+# contained the API key (its edits were discarded): it loses to everything, even to a candidate with every file unresolved.
 # With GATES_RESULT/GATES_FAILED (the job results and `failed` outputs of the gates jobs, "0=x 1=y", set by the workflow): a
 # resolved round whose gate job result is not `success` or whose `failed` output is not a number (round abandoned, cancelled,
-# timed out or crashed) scores 1000, like gates that never reported: any candidate whose gates really finished and reported a
-# count (green 0, or red N > 0) beats it, and pick-repair-base.sh does not use it as a base. A `skipped` gate job keeps the old
-# rule (its round did not run gates; files are normally absent, so it already scores 1000). A reported round scores the larger
-# of its gates.json failed count and the job's `failed` output, so a crashed gate job counted by custom-gates' result job
-# cannot read as green. When GATES_RESULT is unset or empty the score is exactly as before.
+# timed out or crashed) scores SCORE_NO_GATES, like gates that never reported: any candidate whose gates really finished and
+# reported a count (green 0, or red N > 0) beats it, and pick-repair-base.sh does not use it as a base. A `skipped` gate job keeps
+# the old rule (its round did not run gates; files are normally absent, so it already scores SCORE_NO_GATES). A failure the job's `failed` output counts
+# and no gates.json records (a crashed gate job counted by custom-gates' result job) adds 25, so it cannot read as green.
+# The tiers are far above any count of errors a release can have.
+SCORE_UNRESOLVED=1000000000
+SCORE_NO_GATES=$SCORE_UNRESOLVED
+SCORE_KEY_LEAK=2000000000
 round_score() {
-  local all="$1" n="$2" d score=1000 g result failed_out failed_count="" has_files=false
+  local all="$1" n="$2" d score=$SCORE_NO_GATES g result failed_out failed_count="" has_files=false top=$((SCORE_UNRESOLVED - 1))
   local -a files=()
   d="$all/round-$n"
   [ -s "$d/sync-facts.json" ] && [ -s "$d/merge.bundle" ] || return 1
@@ -414,27 +426,31 @@ round_score() {
     if [ "${#files[@]}" -gt 0 ]; then
       has_files=true
       failed_count="$(jq -s '[.[].gates[] | select(.status == "fail")] | length' "${files[@]}")"
-      score="$failed_count"
+      score="$(jq -s --argjson top "$top" '[.[].gates[]
+        | if .status == "fail" then (.count // 1 | if type == "number" then floor else 1 end | if . < 1 then 1 else . end)
+          elif .status == "skip" and ((.note // "") | startswith("skipped: dependency install failed")) then 25
+          else 0 end] | add // 0 | if . > $top then $top else . end' "${files[@]}")"
     fi
     if [ -n "${GATES_RESULT:-}" ]; then
       result="$(gate_pair "$GATES_RESULT" "$n")"
       failed_out="$(gate_pair "${GATES_FAILED:-}" "$n")"
       if [ "$result" != skipped ]; then
         if [ "$result" != success ] || ! [[ "$failed_out" =~ ^[0-9]+$ ]]; then
-          score=1000
+          score=$SCORE_NO_GATES
         elif [ "$has_files" = true ]; then
-          if [ "$failed_out" -gt "$failed_count" ]; then score="$failed_out"; fi
+          if [ "$failed_out" -gt "$failed_count" ]; then score=$((score + 25 * (failed_out - failed_count))); fi
+          if [ "$score" -gt "$top" ]; then score=$top; fi
         elif [ "$failed_out" -gt 0 ]; then
-          score="$failed_out"
+          score=$((25 * failed_out))
         else
-          score=1000
+          score=$SCORE_NO_GATES
         fi
       fi
     fi
   else
-    score=$((1000 + $(jq -r '[((.unresolved_files // []) | length), 1] | max' "$d/sync-facts.json")))
+    score=$((SCORE_UNRESOLVED + $(jq -r '[((.unresolved_files // []) | length), 1] | max' "$d/sync-facts.json")))
   fi
-  if [ "$(jq -r '.key_leak // false' "$d/sync-facts.json")" = true ]; then score=100000; fi
+  if [ "$(jq -r '.key_leak // false' "$d/sync-facts.json")" = true ]; then score=$SCORE_KEY_LEAK; fi
   printf '%s\n' "$score"
 }
 

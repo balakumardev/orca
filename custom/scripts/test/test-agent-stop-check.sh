@@ -36,6 +36,23 @@ up="$(git -C "$repo" rev-parse HEAD)"
 # The stub pnpm: `pnpm tc` behaves as $tc/mode says and counts its calls.
 cat > "$stubs/pnpm" <<'S'
 #!/usr/bin/env bash
+if [ "${1:-} ${2:-}" = "exec oxlint" ]; then
+  shift 2; echo "$*" >> "$TC_DIR/lint-calls"
+  case "$(cat "$TC_DIR/lint-mode" 2>/dev/null || echo green)" in
+    red) printf '  x eslint(no-debugger): `debugger` statement is not allowed\n   ,-[src/a.ts:2:1]\nFound 0 warnings and 1 error.\nFinished in %sms on 1 file.\n' "$RANDOM"; exit 1 ;;
+    crash) echo "Command \"oxlint\" not found"; exit 254 ;;
+    *) exit 0 ;;
+  esac
+fi
+if [ "${1:-} ${2:-}" = "exec vitest" ]; then
+  echo "$*" >> "$TC_DIR/unit-calls"
+  case "$(cat "$TC_DIR/unit-mode" 2>/dev/null || echo green)" in
+    red) printf ' FAIL  src/a.test.ts > adds %sms\nAssertionError: expected 1 to be 2\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n   Duration  %sms\n' "$((RANDOM % 900))" "$RANDOM"; exit 1 ;;
+    crash) echo "Error: Cannot find module vitest.config.ts"; exit 1 ;;
+    slow) exec sleep 30 ;;
+    *) exit 0 ;;
+  esac
+fi
 echo x >> "$TC_DIR/calls"
 n="$(wc -l < "$TC_DIR/calls" | tr -d ' ')"
 case "$(cat "$TC_DIR/mode")" in
@@ -89,6 +106,7 @@ install_hook() {
   if [ "${2:0:1}" = "@" ]; then cp "${2:1}" "$out/stop-check-files.tsv"; else printf '%b' "$2" > "$out/stop-check-files.tsv"; fi
   printf '%b' "${3:-}" > "$out/stop-check-lost-files.txt"
   printf '%b' "${4:-}" > "$out/stop-check-e2e-specs.txt"
+  printf '%b' "${5:-}" > "$out/stop-check-unit-tests.txt"
   # E2E_STUB=1: the stub agent-e2e is where setup puts the real wrapper ($AGENT_TOOLS_DIR/bin), so the installer wires it into hook.conf
   if [ "${E2E_STUB:-}" = 1 ]; then mkdir -p "$tmp/tools/bin" && cp "$tmp/e2e-stub.sh" "$tmp/tools/bin/agent-e2e" && chmod +x "$tmp/tools/bin/agent-e2e"; fi
   jq -n -c --arg u "$up" '{upstream_sha: $u}' > "$out/sync-facts.json"
@@ -430,6 +448,44 @@ if ! PATH="/usr/bin:/bin" command -v xvfb-run >/dev/null 2>&1; then
   rm -f "$stubs/xvfb-run"; run_hook; printf '#!/bin/sh\nexec "$@"\n' > "$stubs/xvfb-run"; chmod +x "$stubs/xvfb-run"
   if silent && [ "$(e2e_calls)" = 0 ]; then ok "no Xvfb in the sandbox: the group is skipped"; else bad "no xvfb: rc=$h_rc out=[$h_out] calls $(e2e_calls)"; fi
 else echo "skip: the no-Xvfb case, this machine has xvfb-run in /usr/bin"; fi
+
+echo "lint: oxlint on the changed files the round may edit"
+set_mode() { printf '%s' "$2" > "$tc/$1-mode"; : > "$tc/$1-calls"; }
+mode_calls() { wc -l < "$tc/$1-calls" | tr -d ' '; }
+printf 'export const a = 2\n' > "$repo/src/a.ts"
+install_hook 1 "content${TAB}src/a.ts\nowned${TAB}src/b.ts\n"; set_tc green; set_mode lint red
+run_hook
+check "a lint error blocks before the typecheck, and the reason shows it" bash -c "jq -e '.reason | contains(\"lint is red\") and contains(\"no-debugger\")' '$tmp/h.out' && test '$(tc_calls)' = 0"
+check "only the changed file is linted, not the untouched one the round may edit" test "$(cat "$tc/lint-calls")" = src/a.ts
+run_hook
+if silent && [ "$(st .outcome)" = no-progress ]; then ok "the same lint errors again (only the timing differs): waived"; else bad "lint waiver: rc=$h_rc out=[$h_out] outcome $(st .outcome)"; fi
+install_hook 1 "content${TAB}src/a.ts\n"; set_tc green; set_mode lint crash; run_hook
+if silent && [ "$(tc_calls)" = 1 ]; then ok "oxlint that fails without a diagnostic does not block"; else bad "lint crash: rc=$h_rc out=[$h_out]"; fi
+printf 'export const a = 1\n' > "$repo/src/a.ts"
+install_hook 1 "content${TAB}src/a.ts\n"; set_tc green; set_mode lint red; run_hook
+if silent && [ "$(mode_calls lint)" = 0 ]; then ok "nothing changed: oxlint is not run"; else bad "lint unchanged: rc=$h_rc out=[$h_out] calls $(mode_calls lint)"; fi
+set_mode lint green
+
+echo "unit: the test files that were red in the previous unit check"
+UNITS="src/a.test.ts\nsrc/gone.test.ts\n"
+printf 'test("a", () => {})\n' > "$repo/src/a.test.ts"
+install_hook 1 "content${TAB}src/a.ts\n" "" "" "$UNITS"; set_tc green; set_mode unit green; run_hook
+if silent && [ "$(cat "$tc/unit-calls")" = "exec vitest run --config config/vitest.config.ts --maxWorkers=2 src/a.test.ts" ]; then ok "the existing listed test files are run, once, through the sandbox's vitest"; else bad "unit green: rc=$h_rc out=[$h_out] calls [$(cat "$tc/unit-calls")]"; fi
+install_hook 1 "content${TAB}src/a.ts\n" "" "" "$UNITS"; set_tc green; set_mode unit red; run_hook
+check "a still red test file blocks, named, with the rule for changing tests" reason_has "unit is red" "src/a.test.ts" "never remove an assertion or skip it"
+run_hook
+if silent && [ "$(st .outcome)" = no-progress ]; then ok "the same failed tests again (other durations): waived"; else bad "unit waiver: rc=$h_rc out=[$h_out] outcome $(st .outcome)"; fi
+install_hook 1 "content${TAB}src/a.ts\n" "" "" "$UNITS"; set_tc green; set_mode unit crash; run_hook
+if silent; then ok "a vitest that fails without a failed test does not block"; else bad "unit crash: out=[$h_out]"; fi
+install_hook 1 "content${TAB}src/a.ts\n" "" "" "$UNITS"; set_tc green; set_mode unit slow; run_hook AGENT_STOP_UNIT_TIMEOUT=1
+if silent && [ "$(st .outcome)" = green ]; then ok "a run over its time limit is skipped, not a block"; else bad "unit slow: rc=$h_rc out=[$h_out] outcome $(st .outcome)"; fi
+install_hook 1 "content${TAB}src/a.ts\n" "" "" "$UNITS"; set_tc green; set_mode unit red
+printf '{"calls":1,"blocks":0,"spent_s":0,"unit_spent_s":880,"groups":[],"waived":[],"sigs":{}}\n' > "$state/state.json"
+run_hook
+if silent && [ "$(mode_calls unit)" = 0 ]; then ok "the unit budget is used up: not run"; else bad "unit budget: out=[$h_out] calls $(mode_calls unit)"; fi
+install_hook 1 "content${TAB}src/a.ts\n" "" "" "src/ok.test.ts\n../x.test.ts\n/etc/x.test.ts\n-x.test.ts\nsrc/a.ts\nsrc/has space.test.ts\n"
+check "the installer keeps only plain test paths from the list (it is data from an artifact)" test "$(tr '\n' ' ' < "$tmp/tools/stop-hook/unit-tests.txt")" = "src/ok.test.ts "
+rm -f "$repo/src/a.test.ts"; set_mode unit green
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) FAILED"; exit 1; fi

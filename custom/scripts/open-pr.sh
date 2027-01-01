@@ -4,19 +4,14 @@
 # touches the base branch. Runs git and gh only; no repository code is executed here.
 #
 # Situations besides the plain first run:
-#   - REPLACE_PR (a stale PR of the SAME branch, found by detect-release.sh): the PR is re-checked against the facts detect saw
-#     (still open, same repo, against the base branch, opened by the automation, READY not a draft, head still the commit detect
-#     judged), and only then closed with the superseded marker comment, its branch deleted, and the new candidate pushed to the same
-#     branch name and opened as a new PR. The old PR is closed BEFORE the new one exists (the new one takes its branch name); if the
-#     run dies in between, the next detect finds a PR closed by the automation under the cap and syncs again by itself. If the PR
-#     changed in the meantime (a person pushed to it or turned it into a draft while the sync ran) NOTHING is closed, deleted or
-#     pushed: the job ends green without a PR, with a warning and a summary line, and `land` (which needs pr_number) does not run.
-#   - REPLACE_DRAFT=true (with REPLACE_RETRY, the number of this automatic retry): detect judged an OLD FAILED DRAFT (stale-sync-pr.sh:
-#     a title the automation gives a failed sync, at least 6 hours old, nobody but the automation commented, labeled, renamed, reviewed
-#     or pushed, no key-leak banner). The same flow, with the draft rules instead of "must be ready": the PR must STILL be a draft and
-#     failed_draft_is_unattended must STILL say yes, read again now, because the sync took hours and a person may have commented since.
-#     It is closed with the comment that says it was an unattended failed draft and how many retries are left (the same marker, so the
-#     retry cap counts it). Without REPLACE_DRAFT a draft is never replaced, as before.
+#   - REPLACE_PR (the unmerged PR of the SAME branch that this run continued, found by detect-release.sh): the PR is re-checked
+#     against what detect saw (still open, same repo, against the base branch, opened by the automation, nobody but the automation
+#     acted on it, no key-leak banner, head still the commit detect judged; read again because the sync took hours), and only then
+#     closed with the superseded marker comment, its branch deleted, and the new candidate pushed to the same branch name and opened
+#     as a new PR. The old PR is closed BEFORE the new one exists (the new one takes its branch name); if the run dies in between, the
+#     next detect finds a PR closed by the automation under the cap and syncs again by itself. If the PR changed in the meantime
+#     NOTHING is closed, deleted or pushed: the job ends green without a PR, with a warning and a summary line, and `land` (which
+#     needs pr_number) does not run.
 #   - ORPHAN_BRANCH: a leftover branch with no PR is deleted first so the push stays a plain push.
 #   - A branch is DELETED only on proof, read from GitHub right before the delete (the tip is read again each time, never trusted from
 #     earlier): the tip is exactly the commit detect saw (REPLACE_HEAD for the replaced PR, ORPHAN_SHA for a leftover branch) AND no
@@ -28,13 +23,17 @@
 #     relies on, runs this job again) is adopted, on any attempt: title, body, draft state and labels refreshed from the new gate
 #     results, instead of failing on `gh pr create`.
 #   - No PR at all, and exit 1, when nothing was resolved because the model API refused every round (401-403), or because the agent
-#     jobs crashed and no round left a candidate: a draft would stop every later sync of the tag, so the next scheduled sync retries it.
+#     jobs crashed and no round left a candidate: such a draft would spend a generation on nothing, so the next sync retries it.
+#   - The description ends with the state line (sync_state_marker): which candidate of the tag this is, how many in a row made no
+#     progress, and its score. A resolved candidate whose gates never reported passes the count and score before it on unchanged.
+#     `continue` is false when the budget in stale-sync-pr.sh is spent or a key leaked (nobody continues it), `later` when the
+#     scheduled sync should (no gate result, or a run started with skip_agent), true when the next run is to start now.
 #
-# Outputs: pr_url, pr_number, merge_sha, draft (custom-sync's land job reads them).
+# Outputs: pr_url, pr_number, merge_sha, draft, continue (custom-sync's land job reads them).
 # Env: GH_TOKEN, REPO (owner/name), FACTS (sync-facts.json of the chosen round), PR_OUT (output of make-pr-body.sh),
 #      SUPERSEDE (JSON array of PR numbers), ORPHAN_BRANCH (true/false), ORPHAN_SHA (the commit the leftover branch held when detect
-#      looked), REPLACE_PR and REPLACE_HEAD (stale PR to replace), REPLACE_DRAFT and REPLACE_RETRY (it is an old failed draft; which
-#      automatic retry this is), RUN_URL, AGENT_RESULTS and AGENT_KEY_LEAKS (optional, "1=<x> 2=<y>
+#      looked), REPLACE_PR and REPLACE_HEAD (the PR to replace), SCORE (pick-round.sh), GENERATION, PREV_STALE and PREV_SCORE
+#      (detect-release.sh), SKIP_AGENT (the run's skip_agent input), RUN_URL, AGENT_RESULTS and AGENT_KEY_LEAKS (optional, "1=<x> 2=<y>
 #      3=<z>": the agent job results and leak counts), GITHUB_REF (set by Actions)
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -45,8 +44,6 @@
 SUPERSEDE="${SUPERSEDE:-[]}"
 REPLACE_PR="${REPLACE_PR:-}"
 REPLACE_HEAD="${REPLACE_HEAD:-}"
-REPLACE_DRAFT="${REPLACE_DRAFT:-false}"
-REPLACE_RETRY="${REPLACE_RETRY:-}"
 ORPHAN_SHA="${ORPHAN_SHA:-}"
 branch="$(jq -r .branch "$FACTS")"; base_branch="$(jq -r .base_branch "$FACTS")"; merge_sha="$(jq -r .merge_sha "$FACTS")"
 [[ "$branch" == sync/* || "$branch" == sync-test/* ]] || die "refusing to push '$branch': only sync/* and sync-test/* branches are allowed"
@@ -55,6 +52,33 @@ git rev-parse -q --verify "refs/heads/$branch" >/dev/null || die "branch $branch
 
 title="$(cat "$PR_OUT/pr-title.txt")"
 draft="$(jq -r .draft "$PR_OUT/pr-meta.json")"
+
+# ---- the budget of the tag (stale-sync-pr.sh) --------------------------------------------------------------------------------
+number() { [[ "${1:-}" =~ ^[0-9]{1,10}$ ]]; }
+generation=1 score=$SCORE_KEY_LEAK stale=0
+if number "${GENERATION:-}" && [ "$GENERATION" -gt 0 ]; then generation=$((10#$GENERATION)); fi
+if number "${SCORE:-}"; then score=$((10#$SCORE)); fi
+# Resolved, but no gate reported (a runner fault): nothing was measured, so it says nothing about progress.
+unmeasured=false
+if [ "$score" -eq "$SCORE_NO_GATES" ]; then
+  unmeasured=true
+  if number "${PREV_STALE:-}"; then stale=$((10#$PREV_STALE)); fi
+  if number "${PREV_SCORE:-}"; then score=$((10#$PREV_SCORE)); fi
+elif [ "$draft" = true ] && number "${PREV_SCORE:-}" && [ "$score" -ge "$((10#$PREV_SCORE))" ]; then
+  stale=1
+  if number "${PREV_STALE:-}"; then stale=$((10#$PREV_STALE + 1)); fi
+fi
+leaked="$(jq -r '.key_leak // false' "$FACTS")"
+for kv in ${AGENT_KEY_LEAKS:-}; do
+  if [[ "${kv#*=}" =~ ^[0-9]+$ ]] && [ "${kv#*=}" -gt 0 ]; then leaked=true; fi
+done
+go_on=false
+if [ "$leaked" != true ] && [ "$generation" -lt "$SYNC_MAX_GENERATIONS" ] && [ "$stale" -lt "$SYNC_MAX_STALE" ]; then
+  go_on=true
+  # Not started at once after a runner fault, nor from a run a person started without the model (the next one would use it).
+  if [ "$unmeasured" = true ] || [ "${SKIP_AGENT:-}" = true ]; then go_on=later; fi
+fi
+printf '\n%s\n' "$(sync_state_marker "$generation" "$stale" "$score")" >> "$PR_OUT/pr-body.md"
 existing_labels="$(gh label list --repo "$REPO" --limit 200 --json name --jq '.[].name')"
 labels=()
 for l in $(jq -r '.labels[]' "$PR_OUT/pr-meta.json"); do
@@ -101,9 +125,8 @@ check_branch_may_go() {
 }
 
 # ---- the model API turned every round away and nothing is resolved: no PR, a red run ----------------------------------------
-# A draft PR for this tag would end the search of every later sync for at least 6 hours (an open PR is the answer; an unattended failed
-# draft is replaced only when it is that old, at most 3 times, and never when a person touched it), and every such retry spends a
-# paid round again. With no PR the next scheduled sync starts the tag over at once. A draft is not the answer to a refusal.
+# A draft PR for this tag would spend a candidate of its budget on a run in which no model worked. With no PR (or with the old one
+# left) the next sync starts from where this one started. A draft is not the answer to a refusal.
 if jq -e '.unresolved == true and ((.agent.rounds // []) | length > 0) and all(.agent.rounds[]; ((.api_status // 0) >= 401 and (.api_status // 0) <= 403))' "$FACTS" >/dev/null; then
   refused="$(jq -r '[.agent.rounds[].api_status] | max' "$FACTS")"
   model_api_refused "$refused" || die "the facts of $branch carry an api_status that is not a refusal: '$refused'"
@@ -115,12 +138,11 @@ if jq -e '.unresolved == true and ((.agent.rounds // []) | length > 0) and all(.
 fi
 
 # ---- the model rounds crashed and none left a candidate: no PR, a red run ----------------------------------------------------
-# Seen 2026-11-25 (v1.4.274): round 1 lost its runner, no round left a candidate, and the merge with its markers became a draft that ended
-# the search of every later sync. Here: the chosen candidate carries no agent round record (it is round 0, the scripts' merge), at least
-# one agent job failed or was cancelled (AGENT_RESULTS, the job results), no leak check reported a COUNT (a confirmed leak keeps its
-# draft and banner: a retry would only face the same prompt) and a draft from this run would hold the tag back (6 hours at least, see above): refs/heads/custom (the only
-# ref where the `agent` environment exists; elsewhere its jobs "fail" on purpose), not a rehearsal, a sync/v* branch. Without
-# AGENT_RESULTS (older callers) nothing changes.
+# Seen 2026-11-25 (v1.4.274): round 1 lost its runner, no round left a candidate, and the merge with its markers became a draft. Here:
+# the chosen candidate carries no agent round record (it is round 0, the scripts' merge), at least one agent job failed or was
+# cancelled (AGENT_RESULTS, the job results), no leak check reported a COUNT (a confirmed leak keeps its draft and banner: a retry
+# would only face the same prompt), on refs/heads/custom (the only ref where the `agent` environment exists; elsewhere its jobs
+# "fail" on purpose), not a rehearsal, a sync/v* branch. Without AGENT_RESULTS (older callers) nothing changes.
 crash_rounds=""
 if [ -n "${AGENT_RESULTS:-}" ] && [ "${GITHUB_REF:-}" = refs/heads/custom ] && [[ "$branch" == sync/v* ]] \
    && jq -e '.is_test == false and .outcome == "conflicts" and ((.agent.rounds // []) | length == 0)' "$FACTS" >/dev/null; then
@@ -165,10 +187,7 @@ else
   if [ -n "$REPLACE_PR" ]; then
     [[ "$branch" == sync/* ]] || die "refusing to replace a PR on '$branch': only sync/* branches are replaced"
     [[ "$REPLACE_PR" =~ ^[0-9]+$ ]] && [ -n "$REPLACE_HEAD" ] || die "REPLACE_PR='$REPLACE_PR' REPLACE_HEAD='$REPLACE_HEAD' are not a PR number and a head sha"
-    if [ "$REPLACE_DRAFT" = true ]; then
-      [[ "$REPLACE_RETRY" =~ ^[1-9][0-9]*$ ]] && [ "$REPLACE_RETRY" -le "$SYNC_PR_RETRY_CAP" ] || die "REPLACE_DRAFT=true needs REPLACE_RETRY to be a retry number from 1 to $SYNC_PR_RETRY_CAP (got '$REPLACE_RETRY')"
-    fi
-    info="$(gh pr view "$REPLACE_PR" --repo "$REPO" --json state,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,author,title,createdAt)" \
+    info="$(gh pr view "$REPLACE_PR" --repo "$REPO" --json state,headRefName,headRefOid,baseRefName,isCrossRepository,author)" \
       || die "could not read PR #$REPLACE_PR to re-check it before replacing it"
     ORPHAN_BRANCH=true # the old PR's branch has to go before the new one can take its name
     left_alone=""
@@ -178,26 +197,19 @@ else
         elif [ "$(jq -r '.headRefName' <<<"$info")" != "$branch" ]; then left_alone="its head branch is not $branch"
         elif [ "$(jq -r '.baseRefName' <<<"$info")" != "$base_branch" ] || [ "$base_branch" != custom ]; then left_alone="its base is not custom"
         elif ! jq -e --arg re "$AUTOMATION_LOGIN_RE" '(.author.login // "") | test($re)' <<<"$info" >/dev/null; then left_alone="it was not opened by the automation"
-        elif [ "$REPLACE_DRAFT" != true ] && [ "$(jq -r '.isDraft' <<<"$info")" != false ]; then left_alone="it is a draft now (its gates failed or a person is working on it); only a ready PR is replaced"
-        elif [ "$REPLACE_DRAFT" = true ] && [ "$(jq -r '.isDraft' <<<"$info")" != true ]; then left_alone="it is not a draft any more (a person marked it ready for review), and detect judged it as a failed draft"
         elif [ "$(jq -r '.headRefOid' <<<"$info")" != "$REPLACE_HEAD" ]; then
           left_alone="its head moved from ${REPLACE_HEAD:0:10} to $(jq -r '.headRefOid' <<<"$info" | cut -c1-10) while the sync ran (a person pushed to it?)"
         fi
-        if [ -z "$left_alone" ] && [ "$REPLACE_DRAFT" = true ]; then # detect judged an old failed draft: judged again NOW, a person may have commented since
-          failed_draft_is_unattended "$REPO" "$REPLACE_PR" "$branch" "$(jq -r '.title // ""' <<<"$info")" "$(jq -r '.createdAt // ""' <<<"$info")" || left_alone="$SYNC_PR_WHY"
+        if [ -z "$left_alone" ]; then # judged again NOW: a person may have commented while the sync ran
+          pr_is_unattended "$REPO" "$REPLACE_PR" || left_alone="$SYNC_PR_WHY"
         fi
         if [ -z "$left_alone" ]; then # before closing anything: would its branch be free to delete?
           check_branch_may_go
           left_alone="$BRANCH_BLOCKER"
         fi
         if [ -z "$left_alone" ]; then
-          if [ "$REPLACE_DRAFT" = true ]; then
-            gh pr close "$REPLACE_PR" --repo "$REPO" --comment "$(superseded_draft_comment "$REPLACE_RETRY")" >/dev/null
-            log "closed unattended failed draft PR #$REPLACE_PR (head ${REPLACE_HEAD:0:10}); automatic retry $REPLACE_RETRY of $SYNC_PR_RETRY_CAP, a sync from the current $base_branch"
-          else
-            gh pr close "$REPLACE_PR" --repo "$REPO" --comment "$(superseded_comment)" >/dev/null
-            log "closed stale PR #$REPLACE_PR (head ${REPLACE_HEAD:0:10}); replacing it with a sync from the current $base_branch"
-          fi
+          gh pr close "$REPLACE_PR" --repo "$REPO" --comment "$(superseded_comment "$generation")" >/dev/null
+          log "closed PR #$REPLACE_PR (head ${REPLACE_HEAD:0:10}); candidate $generation continues it on the current $base_branch"
         fi
         ;;
       CLOSED) # an earlier attempt of this very job got this far: carry on only when the automation closed it
@@ -238,6 +250,7 @@ gh_out pr_url "$pr_url"
 gh_out pr_number "$pr_number"
 gh_out merge_sha "$merge_sha" # for the land job: the head the gates ran on
 gh_out draft "$draft"
+gh_out continue "$go_on"
 
 # PRs opened with the workflow token do not trigger pull_request workflows, so required checks would sit at
 # "expected" forever. A commit status under the check's name carries the result of the gates we ran ourselves.

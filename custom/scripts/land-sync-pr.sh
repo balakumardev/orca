@@ -18,11 +18,14 @@
 #      when ANY run of custom-release.yml on custom already exists for the merge commit, pushed or dispatched (a re-run of this
 #      job, or a person's merge landing in the same minute, must not release twice).
 # Not landing is not an error when the reason is expected (draft, red gates, custom moved): exit 0, the reason goes to the job
-# summary and to a PR comment, and the PR stays open for a human. An unexpected error exits non-zero and never dispatches.
+# summary (and to a PR comment). With CONTINUE=true (open-pr.sh: the budget of the tag is not spent) the next custom-sync run is
+# dispatched right away; it continues from this candidate (the cron is the backstop when the dispatch fails). CONTINUE=later leaves
+# that to the scheduled run. Otherwise the automation has given up: output gave_up=true, and the workflow tells a person. An
+# unexpected error exits non-zero and never dispatches.
 #
 # Env: GH_TOKEN REPO PR_NUMBER MERGE_SHA BASE_SHA ROUND BRANCH BASE_BRANCH IS_TEST TAG_IS_RELEASE INPUT_REF DRAFT
 #      GATES_RESULT ("0=success 1=skipped ..." job results by round) GATES_FAILED ("0=0 1= ..." failed outputs by round)
-#      RUN_URL TAG; from the runner: GITHUB_EVENT_NAME GITHUB_REF GITHUB_STEP_SUMMARY. LAND_NAP = seconds between polls (default 5).
+#      RUN_URL TAG CONTINUE; Outputs: gave_up (true when not landed and CONTINUE is neither true nor later); from the runner: GITHUB_EVENT_NAME GITHUB_REF GITHUB_STEP_SUMMARY. LAND_NAP = seconds between polls (default 5).
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -48,11 +51,28 @@ comment() { gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$1" >/dev/null || 
 nap() { sleep "${LAND_NAP:-5}"; }
 tip() { local r; r="$(gh api "repos/$REPO/git/ref/heads/custom")" && jq -r '.object.sha' <<<"$r"; }
 view() { local r; r="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json "$1")" && jq -r "$2" <<<"$r"; }
-# decline REASON: expected reasons not to land. Nothing was changed; a human takes the PR from here.
+# next_run: the candidate did not land. Continue by itself, or give up; sets NEXT to the sentence that says which.
+NEXT=""
+next_run() {
+  if [ "${CONTINUE:-}" = later ]; then
+    NEXT="The next scheduled sync continues from this candidate by itself."
+  elif [ "${CONTINUE:-}" != true ]; then
+    gh_out gave_up true
+    NEXT="The automation has given up on this candidate: it waits for a person (or for a newer release)."
+  elif gh workflow run custom-sync.yml --repo "$REPO" --ref custom; then
+    NEXT="The next sync run was started and continues from this candidate by itself."
+  else
+    warn "could not start the next sync run; the scheduled one continues from this candidate"
+    NEXT="The next scheduled sync continues from this candidate by itself."
+  fi
+  say "$NEXT"
+}
+# decline REASON: expected reasons not to land. Nothing was changed.
 decline() {
   say "### custom-sync landing: not landed ($TAG)"
   say "$1"
-  comment "Not merged automatically: $1 The PR is left open for a human."
+  next_run
+  comment "Not merged automatically: $1 $NEXT"
   exit 0
 }
 # fail REASON: an unexpected error. The job turns red; nothing after this point runs.
@@ -66,7 +86,8 @@ fail() {
 # ---- 2. draft and gates ----------------------------------------------------------------------------------------------------
 if [ "$DRAFT" != false ]; then
   say "### custom-sync landing: not landed ($TAG)"
-  say "The PR is a draft (gates failed or the merge is unresolved); the PR body says which. Left for a human."
+  say "The PR is a draft (gates failed or the merge is unresolved); the PR body says which."
+  next_run
   exit 0
 fi
 # shellcheck disable=SC2086 # word splitting of the "round=value" list is the point
@@ -85,7 +106,7 @@ jq -e --arg sha "$MERGE_SHA" --arg branch "$BRANCH" \
   '.state == "OPEN" and .isDraft == false and .baseRefName == "custom" and .headRefName == $branch and .headRefOid == $sha and .isCrossRepository == false' \
   <<<"$pr" >/dev/null || fail "PR #$PR_NUMBER is not the open PR this run created (not open, a draft, another base or branch, a fork, or its head is not ${MERGE_SHA:0:10}). This run merged nothing; if the PR is already merged, an earlier attempt of this job did it: check that the release was requested."
 now="$(tip)" || fail "could not read the tip of custom. This run merged nothing."
-[ "$now" = "$BASE_SHA" ] || decline "custom moved from ${BASE_SHA:0:10} to ${now:0:10} while the sync ran, so the gates ran against an old base. If nobody pushes to this branch, the next scheduled sync closes this PR and syncs again from the current custom; pushing to the branch (or closing the PR) takes it over."
+[ "$now" = "$BASE_SHA" ] || decline "custom moved from ${BASE_SHA:0:10} to ${now:0:10} while the sync ran, so the gates ran against an old base. Pushing to this branch (or closing the PR) takes it over."
 
 # ---- 4. the required check -------------------------------------------------------------------------------------------------
 summary="custom-sync ran the gates on this merge commit (mode sync: static and e2e jobs of custom-gates.yml): $gates_note.${RUN_URL:+ Run: $RUN_URL}"

@@ -142,6 +142,12 @@ unit_baseline_open() {
     echo "unit baseline: could not check out $UB_LABEL, the gate stays red:"; tail -n 5 "$UB_DIR/worktree.log"; return 1
   fi
   UB_TREE="$(cd "$UB_DIR/tree" && pwd -P)" # vitest reports real paths
+  # Every sync deletes upstream's workflows and dependabot.yml. The baseline loses them too, so a test that reads one (v1.4.329:
+  # remote-server-distribution.test.ts reads release-cut.yml) fails on it as well and is excused.
+  local ci
+  while IFS= read -r -d '' ci; do
+    if foreign_ci_path "$ci"; then rm -f -- "$UB_TREE/$ci"; fi
+  done < <(git -C "$UB_TREE" ls-files -z -- .github)
   if ! ( cd "$UB_TREE" && with_timeout 900 pnpm install --frozen-lockfile ) >"$UB_DIR/install.log" 2>&1; then
     echo "unit baseline: pnpm install failed on $UB_LABEL, the gate stays red. Last lines:"; tail -n 8 "$UB_DIR/install.log" | sed 's/^/  /'; return 1
   fi

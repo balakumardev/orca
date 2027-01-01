@@ -39,6 +39,58 @@ caveat() { # TEXT
   jq --arg c "$1" '.caveats = ((.caveats // []) + [$c])' "$f" > "$tmp" && mv "$tmp" "$f"
 }
 
+# test_weakened PATH: prints why an edit to a failing upstream test may not stay, or nothing. A textual comparison with HEAD, comments left out:
+# the file may not lose assertions, matcher calls or test declarations, nor gain a way of not running or not checking a test. It cannot see an
+# expected value or a matcher weakened in other ways, rows dropped from an `each` table, an assertion removed inside a helper, or a new mock; the
+# caveat names the file for that.
+test_weakened() {
+  local p="$1" old prog
+  [ -f "$p" ] && [ ! -L "$p" ] && [ -s "$p" ] || { echo "the file is missing or empty"; return 0; }
+  read -r -d '' prog <<'PERL' || true
+    sub code {
+      open my $h, "<", $_[0] or exit 1;
+      local $/;
+      my $s = <$h> // "";
+      $s =~ s{(?<![^\s(\{\[;,=])/\*.*?\*/}{}gs; # not the "/*" inside a glob such as "src/**/*.ts"
+      $s =~ s{^\s*//.*$}{}mg;
+      $s =~ s{([;{}),])[ \t]+//.*$}{$1}mg;
+      return $s;
+    }
+    my ($old, $new) = (code($ARGV[0]), code($ARGV[1]));
+    my $off = qr/(?:skip|only|todo|fixme|fails)/;
+    my $lit = qr/true|false|null|undefined|\d+|'[^'\n]*'|"[^"\n]*"/;
+    for (
+      ["expect( or assert calls", qr/\bexpect(?:\s*\.\s*(?:soft|poll))?\s*\(|(?<![.\w\$])assert(?:\.\w+)?\s*\(/],
+      ["matcher calls", qr/\.\s*to(?:Be\w*|Equal|StrictEqual|Match\w*|Contain\w*|Have\w+|Throw\w*|Satisfy|Pass)\s*\(/],
+      ["test declarations", qr/(?<![.\w\$])(?:it|test)(?:\.(?:each|for|concurrent|sequential|skipIf|runIf|$off))*(?=[(`<])/],
+    ) {
+      my ($what, $re) = @$_;
+      my ($was, $is) = (scalar(() = $old =~ /$re/g), scalar(() = $new =~ /$re/g));
+      if ($is < $was) { print "it has fewer $what ($is, before $was)"; exit }
+    }
+    for (
+      ["a way not to run a test (.skip, .only, .todo, .fixme, .fails, skipIf, runIf or skip())",
+        qr/\.\s*$off\b|\[\s*['"]$off['"]\s*\]|\b(?:skipIf|runIf)\b|(?<![.\w\$])skip\s*\(/],
+      ["a skip, only, todo or fails test option", qr/[{,]\s*['"]?(?:skip|only|todo|fails)['"]?\s*:(?!\s*false\b)|,\s*\{\s*(?:skip|only|todo|fails)\s*\}\s*,/],
+      ["an early return or an if (false)", qr/\breturn(?=[ \t]*(?:;|\}|$))|\bif\s*\(\s*(?:false|0)\s*\)/m],
+      ["an empty catch", qr/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/],
+      ["a check that hardly checks (toBeDefined, toBeTruthy, toBeFalsy, or a literal compared with itself)",
+        qr/\.\s*to(?:BeDefined|BeTruthy|BeFalsy)\b|\bexpect\s*\(\s*($lit)\s*\)\s*\.\s*to(?:Be|Equal|StrictEqual)\s*\(\s*\g{-1}\s*\)/],
+    ) {
+      my ($what, $re) = @$_;
+      my ($was, $is) = (scalar(() = $old =~ /$re/g), scalar(() = $new =~ /$re/g));
+      if ($is > $was) { print "it adds $what"; exit }
+    }
+    # The same number of skips with another condition, such as skipIf(isWindows) turned into skipIf(true).
+    my $cond = qr/(?:\b(?:skipIf|runIf)|\.(?:skip|fixme))\s*\(\s*((?:[^()\n,]|\((?:[^()\n]|\([^()\n]*\))*\))*)/;
+    my %had = map { $_ => 1 } $old =~ /$cond/g;
+    for ($new =~ /$cond/g) { if (!$had{$_}) { print "it changes when a test is skipped"; exit } }
+PERL
+  old="$(mktemp)"
+  if git show "HEAD:$p" > "$old" 2>/dev/null; then perl -e "$prog" "$old" "$p" || echo "it could not be compared with the version before"; fi
+  rm -f "$old"
+}
+
 list_unmerged() { git diff --name-only --diff-filter=U | sort -u; }
 
 # our_side_changed PATH: true when our side holds a change in this unmerged file, whatever its path was before. Stage 1 is the
@@ -373,8 +425,17 @@ cmd_finish_core() {
     : > "$kept"; : > "$gone"; : > "$newkept"; : > "$upstream_kept"
     while IFS= read -r p; do
       [ -n "$p" ] || continue
-      grep -qxF -- "$p" "$allowed" && continue
-      if is_delete_request "$p"; then
+      # A failing test of upstream's is guarded, a conflicted one too; our own tests keep kind `owned` and are not.
+      local failing_test=false weak=""
+      if grep -qxF -- "$p" "$SYNC_OUT/failing-tests.txt" 2>/dev/null \
+        && { grep -qxF -- "$p" "$allowed" || grep -qxF -- "$(printf 'failing-test\t%s' "$p")" "$allowed_tsv"; }; then
+        failing_test=true; weak="$(test_weakened "$p")"
+      fi
+      if [ -z "$weak" ] && grep -qxF -- "$p" "$allowed"; then continue; fi
+      if [ -n "$weak" ]; then
+        git checkout -q HEAD -- "$p"
+        caveat "The agent's edit to the failing test $p was reverted: $weak."
+      elif is_delete_request "$p"; then
         # The prompt tells the model to drop an obsolete file with the delete marker, and in a repair round the file is not a
         # conflict, so nothing else would act on it (2026-11-22: it stayed in the tree and broke typecheck, lint and format).
         # Only a file upstream does not carry is ours alone to drop; an upstream file is only ever edited.
@@ -392,6 +453,7 @@ cmd_finish_core() {
       else
         git add --sparse -- "$p"
         printf '%s\n' "$p" >> "$kept"
+        [ "$failing_test" = false ] || caveat "The agent edited $p, a test of upstream's that failed in the previous check. Check that it still asserts what it did, except where a customization changes that behaviour."
       fi
     done < <(git diff --name-only $diff_against | sort -u)
     # A new file gets the same checks, and is then added: the commit below is written from the index, so a file that is not added is not in it.
@@ -429,6 +491,11 @@ cmd_finish_core() {
     kind="$(jq -r --arg p "$p" '.conflicts[] | select(.path == $p) | .kind' "$facts")"
     res=ok; drop=false
     if [ "$key_leak" = true ]; then res="the agent's output contained the API key; its edits were discarded"
+    # A file without markers that no decision covers yet (`agent`) stays open when no model ran (NO_MODEL=1: round 0, a resume), or
+    # when the round did not end normally and left it as it was (listed in the UNTOUCHED file, agent-round.sh).
+    elif [ "$kind" != content ] && [ "$kind" != both-added ] \
+      && { [ "${NO_MODEL:-}" = 1 ] || grep -qxF -- "$p" "${UNTOUCHED:-/dev/null}"; } \
+      && jq -e --arg p "$p" '.conflicts | any(.path == $p and .resolution != "agent")' "$facts" >/dev/null; then res="no model has decided it"
     elif [ "$kind" != content ] && [ "$kind" != both-added ]; then
       # Modify/delete, and every other kind without markers (a rename conflict, a file placed by git): the file in the tree is one
       # side's version. The agent keeps it (untouched or edited to fit upstream), or replaces it with the delete sentinel; a file

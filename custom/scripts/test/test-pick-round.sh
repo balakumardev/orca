@@ -166,6 +166,42 @@ pick_env_case "a reported red round 1 (2 failed gates) beats a round 3 whose gat
 a="$tmp/g3"; mk "$a" 0 false 0
 pick_env_case "a skipped gate job (round 0 on the conflict path) does not change the scoring" "$a" 0 GATES_RESULT="0=skipped" GATES_FAILED="0="
 
+# ---- candidates are ranked by how much is left to fix, not by how many gates are red ---------------------------------------
+counts() { # ALL N ID=COUNT...: round N's static gates.json with these failed gates
+  local all="$1" n="$2" g='[]' kv; shift 2
+  for kv in "$@"; do g="$(jq -c --arg id "${kv%%=*}" --argjson c "${kv#*=}" '. + [{id: $id, status: "fail", count: $c}]' <<<"$g")"; done
+  jq -n --argjson g "$g" '{gates: $g}' > "$all/gates-$n-static/gates.json"
+}
+score_is() { # NAME ALL N WANT
+  local got; got="$(bash -c '. "$1/lib.sh"; round_score "$2" "$3"' _ "$scripts" "$2" "$3")"
+  if [ "$got" = "$4" ]; then ok "score: $1 -> $4"; else bad "score: $1: got [$got], want $4"; fi
+}
+# PR 173: round A failed 3 gates (37 type errors, 81 tests, 1 lint), round B 4 (2 type errors, 1 test, 8 files over a cap, an e2e build failure).
+a="$tmp/v1"; mk "$a" 1 false 0; mk "$a" 2 false 0
+counts "$a" 1 typecheck=37 unit=81 lint=1; counts "$a" 2 typecheck=2 unit=1 lint-caps=8 e2e=25
+score_is "37 type errors, 81 failed tests, 1 lint error" "$a" 1 119
+score_is "2 type errors, 1 failed test, 8 over-cap files, an e2e build failure" "$a" 2 36
+pick_case "fewer errors beat fewer red gates" "$a" 2
+base_case "and round 3 repairs that candidate" "$a" repair 2
+a="$tmp/v2"; mk "$a" 1 false 0; counts "$a" 1 typecheck=5000 unit=900 lint=900 format=900 e2e=900 lint-caps=900
+score_is "error counts are not capped" "$a" 1 9500
+a="$tmp/v4"; mk "$a" 1 false 0; mk "$a" 2 false 0; counts "$a" 1 typecheck=250; counts "$a" 2 typecheck=1500
+score_is "1500 type errors score 1500, so 1500 -> 250 is progress" "$a" 2 1500
+pick_case "250 type errors beat 1500, whichever round came later" "$a" 1
+base_case "and round 3 repairs the 250, not the later 1500" "$a" repair 1
+a="$tmp/v5"; mk "$a" 1 false 0; counts "$a" 1 typecheck=5000000000
+score_is "no count reaches the unresolved tier" "$a" 1 999999999
+a="$tmp/v3"; mk "$a" 1 false 0
+jq -n '{gates: [{id: "install", status: "fail", count: 1}, {id: "typecheck", status: "skip", note: "skipped: dependency install failed"}, {id: "e2e", status: "skip", note: "no Playwright specs in scope"}]}' > "$a/gates-1-static/gates.json"
+score_is "a gate that could not run costs 25, an ordinary skip nothing" "$a" 1 26
+
+# ---- a resumed round 0 (resume-candidate.sh) holds the previous run's work: a base while unresolved too -------------------
+resumed() { jq '.resumed = {pr: "7"}' "$1/round-0/sync-facts.json" > "$1/r.tmp" && mv "$1/r.tmp" "$1/round-0/sync-facts.json"; } # ALL
+a="$tmp/rs1"; mk "$a" 0 true none false yes 3; resumed "$a"
+base_case "resumed and unresolved, rounds 1 and 2 crashed: continue round 0, never a retry from scratch" "$a" repair 0 ""
+a="$tmp/rs2"; mk "$a" 0 true none false yes 3; resumed "$a"; mk "$a" 1 true none false yes 1
+base_case "resumed and unresolved, round 1 got further: continue round 1" "$a" repair 1 ""
+
 # ---- what the model cost this run: one line in the log and on the run's summary page ---------------------------------------
 cost_of() { jq --argjson c "$3" '.agent.rounds[0].estimated_cost_usd = $c' "$1/round-$2/sync-facts.json" > "$1/f.tmp" && mv "$1/f.tmp" "$1/round-$2/sync-facts.json"; }
 a="$tmp/pc"; mk "$a" 1 false 2; mk "$a" 2 false 1; mk "$a" 3 false 0

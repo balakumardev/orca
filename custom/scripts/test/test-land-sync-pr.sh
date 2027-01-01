@@ -142,6 +142,27 @@ if [ "$l_rc" = 0 ] && [ "$(calls 'pr merge')" = 1 ]; then ok "a clean merge whos
 run "red gates comment" GATES_FAILED="0= 1=3 2=1 3="
 if grep -q 'pr comment 7' "$l_log" && grep -q 'did not all pass' "$l_dir/summary.md"; then ok "a declined run says why in the PR and in the job summary"; else bad "no reason posted: $(cat "$l_dir/summary.md")"; fi
 
+# ---- not landed: the next sync run continues by itself, or the automation says that it gave up ---------------------------
+NEXT_RUN='workflow run custom-sync.yml --repo o/r --ref custom'
+continued() { # NAME VAR=value ...: CONTINUE=true, not landed
+  local name="$1"; shift
+  run "$name" CONTINUE=true "$@"
+  if [ "$l_rc" = 0 ] && [ "$(calls 'workflow run')" = 1 ] && grep -qx -- "$NEXT_RUN" "$l_log" && [ "$(calls 'pr merge')" = 0 ] && [ "$(calls 'check-runs')" = 0 ] \
+     && ! grep -q '^OUTPUT gave_up=' <<<"$l_out"; then ok "continued ($name): one custom-sync dispatch on custom, nothing merged, not given up"
+  else bad "continued ($name): rc=$l_rc calls=[$(cat "$l_log")] out=[$l_out]"; fi
+}
+continued "red gates" GATES_FAILED="0= 1=3 2=1 3="
+continued "a draft PR" DRAFT=true
+continued "custom moved during the sync" TIP_BEFORE="$OTHER"
+run "budget spent" CONTINUE=false GATES_FAILED="0= 1=3 2=1 3="
+if [ "$l_rc" = 0 ] && no_writes && grep -qx 'OUTPUT gave_up=true' <<<"$l_out"; then ok "budget spent: no dispatch, gave_up=true"; else bad "gave up: rc=$l_rc calls=[$(cat "$l_log")] out=[$l_out]"; fi
+run "left to the schedule" CONTINUE=later DRAFT=true
+if [ "$l_rc" = 0 ] && [ "$(calls 'workflow run')" = 0 ] && ! grep -q '^OUTPUT gave_up=' <<<"$l_out" && grep -q 'next scheduled sync continues' <<<"$l_out"; then ok "CONTINUE=later: nothing dispatched, not given up"; else bad "later: rc=$l_rc calls=[$(cat "$l_log")] out=[$l_out]"; fi
+run "the dispatch fails" CONTINUE=true DRAFT=true DISPATCH_FAIL_FIRST=5
+if [ "$l_rc" = 0 ] && ! grep -q '^OUTPUT gave_up=' <<<"$l_out" && grep -q 'could not start the next sync run' <<<"$l_out"; then ok "a failed dispatch is a warning: the cron is the backstop"; else bad "dispatch failure: rc=$l_rc out=[$l_out]"; fi
+run "landed" CONTINUE=true
+if [ "$l_rc" = 0 ] && [ "$(calls 'custom-sync.yml')" = 0 ]; then ok "a landed run dispatches no further sync"; else bad "landed: rc=$l_rc calls=[$(cat "$l_log")]"; fi
+
 # ---- errors: red job, never a dispatch --------------------------------------------------------------------------------------
 failing() { # NAME VAR=value ...   expects non-zero and no dispatch
   local name="$1"; shift

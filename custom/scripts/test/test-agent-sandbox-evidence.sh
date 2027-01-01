@@ -58,6 +58,14 @@ check "INDEX.txt lists every staged file with its size, and itself is not in it"
 check "the evidence is outside the sandbox copy and the sandbox directory, so collect cannot reach it" bash -c "case '$ev' in '$tmp/ok.sb'/*) exit 1 ;; esac; test ! -e '$tmp/ok.sb/repo'"
 check "every kept file is readable by everyone and writable only by the owner" bash -c "! find '$ev' -type f \\( -perm -020 -o -perm -002 -o ! -perm -400 \\) | grep -q ."
 
+echo "the list of editable files (it must outlive a compaction of the model's context)"
+fixture listed; mkdir -p "$tmp/listed.out"; printf -- '- src/a.ts (owned by a customization)\n' > "$tmp/listed.out/files-you-may-edit.txt"
+stage listed
+check "it is staged next to the logs, unchanged" bash -c "jq -e '.staged == true and .files == 8' '$tmp/listed.json' && cmp '$tmp/listed.out/files-you-may-edit.txt' '$tmp/listed.tools/evidence/files-you-may-edit.txt'"
+mkdir -p "$tmp/onlylist.out"; printf -- '- src/a.ts\n' > "$tmp/onlylist.out/files-you-may-edit.txt"
+rc=0; stage onlylist PREV_GATES="" PREV_E2E_RESULTS="" || rc=$?
+check "a first round has no previous check results and still gets the list" bash -c "test $rc = 0 && jq -e '.staged == true and .files == 1' '$tmp/onlylist.json' && test -f '$tmp/onlylist.tools/evidence/files-you-may-edit.txt'"
+
 echo "missing or empty input: no evidence, no failure"
 rc=0; stage none PREV_GATES="" PREV_E2E_RESULTS="" || rc=$?
 check "nothing downloaded: staged false with a reason, exit 0, nothing created" bash -c "test $rc = 0 && jq -e '.staged == false and (.why | test(\"no previous check results\"))' '$tmp/none.json' && test ! -e '$tmp/none.tools/evidence'"

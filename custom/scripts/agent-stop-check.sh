@@ -3,18 +3,21 @@
 # this runs the cheap deterministic checks it is already allowed to run, in order, and refuses the stop with a short reason while one is red:
 #   1 conflict-markers  no conflict marker and no misused DELETE-THIS-FILE in the files the round may edit (files.tsv)
 #   2 lint-caps         the oxlint line caps of those files (lint-caps.mjs, the same estimate as the `lint-caps` gate)
-#   3 typecheck         `pnpm tc` (skipped when the sandbox has no dependencies); only errors in files the round may edit block, because
+#   3 lint              `pnpm exec oxlint` on the code files the round may edit and has changed (skipped without dependencies)
+#   4 typecheck         `pnpm tc` (skipped when the sandbox has no dependencies); only errors in files the round may edit block, because
 #                       the model cannot fix the others and a round must not burn its turns on them
 # files.tsv of a REPAIR round also holds every editable file of the new release (kind `release`, about 30000 lines, see allowed_edit_tsv in
-# lib.sh). Groups 1 and 2 look only at the short kinds (conflicted, owned, moved, new) and at the release files and new files the round has
+# lib.sh). Groups 1 to 3 look only at the short kinds (conflicted, owned, moved, new) and at the release files and new files the round has
 # CHANGED (git diff against HEAD, the candidate, plus untracked files, in the sandbox copy); an untouched upstream file is never read, so the
-# check stays fast and cannot block on a file the round did not touch. Group 3 uses the whole list as the scope of a typecheck error: an
+# check stays fast and cannot block on a file the round did not touch. Group 4 uses the whole list as the scope of a typecheck error: an
 # error in an upstream file no customization owns is the round's to fix now, and blocks.
-#   4 lost-lines        a repair round that was shown vanished-lines entries (lost-files.txt) must end with a report that holds a
+#   5 lost-lines        a repair round that was shown vanished-lines entries (lost-files.txt) must end with a report that holds a
 #                       `LOST-LINES <file>: ...` line for each of them (any verdict: the decision is the model's, nothing checks the claim
 #                       afterwards). The text is the `last_assistant_message` the CLI puts in the hook's JSON; a CLI that does not send it skips the check.
 #                       Without this a small model skips the lines instead of looking at what vanished (v1.4.278, v1.4.280).
-#   5 e2e              the Playwright specs that were red in the previous macOS e2e check (e2e-specs.txt, prepared by agent-round.sh) run through the
+#   6 unit              the unit test files that were red in the previous unit check (unit-tests.txt), through the sandbox's vitest. It has its OWN
+#                       budget (below); out of time is a skip, never a block.
+#   7 e2e               the Playwright specs that were red in the previous macOS e2e check (e2e-specs.txt, prepared by agent-round.sh) run through the
 #                       root-owned wrapper agent-e2e (Linux, Xvfb: a proxy for the macOS check). Only when every group above is green or waived, the
 #                       wrapper is installed and Xvfb exists. RED (or a build that fails, NOT RUN) blocks with the wrapper's digest; a run that hit its
 #                       time limit allows the stop (check-timeout). It has its OWN budget (below): the minutes it takes never count against the 1200 s
@@ -23,7 +26,7 @@
 # turn goes on); a green run prints nothing and allows the stop. A green stop check is NOT the gates: they still decide.
 #
 # Runs inside the sandbox as the sandbox user, in the sandbox copy of the tree, installed root-owned by `agent-sandbox.sh setup` together
-# with lib.sh, gate-details.sh, lint-caps.mjs, files.tsv and hook.conf (all next to this file; the model cannot edit them). Claude Code runs it
+# with lib.sh, gate-details.sh, lint-caps.mjs, files.tsv, unit-tests.txt and hook.conf (all next to this file; the model cannot edit them). Claude Code runs it
 # through the root-owned managed settings file (see agent-sandbox.sh: --settings hooks are switched off by --safe-mode, managed ones are not).
 # No network call, no secret: the key stays with the runner user behind the proxy.
 #
@@ -32,10 +35,12 @@
 #                              overrides a hook)
 #   AGENT_STOP_BUDGET_SECONDS  the total time all runs of this hook may use per round (default 1200)
 #   AGENT_STOP_CHECK_TIMEOUT   the limit of one `pnpm tc` (default 600; cut to what is left of the budget)
+#   AGENT_STOP_UNIT_BUDGET_SECONDS  the total time the unit group may use per round (default 900), kept apart too; AGENT_STOP_UNIT_TIMEOUT
+#                              limits one run (default 420)
 #   AGENT_STOP_E2E_BUDGET_SECONDS  the total time the e2e group may use per round (default 1800: two full runs), kept apart from the budget above
 #   AGENT_STOP_E2E_TIMEOUT     the limit of one wrapper run (default 900, cut to what is left of its budget); with less than
 #                              AGENT_STOP_E2E_MIN_SECONDS (300) of that budget left the group is not run (outcome time-budget)
-# The hook's own timeout (managed settings) is 2400 s: the cheap checks at most 1200 s plus one wrapper run of at most 900 s, and room.
+# The hook's own timeout (managed settings) is 2400 s: one run of oxlint (300), `pnpm tc` (600), vitest (420) and the wrapper (900), and room.
 # A group that fails with the very same output right after a block (the model tried and nothing changed) is waived: the next group runs and the
 # stop is allowed at the end with the outcome `no-progress`. When a bound is reached the stop is allowed and ONE line in stop-hook.log says
 # why. FAIL OPEN: any internal error (a missing tool, an unreadable file, a broken state file) allows the stop; this script always exits 0.
@@ -105,6 +110,10 @@ E2E_BUDGET="$(num_or "${AGENT_STOP_E2E_BUDGET_SECONDS:-}" 1800)"
 E2E_TIMEOUT="$(num_or "${AGENT_STOP_E2E_TIMEOUT:-}" 900)"
 E2E_MIN="$(num_or "${AGENT_STOP_E2E_MIN_SECONDS:-}" 300)"
 E2E_SPECS_FILE="$HOOK_DIR/e2e-specs.txt"
+UNIT_TESTS_FILE="$HOOK_DIR/unit-tests.txt"
+UNIT_BUDGET="$(num_or "${AGENT_STOP_UNIT_BUDGET_SECONDS:-}" 900)" # its own, like e2e: a slow suite must not use up the cheap checks' budget
+UNIT_TIMEOUT="$(num_or "${AGENT_STOP_UNIT_TIMEOUT:-}" 420)"
+UNIT_ELAPSED=0
 E2E_ELAPSED=0 # the seconds of this run that the wrapper took: charged to the e2e budget, not to the budget of the cheap checks
 FILES_TSV="$HOOK_DIR/files.tsv"
 CHECK_TSV="$FILES_TSV" # the files groups 1 and 2 read: files.tsv itself, or (a repair round) its short kinds plus what changed, see prepare_scope
@@ -129,7 +138,7 @@ upstream_has() {
 sentinel_legit() {
   case "$1" in
     content | both-added) return 1 ;;
-    owned | moved | release) if upstream_has "$2"; then return 1; fi ;;
+    owned | moved | release | failing-test) if upstream_has "$2"; then return 1; fi ;;
   esac
   return 0
 }
@@ -174,6 +183,69 @@ check_lint_caps() {
   )"
   over="$(jq -r '.[] | "- \(.path): \(.lines) lines, the cap is \(.cap)"' <<<"$json")"
   if [ -n "$over" ]; then CHECK=fail; FAIL_TEXT="$(printf '%s\n' "$over" | trunc_bytes 3000)"; fi
+}
+
+# list_changes: what differs from HEAD (the candidate the round started from, or our side of the merge) and the new files, into $STATE_DIR. A git
+# that cannot say (a blobless clone that needs the network) leaves both lists empty: nothing is then checked by them, never wrongly blocked.
+list_changes() {
+  { GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false diff --no-renames --name-only -z HEAD 2>/dev/null || true; } | tr '\0' '\n' > "$STATE_DIR/changed.txt"
+  { GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false ls-files -z --others --exclude-standard 2>/dev/null || true; } | tr '\0' '\n' > "$STATE_DIR/untracked.txt"
+}
+
+# check_lint: oxlint, the command of the lint gate, on the code files the round may edit and has changed.
+check_lint() {
+  local p log rc=0 errs list="$STATE_DIR/lint.list"
+  CHECK=pass; FAIL_TEXT=""; FAIL_SIG=""
+  if [ "$DEPS" != 1 ]; then CHECK=skip; return 0; fi
+  list_changes
+  : > "$list"
+  while IFS= read -r p; do
+    case "$p" in *.ts | *.tsx | *.js | *.jsx | *.mjs | *.cjs | *.mts | *.cts) ;; *) continue ;; esac
+    if [ -f "$p" ] && [ ! -L "$p" ] && ! is_delete_request "$p"; then printf '%s\0' "$p" >> "$list"; fi
+  done < <(cat "$STATE_DIR/changed.txt" "$STATE_DIR/untracked.txt" | awk -F'\t' 'NR == FNR { may[$2] = 1; next } ($0 in may)' "$CHECK_TSV" -)
+  [ -s "$list" ] || return 0
+  log="$(mktemp "$STATE_DIR/lint.XXXXXX")"
+  with_timeout 300 xargs -0 pnpm exec oxlint < "$list" > "$log" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then rm -f "$log"; return 0; fi
+  errs="$(gate_details_clean < "$log" | gate_details_oxlint)" || errs=""
+  rm -f "$log"
+  if [ -z "$errs" ]; then CHECK=oos; FAIL_TEXT="pnpm exec oxlint exited $rc without a diagnostic"; return 0; fi
+  CHECK=fail
+  FAIL_TEXT="pnpm exec oxlint reports errors in files you changed:
+$(printf '%s\n' "$errs" | trunc_bytes 3500)"
+}
+
+# check_unit: the unit test files that were red in the previous unit gate, through the sandbox's vitest. Out of time is a skip, never a block.
+check_unit() {
+  local p log rc=0 t0 spent remaining limit red
+  local -a tests=()
+  CHECK=pass; FAIL_TEXT=""; FAIL_SIG=""
+  [ "$DEPS" = 1 ] && [ -s "$UNIT_TESTS_FILE" ] || { CHECK=skip; return 0; }
+  while IFS= read -r p; do
+    if [ -f "$p" ] && [ ! -L "$p" ] && ! is_delete_request "$p"; then tests+=("$p"); fi
+  done < "$UNIT_TESTS_FILE"
+  [ "${#tests[@]}" -gt 0 ] || { CHECK=skip; return 0; }
+  spent="$(jq -r '(.unit_spent_s // 0) | if type == "number" then floor else 0 end' <<<"$S_JSON")"
+  remaining=$((UNIT_BUDGET - spent))
+  if [ "$remaining" -lt 30 ]; then CHECK=skip; note "check unit: its time budget is used up"; return 0; fi
+  limit="$UNIT_TIMEOUT"; if [ "$remaining" -lt "$limit" ]; then limit="$remaining"; fi
+  log="$(mktemp "$STATE_DIR/unit.XXXXXX")"
+  t0="$(date +%s)"
+  with_timeout "$limit" pnpm exec vitest run --config config/vitest.config.ts --maxWorkers=2 "${tests[@]}" > "$log" 2>&1 < /dev/null || rc=$?
+  UNIT_ELAPSED=$(($(date +%s) - t0))
+  sj --argjson s $((spent + UNIT_ELAPSED)) '.unit_spent_s = $s'
+  if [ "$rc" -eq 0 ]; then rm -f "$log"; return 0; fi
+  if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$rc" -eq 143 ]; } && [ "$UNIT_ELAPSED" -ge $((limit - 1)) ]; then
+    rm -f "$log"; CHECK=skip; note "check unit: ${#tests[@]} test file(s) did not finish in ${limit}s"; return 0
+  fi
+  # The failed tests' names, without durations, are the signature of the failure.
+  red="$(gate_details_clean < "$log" | { grep -E '^ FAIL ' || true; } | sed -E 's/ [0-9.]+ ?m?s$//' | LC_ALL=C sort -u)"
+  if [ -z "$red" ]; then rm -f "$log"; CHECK=oos; FAIL_TEXT="vitest exited $rc without a failed test (a tool failure the model cannot fix)"; return 0; fi
+  FAIL_SIG="$(sig_of "$red")"
+  CHECK=fail
+  FAIL_TEXT="unit test files that failed in the previous check still fail:
+$(gate_details unit "$log" | trunc_bytes 3500)"
+  rm -f "$log"
 }
 
 check_typecheck() {
@@ -280,11 +352,8 @@ prepare_scope() {
   SCOPE_TXT="$STATE_DIR/scope.txt"
   cut -f2 "$FILES_TSV" > "$SCOPE_TXT"
   if awk -F'\t' '$1 == "release" { found = 1 } END { exit found ? 0 : 1 }' "$FILES_TSV"; then HAS_RELEASE=1; else return 0; fi
-  # The sandbox copy's git state is the candidate the round started from (HEAD), so what differs from it is what the round did. A git that
-  # cannot say (a blobless clone that needs the network) leaves both lists empty: the release files are then not checked, never wrongly blocked.
   CHECK_TSV="$STATE_DIR/check.tsv"
-  { GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false diff --no-renames --name-only -z HEAD 2>/dev/null || true; } | tr '\0' '\n' > "$changed"
-  { GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false ls-files -z --others --exclude-standard 2>/dev/null || true; } | tr '\0' '\n' > "$untracked"
+  list_changes
   {
     awk -F'\t' '$1 != "release"' "$FILES_TSV"
     awk -F'\t' 'NR == FNR { if ($1 == "release") rel[$2] = 1; next } ($0 in rel) { print "release\t" $0 }' "$FILES_TSV" "$changed"
@@ -311,7 +380,7 @@ S_CALLS=$((S_CALLS + 1))
 sj --argjson c "$S_CALLS" --argjson b "$S_BLOCKS" '.calls = $c | .blocks = $b | .groups = (.groups // []) | .waived = (.waived // []) | .sigs = (.sigs // {})'
 
 finish_state() { # OUTCOME: the time this run took is added to the budget
-  sj --arg o "$1" --argjson s $((S_SPENT + $(date +%s) - START - E2E_ELAPSED)) '.outcome = $o | .spent_s = $s'
+  sj --arg o "$1" --argjson s $((S_SPENT + $(date +%s) - START - E2E_ELAPSED - UNIT_ELAPSED)) '.outcome = $o | .spent_s = $s'
   save_state
 }
 allow() { # OUTCOME WHY
@@ -325,7 +394,7 @@ if [ "$S_SPENT" -ge "$BUDGET" ]; then allow time-budget "the time budget of ${BU
 
 prepare_scope
 result=green
-for g in conflict_markers lint_caps typecheck lost_lines e2e; do
+for g in conflict_markers lint_caps lint typecheck lost_lines unit e2e; do
   name="${g//_/-}"
   if jq -e --arg g "$name" '.waived | index($g)' <<<"$S_JSON" >/dev/null; then result=no-progress; continue; fi
   CHECK=pass; FAIL_TEXT=""; FAIL_SIG=""
@@ -360,6 +429,8 @@ $FAIL_TEXT
           else
             reason="${reason}Bring each file under its cap without splitting it or dropping behaviour: merge duplicated lines and remove dead code, then run pnpm exec oxfmt --write on it. If you cannot get under the cap after an honest try, finish again unchanged and say so in your report."
           fi ;;
+        lint) reason="${reason}Fix them (run pnpm exec oxlint on those files to see them again), then finish." ;;
+        unit) reason="${reason}Run pnpm exec vitest run <file> --maxWorkers=2, fix the code (change a test only where one of our customizations changes the behaviour it asserts, and never remove an assertion or skip it), then finish. If the failure is not something your edits can fix, say so in your report and finish again: a failure that does not change is waived." ;;
         lost_lines) reason="${reason}Your report is checked by a script. Put your FINAL message (the report) in this exact shape, one line per file above, each line starting at the beginning of a line with no bullet and no backticks: LOST-LINES <file>: restored in <path> | already provided by <path> | left, because <reason>. Copy <file> letter for letter from the list above, never from memory. Read upstream's new file first and decide; do not write a line you have not checked." ;;
         e2e) reason="${reason}These Playwright specs failed in the previous check on macOS and are still red when run here (Linux under Xvfb, a proxy for it). A spec is one long test with many steps and only its FIRST red assertion is shown: search the WHOLE spec file and its helpers for every place that makes the same assumption, fix them all in one change, run agent-e2e on the specs yourself, then finish again. If what is left is only a Linux layout, scroll or focus difference that your edits cannot have caused, say so in your report (name the spec and the assertion) and finish again: a failure that does not change is waived." ;;
         typecheck) reason="${reason}Fix these errors in the files you may edit (for a missing import, find where upstream defines it), run pnpm tc again, then finish. If an error is outside what you may edit, say so in your report." ;;

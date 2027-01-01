@@ -92,9 +92,9 @@ jobs:
     name: agent
     runs-on: ubuntu-latest
     environment: agent
-    # The model's hour (agent-round.sh wall) plus checkout, the CLI install, prepare, Xvfb (at most 8 minutes), the sandbox install (the dependencies at most 20,
+    # The model's 90 minutes (agent-round.sh wall) plus checkout, the CLI install, prepare, Xvfb (at most 8 minutes), the sandbox install (the dependencies at most 20,
     # the Electron runtime warm-up at most 10) and finish. It was 90 before the Playwright wrapper: the setup can now take up to 38 minutes.
-    timeout-minutes: 110
+    timeout-minutes: 150
     outputs:
       unresolved: ${{ steps.finish.outputs.unresolved }}
       # Set by the `run` step, so it survives a crash in `finish`. No value when the model step never ran (no key was used).

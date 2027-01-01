@@ -56,6 +56,12 @@ check "conflicted test (content), owned package.json and src/a.ts, moved config/
   test "$(tsv 1)" = "moved:config/x.mjs owned:package.json content:src/a.test.ts owned:src/a.ts "
 rm -f "$out/extra-edit-files.txt"; : > "$out/our-files.txt"
 
+echo "a test that failed in the previous gate is editable, as kind failing-test; nothing else in that list is"
+jq -n '{conflicts: []}' > "$facts"
+printf '%s\n' src/a.test.ts package.json src/a.ts ../x.test.ts src/gone.test.ts > "$out/failing-tests.txt"
+check "only the existing test file is added" test "$(tsv 1)" = "failing-test:src/a.test.ts release:src/a.ts "
+rm -f "$out/failing-tests.txt"
+
 # ---- 2. what a release tree can hold -----------------------------------------------------------------------------------------------
 echo "release_editable_files: regular files only, paths git quotes are left out"
 rt="$tmp/rt"
@@ -139,7 +145,7 @@ if git -C "$repo_root" rev-parse --verify -q HEAD >/dev/null 2>&1; then
   by_case="$(case_route <<<"$all" | LC_ALL=C sort)"
   # symlinks and submodules are the only entries the regex route drops for another reason: take them out of the case route the same way
   special="$(git -C "$repo_root" ls-tree -r --full-tree "$head_sha" | awk -F'\t' '{ split($1, m, " ") } m[1] != "100644" && m[1] != "100755" { print $2 }' | LC_ALL=C sort)"
-  by_case="$(comm -23 <(printf '%s\n' "$by_case") <(printf '%s\n' "$special"))"
+  by_case="$(LC_ALL=C comm -23 <(printf '%s\n' "$by_case") <(printf '%s\n' "$special"))"
   check "on every path of this checkout the case matcher and the regular expression agree" test "$big" = "$by_case"
   check "a release is mostly editable (the list is not empty and not everything)" test "$n_big" -gt 1000 -a "$n_big" -lt "$n_all"
   check "building the list for the whole tree takes seconds, not minutes" test "$((t1 - t0))" -lt 20

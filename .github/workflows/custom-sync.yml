@@ -2,14 +2,16 @@ name: custom-sync
 # Upstream sync for this fork. Raises ONE pull request per upstream release; merging that PR (with a MERGE COMMIT)
 # is what the next release is built from. Nothing here pushes to `custom` or force-pushes. Only the `land` job merges, and only
 # a real run (see it below): when every gate of the chosen candidate is green and `custom` has not moved since the sync
-# started, it merges the PR itself and dispatches custom-release.yml once. In every other case the PR waits for a human.
+# started, it merges the PR itself and dispatches custom-release.yml once. In every other case the next run CONTINUES the PR, and
+# `land` dispatches that run at once. A person is told only when the automation gives up (8 candidates of a tag, 3 in a row without
+# progress, or a leaked key).
 #
-#   detect   newest stable upstream release vs custom/BASE; quiet exit when there is nothing new. A stale PR of the tag that nobody
-#            touched (custom moved on while it ran) is not "nothing new": it is replaced (custom/scripts/stale-sync-pr.sh). So is a
-#            FAILED DRAFT ("[needs manual merge]" / "[gates failed]") that is 6 hours old and that nobody but the automation touched,
-#            at most 3 times per tag.
+#   detect   newest stable upstream release vs custom/BASE; quiet exit when there is nothing new. An unmerged sync PR that nobody
+#            touched is continued (custom/scripts/stale-sync-pr.sh), and an older release with such a PR is finished before a newer
+#            one is started.
 #            A scheduled run also stops, loudly, after 3 failed runs of this workflow in 24 h (custom/scripts/sync-spend-cap.sh).
-#   merge    merge the release into sync/<tag> by script (clean, or scripted conflict rules), no model
+#   merge    merge the release into sync/<tag> by script (clean, or scripted conflict rules), no model; then, when a PR is
+#            continued, lay its resolution over that merge (custom/scripts/resume-candidate.sh): the rounds below start from it
 #   gates0   (only when no conflict remains) the gates of that merge, round 0
 #   agent1   (only when conflicts remain) Flash resolves the conflicted files    } custom-agent.yml, environment `agent`
 #   agent2   Flash repairs the candidate using the REAL gate output of round 1,   } (agent2 and agent3 also CONTINUE a
@@ -20,15 +22,16 @@ name: custom-sync
 #   agent3   Flash REPAIRS the best candidate of rounds 1 and 2 (or of rounds 0 and 2 after a merge that needed no model) with that
 #            candidate's real gate output (same wider edit scope as round 2), or continues the one that got furthest; only when
 #            no round left a usable candidate does it start again from scratch
-#            A red round 0 thus costs at most two Flash hours (about $16) per run, on the run's first attempt only
+#            A red round 0 thus costs at most two rounds of 90 minutes (about $24) per run, on the run's first attempt only
 #            On custom, a round whose job crashed (lost runner, timeout) does not stop the later rounds unless its scan
 #            counted a leak; when no round left a candidate at all, open-pr opens no PR and fails, so the next scheduled
-#            sync starts the tag over
+#            sync tries again
 #   gates*   custom-gates.yml: install, typecheck, lint, format, unit tests, localization, e2e ratchet, mobile web bundle, e2e specs
 #   open-pr  push sync/<tag> (the only branch this workflow may push), open the PR from FACTS, retire older sync PRs; close the
-#            stale PR it replaces; on a re-run of the failed jobs adopt the PR attempt 1 opened (custom/scripts/open-pr.sh)
+#            PR it continues; on a re-run of the failed jobs adopt the PR attempt 1 opened (custom/scripts/open-pr.sh)
 #   land     real runs only, all gates green, custom unchanged: check-run `gates / result`, merge commit, dispatch the release
 #            (custom/scripts/land-sync-pr.sh). A merge by the workflow token starts no `push:` workflow, hence the dispatch.
+#            Not landed: dispatch custom-sync again, which continues the PR (left to the cron after a runner fault or skip_agent).
 #
 # Why the merge is not `git merge <tag>`: upstream release tags are not ancestors of one another, so a plain merge
 # conflicts in dozens of files nobody touched. sync-merge.sh merges with the previous BASE tag as the merge base
@@ -93,8 +96,9 @@ jobs:
       orphan_sha: ${{ steps.detect.outputs.orphan_sha }}
       replace_pr: ${{ steps.detect.outputs.replace_pr }}
       replace_head: ${{ steps.detect.outputs.replace_head }}
-      replace_draft: ${{ steps.detect.outputs.replace_draft }}
-      replace_retry: ${{ steps.detect.outputs.replace_retry }}
+      generation: ${{ steps.detect.outputs.generation }}
+      prev_stale: ${{ steps.detect.outputs.prev_stale }}
+      prev_score: ${{ steps.detect.outputs.prev_score }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -116,8 +120,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      outcome: ${{ steps.start.outputs.outcome }}
-      unresolved: ${{ steps.finish.outputs.unresolved }}
+      outcome: ${{ steps.resume.outputs.outcome || steps.start.outputs.outcome }}
+      unresolved: ${{ steps.resume.outputs.unresolved || steps.finish.outputs.unresolved }}
+      resumed: ${{ steps.resume.outputs.resumed }} # true: round 0 holds the previous candidate's resolution
     steps:
       - name: Checkout the sync scripts
         uses: actions/checkout@v6
@@ -163,10 +168,20 @@ jobs:
         working-directory: repo
         env:
           SYNC_OUT: ${{ runner.temp }}/out/round-0
+          NO_MODEL: '1' # conflicts without markers stay listed unresolved, so a later run never takes them as decided
         # Round 0 is what scripts alone can do. When git left real conflicts this is the fallback that always exists:
         # the merge with its conflict markers and a sentinel file, which the agent rounds try to improve on and which
         # becomes a draft [needs manual merge] PR if nothing better comes out of them (or skip_agent is set).
         run: bash "$GITHUB_WORKSPACE/tools/custom/scripts/sync-merge.sh" finish
+      - name: Continue the previous candidate of this tag
+        id: resume
+        if: needs.detect.outputs.replace_head != ''
+        working-directory: repo
+        env:
+          SYNC_OUT: ${{ runner.temp }}/out/round-0
+          RESUME_HEAD: ${{ needs.detect.outputs.replace_head }}
+          RESUME_PR: ${{ needs.detect.outputs.replace_pr }}
+        run: bash "$GITHUB_WORKSPACE/tools/custom/scripts/resume-candidate.sh"
       - name: Upload round 0
         uses: actions/upload-artifact@v7
         with:
@@ -192,7 +207,9 @@ jobs:
     uses: ./.github/workflows/custom-agent.yml
     with:
       round: '1'
-      mode: first
+      # A resumed candidate that still has unresolved files is CONTINUED (repair of round 0), never merged again from scratch.
+      mode: ${{ needs.merge.outputs.resumed == 'true' && 'repair' || 'first' }}
+      prev_round: ${{ needs.merge.outputs.resumed == 'true' && '0' || '' }}
       tier: flash
       tag: ${{ needs.detect.outputs.tag }}
       tag_is_release: ${{ needs.detect.outputs.tag_is_release }}
@@ -217,7 +234,7 @@ jobs:
 
   agent2:
     name: agent (round 2, flash repair)
-    needs: [detect, gates0, agent1, gates1]
+    needs: [detect, merge, gates0, agent1, gates1]
     # Four cases. Round 1 resolved everything and its gates failed: repair it with that gate output. Round 1 stopped (the wall clock)
     # with files still unresolved (gates1 is skipped, so `!cancelled()` is what lets this job run at all): continue it. A key leak in
     # round 1 means unresolved too; it is checked here on purpose and never continued.
@@ -247,9 +264,9 @@ jobs:
     uses: ./.github/workflows/custom-agent.yml
     with:
       round: '2'
-      mode: ${{ (needs.agent1.result == 'success' || needs.gates0.result == 'success') && 'repair' || 'retry' }}
+      mode: ${{ (needs.agent1.result == 'success' || needs.gates0.result == 'success' || needs.merge.outputs.resumed == 'true') && 'repair' || 'retry' }}
       tier: flash
-      prev_round: ${{ (needs.agent1.result == 'success' && '1') || (needs.gates0.result == 'success' && '0') || '' }}
+      prev_round: ${{ (needs.agent1.result == 'success' && '1') || (needs.gates0.result == 'success' && '0') || (needs.merge.outputs.resumed == 'true' && '0') || '' }}
       prev_gates_round: ${{ (needs.gates1.result == 'success' && '1') || (needs.gates0.result == 'success' && '0') || '' }}
       tag: ${{ needs.detect.outputs.tag }}
       tag_is_release: ${{ needs.detect.outputs.tag_is_release }}
@@ -382,6 +399,7 @@ jobs:
       pr_number: ${{ steps.open.outputs.pr_number }}
       merge_sha: ${{ steps.open.outputs.merge_sha }}
       draft: ${{ steps.open.outputs.draft }}
+      continue: ${{ steps.open.outputs.continue }}
       round: ${{ steps.pick.outputs.round }}
     steps:
       - name: Checkout the sync scripts
@@ -471,43 +489,27 @@ jobs:
           SUPERSEDE: ${{ needs.detect.outputs.supersede }}
           ORPHAN_BRANCH: ${{ needs.detect.outputs.orphan_branch }}
           ORPHAN_SHA: ${{ needs.detect.outputs.orphan_sha }}
-          # A stale, untouched PR (or an old failed draft nobody touched: REPLACE_DRAFT, REPLACE_RETRY) for this same branch: open-pr.sh
-          # re-checks it against this head sha, closes it and takes its name.
+          # The unmerged, untouched PR of this same branch that this run continued: open-pr.sh re-checks it against this head sha,
+          # closes it and takes its name. The four values below keep the budget of the tag (stale-sync-pr.sh).
           REPLACE_PR: ${{ needs.detect.outputs.replace_pr }}
           REPLACE_HEAD: ${{ needs.detect.outputs.replace_head }}
-          REPLACE_DRAFT: ${{ needs.detect.outputs.replace_draft }}
-          REPLACE_RETRY: ${{ needs.detect.outputs.replace_retry }}
+          SCORE: ${{ steps.pick.outputs.score }}
+          GENERATION: ${{ needs.detect.outputs.generation }}
+          PREV_STALE: ${{ needs.detect.outputs.prev_stale }}
+          PREV_SCORE: ${{ needs.detect.outputs.prev_score }}
+          SKIP_AGENT: ${{ github.event.inputs.skip_agent }}
           # The same two strings as the step above. When no model round left a candidate because their jobs crashed, open-pr.sh opens no
-          # PR and fails (a draft would hold this tag back for at least 6 hours), so the next scheduled sync starts the tag over.
+          # PR and fails (such a draft would spend one of the tag's candidates on nothing), so the next scheduled sync tries again.
           AGENT_RESULTS: ${{ format('1={0} 2={1} 3={2}', needs.agent1.result, needs.agent2.result, needs.pick3.result == 'failure' && 'failure' || needs.agent3.result) }}
           AGENT_KEY_LEAKS: ${{ format('1={0} 2={1} 3={2}', needs.agent1.outputs.key_leaks, needs.agent2.outputs.key_leaks, needs.agent3.outputs.key_leaks) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash "$GITHUB_WORKSPACE/tools/custom/scripts/open-pr.sh"
-      # The run ends green when the PR is a draft ([needs manual merge], [gates failed]), but a person has to act: tell the automation-alerts topic.
-      # A real sync only (the same rule as `land`), so a rehearsal's [test] draft never pages anyone.
-      - name: Tell Bala the sync PR needs a person
-        if: >-
-          ${{ !cancelled() && steps.open.outputs.draft == 'true' && github.ref == 'refs/heads/custom'
-          && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.ref == ''))
-          && needs.detect.outputs.is_test == 'false' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR_URL: ${{ steps.open.outputs.pr_url }}
-        run: |
-          title="$(gh pr view "$PR_URL" --repo "$REPO" --json title --jq .title | tr -d '\r\n' | LC_ALL=C tr -cd '\040-\176' | cut -c1-120)"
-          curl -fsS --retry 3 --retry-delay 2 \
-            -H "Title: Orca fork: a sync PR needs you" \
-            -H "Priority: high" \
-            -H "Tags: warning,orca" \
-            -H "Click: $PR_URL" \
-            -d "$title ($PR_URL)" \
-            https://ntfy.sh/bala-ci-automation-alerts || echo "ntfy.sh notification failed"
 
   # The only job that can merge a PR or request a release, and it exists only for a real run: a scheduled run, or a dispatch with an
   # empty `ref`, from refs/heads/custom, against an upstream release tag, with base_branch custom. A rehearsal (any `ref`, a throwaway
   # base_branch, a [test] PR, another branch) fails this `if` and the job is skipped, so its token is never even issued; the script
-  # checks the same conditions again. `!cancelled()` is needed because most of the gates jobs it lists are skipped in any run.
+  # checks the same conditions again. `!cancelled()` is needed because most of the gates jobs it lists are skipped in any run. A draft
+  # is not merged here: the script starts the next run, which continues it.
   land:
     name: land
     needs: [detect, gates0, gates1, gates2, gates3, open-pr]
@@ -533,12 +535,14 @@ jobs:
           sparse-checkout: custom/scripts
           persist-credentials: false
       - name: Merge the PR and request the release
+        id: land
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ needs.open-pr.outputs.pr_number }}
           MERGE_SHA: ${{ needs.open-pr.outputs.merge_sha }}
           DRAFT: ${{ needs.open-pr.outputs.draft }}
+          CONTINUE: ${{ needs.open-pr.outputs.continue }}
           ROUND: ${{ needs.open-pr.outputs.round }}
           BASE_SHA: ${{ needs.detect.outputs.base_sha }}
           BASE_BRANCH: ${{ needs.detect.outputs.base_branch }}
@@ -552,3 +556,20 @@ jobs:
           GATES_FAILED: ${{ format('0={0} 1={1} 2={2} 3={3}', needs.gates0.outputs.failed, needs.gates1.outputs.failed, needs.gates2.outputs.failed, needs.gates3.outputs.failed) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash custom/scripts/land-sync-pr.sh
+      # The one case that needs a person: the budget of the tag is spent, or a key leaked (stale-sync-pr.sh).
+      - name: Tell Bala the automation gave up on a sync PR
+        if: ${{ !cancelled() && steps.land.outputs.gave_up == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.open-pr.outputs.pr_number }}
+          PR_URL: ${{ github.server_url }}/${{ github.repository }}/pull/${{ needs.open-pr.outputs.pr_number }}
+        run: |
+          title="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json title --jq .title | tr -d '\r\n' | LC_ALL=C tr -cd '\040-\176' | cut -c1-120)"
+          curl -fsS --retry 3 --retry-delay 2 \
+            -H "Title: Orca fork: a sync PR needs you" \
+            -H "Priority: high" \
+            -H "Tags: warning,orca" \
+            -H "Click: $PR_URL" \
+            -d "Gave up after retrying: $title ($PR_URL)" \
+            https://ntfy.sh/bala-ci-automation-alerts || echo "ntfy.sh notification failed"

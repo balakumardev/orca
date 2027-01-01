@@ -1,24 +1,17 @@
 #!/usr/bin/env bash
-# Test for the "a stale sync PR is replaced, not waited on" decision of detect-release.sh / stale-sync-pr.sh, with a stub `gh`
+# Test for the "an unmerged sync PR is continued, not waited on" decision of detect-release.sh / stale-sync-pr.sh, with a stub `gh`
 # (no network, no token). Run: bash custom/scripts/test/test-detect-stale-sync-pr.sh      (needs bash and jq)
-# SCRIPTS_DIR=<dir> points it at another copy of the scripts (used to prove the cases fail against the unmodified ones).
+# SCRIPTS_DIR=<dir> points it at another copy of the scripts.
 #
-# The stub answers the REST shapes the script reads from fixture files (a commit with parents/author/committer/message, the comments
-# of a PR, the compare status, the PR lists) and applies the script's own `--jq` filter to them with real jq, so the filters are
-# exercised, not bypassed. Cases: no PR; an open PR that is current stops; an open stale PR with only automation commits is
-# replaced (replace_pr, replace_head, orphan_branch); every safety guard has its own case that leaves the PR alone and says why
-# (head by a person, either identity half wrong, another upstream commit, wrong link commit, not opened by the automation, from
-# a fork, base not custom, compare not "ahead", two open PRs); the retry cap (3 closed as superseded stop it, 2 do not); only a PR
-# the automation closed with the marker counts (a person's closure, a marker from a person, a person's comment after the marker
-# stop the search); a rehearsal makes no PR lookups. The stub also serves the PR's commit list with upstream's people in it: an
-# implementation that scanned every commit of the PR for a human author would refuse the stale PR, so the replace case would fail.
-#
-# Old failed DRAFTS (section "an old failed draft" below; NOW_EPOCH is pinned to 2026-11-26T12:00:00Z): replaced when the title is
-# exactly the automation's failed-sync title of the tag, the PR is at least 6 hours old (the boundary has its own cases), and the issue
-# events, comments, reviews and inline review comments carry only the automation (every person-made kind of event has a case, and
-# every unreadable list, the key-leak banner, a person's commit, a compare that is not "ahead", the cap and the shared marker too).
-# A ready PR is judged exactly as before and its events are never read. The positive cases fail against the script before this change
-# (SCRIPTS_DIR); the guard cases are there so that the new rule never replaces what it must not.
+# The stub answers the REST shapes the script reads from fixture files (a commit with parents/author/committer/message, the events,
+# comments and reviews of a PR, the compare status, the PR and release lists) and applies the script's own `--jq` filter to them with
+# real jq, so the filters are exercised, not bypassed. Cases: no PR; an open PR of the automation's, ready or draft, current or stale,
+# is continued; every safety guard has its own case that leaves the PR alone and says why (head by a person, either identity half
+# wrong, another upstream commit, wrong link commit, not opened by the automation, from a fork, base not custom, compare not "ahead",
+# two open PRs, any action of a person, an unreadable list, the key-leak banner); the budget (candidates of a tag, candidates without
+# progress, the state marker in the description); only a PR the automation closed with the marker counts; an older release with a
+# continuable PR goes before a newer one; a rehearsal makes no PR lookups. The stub also serves the PR's commit list with upstream's
+# people in it: an implementation that scanned every commit of the PR for a human author would refuse the PR.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,8 +34,6 @@ TIP="3333333333333333333333333333333333333333"  # custom now
 LINK="4444444444444444444444444444444444444444"
 HEAD="5555555555555555555555555555555555555555"
 BRANCH_TIP="6666666666666666666666666666666666666666" # where the sync branch points when it exists (the PR's head or an orphan's)
-NOW="$(jq -n '"2026-11-26T12:00:00Z" | fromdateiso8601')" # "now" for every run (NOW_EPOCH); the draft ages below are relative to it
-AGE_HOURS="" # set to override SYNC_DRAFT_MIN_AGE_HOURS for one run
 MSG_HEAD=$'Merge upstream v1.4.258 into custom\n\nUpstream commit: '"$UP"$' (v1.4.258)\nPrevious BASE: v1.0.0\nConflicts: 0 file(s) conflicted\n\nOrca-Custom-Patch: upstream-sync\n'
 MSG_LINK=$'Link upstream v1.4.258 to v1.0.0\n\nSynthetic commit made by custom-sync.\n'
 
@@ -65,7 +56,11 @@ emit() {
 if [ "$1" = pr ] && [ "$2" = view ]; then emit "$FIX/view-$3.json"; exit 0; fi
 if [ "$1" = pr ] && [ "$2" = list ]; then
   case "$*" in
-    *"--state all"*) emit "$FIX/prs-all.json" ;;
+    *"--state all"*) # like the real `gh pr list --head`: only the PRs of that branch
+      head="" i=0
+      while [ "$i" -lt "${#args[@]}" ]; do [ "${args[$i]}" != "--head" ] || head="${args[$((i + 1))]}"; i=$((i + 1)); done
+      jq --arg h "$head" '[.[] | select(.headRefName == $h)]' "$FIX/prs-all.json" > "$FIX/prs-head.json"
+      emit "$FIX/prs-head.json" ;;
     *"--state open"*) emit "$FIX/prs-open.json" ;;
     *) echo "stub gh: unexpected pr list: $*" >&2; exit 2 ;;
   esac
@@ -80,6 +75,7 @@ case "$path" in
       echo "{\"object\":{\"sha\":\"$BRANCH_TIP\"}}" | { if [ -n "$jqprog" ]; then jq -r -c "$jqprog"; else cat; fi; }
     else echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/git/refs#get-a-reference","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;; # the real gh prints the body on stdout
   repos/*/contents/custom/BASE) emit "$FIX/base-file.json" ;;
+  repos/stablyai/orca/releases) emit "$FIX/releases.json" ;;
   repos/stablyai/orca/commits/*) echo "{\"sha\":\"$UPSTREAM_SHA\"}" | { if [ -n "$jqprog" ]; then jq -r -c "$jqprog"; else cat; fi; } ;;
   repos/*/compare/*) if [ -f "$FIX/compare-fails" ]; then echo "HTTP 500" >&2; exit 1; fi; emit "$FIX/compare.json" ;;
   repos/*/issues/*/comments) emit "$FIX/comments-$(basename "$(dirname "$path")").json" ;;
@@ -103,10 +99,12 @@ reset() { # a fresh world: custom is at $TIP, BASE file says v1.0.0, no PRs, no 
   jq -n --arg c "$(printf 'v1.0.0\n' | base64)" '{content: $c}' > "$FIX/base-file.json"
   echo '[]' > "$FIX/prs-all.json"; echo '[]' > "$FIX/prs-open.json"
   echo '{"status":"ahead","ahead_by":2}' > "$FIX/compare.json"
+  releases v1.4.258
   # What GitHub lists as the PR's commits: upstream's people and upstream's own bot, then ours. Never read by a correct script.
   jq -n --arg e "$BOT" '[{sha:"u1",commit:{author:{email:"neil@example.com"}}},{sha:"u2",commit:{author:{email:"jinjing@example.com"}}},
     {sha:"u3",commit:{author:{email:$e}}}]' > "$FIX/pr-commits.json"
 }
+releases() { printf '%s\n' "$@" | jq -R -s 'split("\n") | map(select(. != "") | {tag_name: ., draft: false, prerelease: false})' > "$FIX/releases.json"; }
 commit() { # SHA PARENTS(comma list) AUTHOR_EMAIL COMMITTER_EMAIL MESSAGE
   jq -n --arg sha "$1" --arg parents "$2" --arg a "$3" --arg c "$4" --arg m "$5" \
     '{sha: $sha, parents: ($parents | split(",") | map(select(. != "")) | map({sha: .})),
@@ -116,12 +114,20 @@ pristine() { # the automation's merge for UP on top of P0, with its link commit
   commit "$HEAD" "$P0,$LINK" "$BOT" "$BOT" "$MSG_HEAD"
   commit "$LINK" "$UP,$OLD" "$BOT" "$BOT" "$MSG_LINK"
 }
-pr() { # STATE [NUMBER] [AUTHOR_LOGIN] [BASE] [CROSS] [HEAD] [DRAFT] [TITLE] [CREATED_AT]: add one PR for sync/v1.4.258 to the all-list
+BOTLOGIN="github-actions[bot]"
+quiet() { # NUMBER: the lists of an untouched PR: only the automation's events, no comments, no reviews, a plain description
+  jq -n --arg b "$BOTLOGIN" '[{event: "labeled", actor: {login: $b}}, {event: "labeled", actor: {login: $b}}]' > "$FIX/events-$1.json"
+  echo '[]' > "$FIX/comments-$1.json"; echo '[]' > "$FIX/reviews-$1.json"; echo '[]' > "$FIX/revcomments-$1.json"
+  body "$1" "**Merge with a MERGE COMMIT (squash is disabled).** Sync of upstream v1.4.258."
+}
+body() { jq -n --arg b "$2" '{body: $b}' > "$FIX/view-$1.json"; } # NUMBER TEXT
+pr() { # STATE [NUMBER] [AUTHOR_LOGIN] [BASE] [CROSS] [HEAD] [DRAFT] [TAG]: add one PR for sync/<tag> to the all-list (an OPEN one quiet)
   local n="${2:-43}"
   jq --argjson n "$n" --arg st "$1" --arg l "${3:-app/github-actions}" --arg b "${4:-custom}" --argjson x "${5:-false}" --arg h "${6:-$HEAD}" --argjson d "${7:-false}" \
-    --arg t "${8:-Sync upstream v1.4.258}" --arg c "${9:-2026-11-26T11:00:00Z}" \
-    '. + [{number: $n, state: $st, headRefName: "sync/v1.4.258", headRefOid: $h, baseRefName: $b, isCrossRepository: $x, isDraft: $d, author: {login: $l}, title: $t, createdAt: $c}]' \
+    --arg t "sync/${8:-v1.4.258}" \
+    '. + [{number: $n, state: $st, headRefName: $t, headRefOid: $h, baseRefName: $b, isCrossRepository: $x, isDraft: $d, author: {login: $l}}]' \
     "$FIX/prs-all.json" > "$FIX/p.tmp" && mv "$FIX/p.tmp" "$FIX/prs-all.json"
+  if [ "$1" = OPEN ]; then quiet "$n"; fi
 }
 comments() { # NUMBER then LOGIN BODY pairs, oldest first
   local n="$1"; shift
@@ -132,11 +138,11 @@ comments() { # NUMBER then LOGIN BODY pairs, oldest first
 MARK=$'superseded: custom moved on, syncing again\n\n<!-- custom-sync:superseded -->\n'
 closed_by_us() { pr CLOSED "$1"; comments "$1" "github-actions[bot]" "A progress note" "github-actions[bot]" "$MARK"; }
 
-run() { # [INPUT_REF] [INPUT_BASE_BRANCH] -> d_out d_rc
+run() { # [INPUT_REF, may be empty] [INPUT_BASE_BRANCH] -> d_out d_rc
   : > "$tmp/gh.log"
   d_rc=0
-  d_out="$(env PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" FIX="$FIX" UPSTREAM_SHA="$UP" BRANCH_TIP="$BRANCH_TIP" NOW_EPOCH="$NOW" ${AGE_HOURS:+SYNC_DRAFT_MIN_AGE_HOURS=$AGE_HOURS} \
-    GITHUB_REPOSITORY=balakumardev/orca GITHUB_RUN_NUMBER=7 INPUT_REF="${1:-v1.4.258}" INPUT_BASE_BRANCH="${2:-custom}" \
+  d_out="$(env PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" FIX="$FIX" UPSTREAM_SHA="$UP" BRANCH_TIP="$BRANCH_TIP" \
+    GITHUB_REPOSITORY=balakumardev/orca GITHUB_RUN_NUMBER=7 INPUT_REF="${1-v1.4.258}" INPUT_BASE_BRANCH="${2:-custom}" \
     bash "$scripts/detect-release.sh" 2>&1)" || d_rc=$?
 }
 out_of() { local v; v="$(sed -n "s/^OUTPUT $1=//p" <<<"$d_out")"; printf '%s' "${v%%$'\n'*}"; }
@@ -144,8 +150,9 @@ expect_stop() { # NAME REASON_SUBSTRING: proceeds=false, the reason says it, and
   if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = false ] && grep -qF -- "$2" <<<"$(out_of reason)" && [ -z "$(out_of replace_pr)" ]; then ok "$1"
   else bad "$1: rc=$d_rc proceed=[$(out_of proceed)] reason=[$(out_of reason)] replace_pr=[$(out_of replace_pr)]"; fi
 }
-expect_replace() { # NAME NUMBER
+expect_replace() { # NAME NUMBER [GENERATION]
   if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ] && [ "$(out_of replace_pr)" = "$2" ] && [ "$(out_of replace_head)" = "$HEAD" ] \
+     && [ "$(out_of generation)" = "${3:-2}" ] \
      && [ "$(out_of orphan_branch)" = true ] && [ "$(out_of orphan_sha)" = "$BRANCH_TIP" ] && [ "$(out_of branch)" = sync/v1.4.258 ] && [ "$(out_of is_test)" = false ]; then ok "$1"
   else bad "$1: rc=$d_rc out=[$d_out]"; fi
 }
@@ -156,20 +163,16 @@ reads_only() { # detect only reads: no close, comment, delete or push
 # ---- no PR at all -----------------------------------------------------------------------------------------------------------
 reset
 run
-if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ] && [ -z "$(out_of replace_pr)" ] && [ "$(out_of orphan_branch)" = false ] && [ -z "$(out_of orphan_sha)" ] && [ "$(out_of branch)" = sync/v1.4.258 ]; then ok "no PR for the tag: sync it, nothing to replace, no orphan branch (orphan_sha empty)"; else bad "no PR: rc=$d_rc out=[$d_out]"; fi
+if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ] && [ -z "$(out_of replace_pr)" ] && [ "$(out_of orphan_branch)" = false ] && [ -z "$(out_of orphan_sha)" ] && [ "$(out_of branch)" = sync/v1.4.258 ] && [ "$(out_of generation)|$(out_of prev_stale)|$(out_of prev_score)" = "1|0|" ]; then ok "no PR for the tag: sync it, nothing to replace, no orphan branch (orphan_sha empty)"; else bad "no PR: rc=$d_rc out=[$d_out]"; fi
 
-# ---- an open PR that is current stops ---------------------------------------------------------------------------------------
-reset; pristine; pr OPEN 43; commit "$HEAD" "$TIP,$LINK" "$BOT" "$BOT" "$MSG_HEAD"
-run
-expect_stop "an open PR whose first parent is the tip of custom is current: the search stops" "PR #43 (OPEN) already exists for sync/v1.4.258"
-if grep -qF "has not moved" <<<"$(out_of reason)"; then ok "the reason says custom has not moved"; else bad "reason: $(out_of reason)"; fi
-
-# ---- a stale PR that nobody touched is replaced ----------------------------------------------------------------------------
+# ---- a ready PR that did not land is continued, whether custom moved or not ------------------------------------------------
+reset; pristine; pr OPEN 43; commit "$HEAD" "$TIP,$LINK" "$BOT" "$BOT" "$MSG_HEAD"; : > "$FIX/branch-exists"
+run; expect_replace "an unmerged ready PR whose first parent is the tip of custom is continued" 43
 reset; pristine; pr OPEN 43; : > "$FIX/branch-exists"
 run
-expect_replace "a stale open PR with only automation commits is replaced (replace_pr, replace_head, orphan_branch true), although the PR also lists upstream's people" 43
+expect_replace "a stale open PR with only automation commits is continued (replace_pr, replace_head, orphan_branch true), although the PR also lists upstream's people" 43
 reads_only "detect makes no write call for the replacement (open-pr does it)"
-if grep -qF "replacing stale PR #43" <<<"$(out_of reason)"; then ok "the reason names the PR being replaced"; else bad "reason: $(out_of reason)"; fi
+if grep -qF "continuing PR #43 (candidate 2 of at most 8)" <<<"$(out_of reason)"; then ok "the reason names the PR being continued"; else bad "reason: $(out_of reason)"; fi
 
 # ---- every safety guard has its own case ------------------------------------------------------------------------------------
 reset; pristine; pr OPEN 43
@@ -200,14 +203,9 @@ reset; pristine; pr OPEN 43; commit "$LINK" "$UP,$OLD" "$HUMAN" "$HUMAN" "$MSG_L
 run; expect_stop "a link commit made by a person: left alone" "second parent"
 reset; pristine; pr OPEN 43 balakumardev
 run; expect_stop "a PR a person opened is left alone" "not opened by the automation"
-reset; pristine; pr OPEN 43 app/github-actions custom false "$HEAD" true
-run; expect_stop "a DRAFT PR (gates failed, '[needs manual merge]', or a person working on it) is left alone, and the reason says it is a draft" "it is a draft"
-reset; pristine; pr OPEN 43 app/github-actions custom false "$HEAD" true; commit "$HEAD" "$TIP,$LINK" "$BOT" "$BOT" "$MSG_HEAD"
-run; expect_stop "a draft whose custom has not moved says draft too (never 'replace')" "it is a draft"
-reset; pristine; pr OPEN 43; jq 'map(del(.isDraft))' "$FIX/prs-all.json" > "$FIX/p.tmp" && mv "$FIX/p.tmp" "$FIX/prs-all.json"
-run; expect_stop "a PR that does not say whether it is a draft is treated as one" "it is a draft"
-reset; pristine; pr OPEN 43; : > "$FIX/branch-exists"
-run; expect_replace "the same stale PR, ready (not a draft), is replaced" 43
+reset; pristine; pr OPEN 43 app/github-actions custom false "$HEAD" true; : > "$FIX/branch-exists"
+run; expect_replace "a failed DRAFT nobody touched is continued at once (no minimum age, no title rule)" 43
+reads_only "detect makes no write call for a failed draft either"
 # A fork's PR that happens to use the branch name `sync/<tag>` comes back from `gh pr list --head` too. It is not our PR and does not
 # hold our branch, so it must neither stop the search nor count as a second open PR or an attempt.
 reset; pristine; pr OPEN 43 app/github-actions custom true
@@ -222,7 +220,7 @@ if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ]; then ok "a CLOSED PR from 
 reset; pristine; pr OPEN 43; pr OPEN 44 balakumardev custom true; : > "$FIX/branch-exists"
 run; expect_replace "our stale PR next to a fork's PR of the same branch name: ours is replaced (the fork's is not a second open PR)" 43
 reset; pristine; closed_by_us 41; closed_by_us 42; closed_by_us 45; pr OPEN 43; pr CLOSED 47 balakumardev custom true; : > "$FIX/branch-exists"
-run; expect_stop "a fork's closed PR is not an automation closure either: the cap counts only our own three" "cap 3"
+run; expect_replace "a fork's closed PR is not an automation closure either: only our own three are counted (candidate 4)" 43 4
 reset; pristine; pr OPEN 43 app/github-actions main
 run; expect_stop "a PR against another base is left alone" "base is main"
 reset; pristine; pr OPEN 43; echo '{"status":"diverged"}' > "$FIX/compare.json"
@@ -254,165 +252,116 @@ run; expect_replace "one earlier PR closed by the automation does not stop a sta
 reset; closed_by_us 41; : > "$FIX/branch-exists"
 run
 if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ] && [ -z "$(out_of replace_pr)" ] && [ "$(out_of orphan_branch)" = true ] && [ "$(out_of orphan_sha)" = "$BRANCH_TIP" ]; then ok "a PR closed by the automation and nothing open: sync again (the branch it left is an orphan, orphan_sha is the commit it holds)"; else bad "closed, none open: $d_out"; fi
-reset; pristine; closed_by_us 41; closed_by_us 42; pr OPEN 43; : > "$FIX/branch-exists"
-run; expect_replace "two earlier replacements: a third is still allowed (the cap is 3 closed)" 43
-reset; pristine; closed_by_us 41; closed_by_us 42; closed_by_us 45; pr OPEN 43
-run; expect_stop "three PRs already closed as superseded: the stale open PR is left for a person" "cap 3"
-reset; closed_by_us 41; closed_by_us 42; closed_by_us 45
-run; expect_stop "three PRs already closed as superseded and none open: do not sync again by itself" "cap 3"
-reset; pristine; closed_by_us 41; closed_by_us 42; closed_by_us 45; pr CLOSED 46; comments 46 "balakumardev" "closing"
+eight() { local n; for n in 31 32 33 34 35 36 37; do closed_by_us "$n"; done; [ "${1:-8}" -lt 8 ] || closed_by_us 38; }
+reset; pristine; eight 7; pr OPEN 43; : > "$FIX/branch-exists"
+run; expect_replace "seven earlier candidates: the eighth is still allowed" 43 8
+reset; pristine; eight; pr OPEN 43
+run; expect_stop "eight candidates made: the open PR is left for a person" "cap 8"
+reset; eight
+run; expect_stop "eight PRs already closed as superseded and none open: do not sync again by itself" "cap 8"
+reset; eight 7
+run
+if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ] && [ "$(out_of generation)" = 8 ]; then ok "seven closed and none open: sync again as candidate 8"; else bad "7 closed: $d_out"; fi
+reset; pristine; closed_by_us 41; closed_by_us 42; pr CLOSED 46; comments 46 "balakumardev" "closing"
 run; expect_stop "one closure by a person among the automation's: stop" "PR #46 (CLOSED)"
+
+# ---- the budget travels in the description ---------------------------------------------------------------------------------
+state() { printf '<!-- custom-sync:state generation=%s stale=%s score=%s -->' "$1" "$2" "$3"; }
+budget() { printf '%s|%s|%s' "$(out_of generation)" "$(out_of prev_stale)" "$(out_of prev_score)"; }
+expect_budget() { if [ "$d_rc" = 0 ] && [ "$(out_of replace_pr)" = 43 ] && [ "$(budget)" = "$2" ]; then ok "$1"; else bad "$1: rc=$d_rc budget=[$(budget)] out=[$d_out]"; fi; }
+reset; pristine; pr OPEN 43; body 43 $'Sync.\n\n'"$(state 3 1 41)"$'\n'; : > "$FIX/branch-exists"
+run; expect_budget "the state marker gives the next candidate number and the progress counts" "4|1|41"
+reset; pristine; pr OPEN 43; body 43 "$(state 7 2 9)"$'\nmore text\n'"$(state 2 0 1000000003)"; : > "$FIX/branch-exists"
+run; expect_budget "the last marker line wins, an unresolved score included" "3|0|1000000003"
+reset; pristine; pr OPEN 43; body 43 $'Sync.\r\n'"$(state 3 1 41)"$'\r\n'; : > "$FIX/branch-exists"
+run; expect_budget "a description with CRLF line ends is read" "4|1|41"
+reset; pristine; pr OPEN 43; body 43 "text $(state 7 2 9)"$'\n<!-- custom-sync:state generation=7 stale=2 score=x -->\n<!-- custom-sync:state generation=9999 stale=0 score=1 -->'; : > "$FIX/branch-exists"
+run; expect_budget "a line that is not exactly a marker is ignored" "2|0|"
+reset; pristine; pr OPEN 43; body 43 "$(state 3 3 41)"
+run; expect_stop "three candidates in a row without progress: given up" "made no progress"
+reset; pristine; pr OPEN 43; body 43 "$(state 8 0 41)"
+run; expect_stop "the marker says this is candidate 8: given up" "cap 8"
 
 # ---- older sync PRs are still listed for open-pr.sh to retire --------------------------------------------------------------
 reset; pristine; pr OPEN 43; : > "$FIX/branch-exists"
 jq -n '[{number: 30, headRefName: "sync/v1.0.1", author: {login: "app/github-actions"}, isCrossRepository: false},
         {number: 31, headRefName: "sync/v1.0.2", author: {login: "balakumardev"}, isCrossRepository: false},
-        {number: 43, headRefName: "sync/v1.4.258", author: {login: "app/github-actions"}, isCrossRepository: false}]' > "$FIX/prs-open.json"
+        {number: 43, headRefName: "sync/v1.4.258", author: {login: "app/github-actions"}, isCrossRepository: false},
+        {number: 50, headRefName: "sync/v1.4.260", author: {login: "app/github-actions"}, isCrossRepository: false}]' > "$FIX/prs-open.json"
 run
-if [ "$(out_of supersede)" = "[30]" ] && [ "$(out_of replace_pr)" = 43 ]; then ok "older tags' PRs by the automation are still listed for retiring; the replaced PR and a person's PR are not"; else bad "supersede=[$(out_of supersede)] out=[$d_out]"; fi
+if [ "$(out_of supersede)" = "[30]" ] && [ "$(out_of replace_pr)" = 43 ]; then ok "older tags' PRs by the automation are still listed for retiring; the replaced PR, a person's PR and a NEWER tag's PR are not"; else bad "supersede=[$(out_of supersede)] out=[$d_out]"; fi
 
-# ---- an old failed draft is replaced when nobody but the automation touched it ---------------------------------------------------
-BOTLOGIN="github-actions[bot]"
-T_MANUAL="[needs manual merge] Sync upstream v1.4.258"
-T_GATES="[gates failed] Sync upstream v1.4.258"
-OLD_AT="2026-11-26T04:00:00Z" # 8 hours before NOW
-quiet() { # NUMBER: the lists of an untouched failed draft: only the automation's events, no comments, no reviews, a plain description
-  jq -n --arg b "$BOTLOGIN" '[{event: "labeled", actor: {login: $b}}, {event: "labeled", actor: {login: $b}}]' > "$FIX/events-$1.json"
-  echo '[]' > "$FIX/comments-$1.json"; echo '[]' > "$FIX/reviews-$1.json"; echo '[]' > "$FIX/revcomments-$1.json"
-  jq -n '{body: "**Merge with a MERGE COMMIT (squash is disabled).** Sync of upstream v1.4.258."}' > "$FIX/view-$1.json"
-}
-failed_draft() { # [NUMBER] [TITLE] [CREATED_AT]: an open draft of the automation's (default: [needs manual merge], 8 hours old) with untouched lists
-  pr OPEN "${1:-43}" app/github-actions custom false "$HEAD" true "${2:-$T_MANUAL}" "${3:-$OLD_AT}"; quiet "${1:-43}"
-}
+# ---- nothing a person touched is continued ---------------------------------------------------------------------------------
+draft_pr() { pr OPEN 43 app/github-actions custom false "$HEAD" true; }
 ev() { # NUMBER EVENT LOGIN(empty = no readable actor): one more event on the PR
   jq --arg e "$2" --arg l "$3" '. + [{event: $e, actor: (if $l == "" then null else {login: $l} end)}]' "$FIX/events-$1.json" > "$FIX/e.tmp" && mv "$FIX/e.tmp" "$FIX/events-$1.json"
 }
-expect_replace_draft() { # NAME NUMBER RETRY
-  if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ] && [ "$(out_of replace_pr)" = "$2" ] && [ "$(out_of replace_head)" = "$HEAD" ] \
-     && [ "$(out_of replace_draft)" = true ] && [ "$(out_of replace_retry)" = "$3" ] \
-     && [ "$(out_of orphan_branch)" = true ] && [ "$(out_of orphan_sha)" = "$BRANCH_TIP" ] && [ "$(out_of branch)" = sync/v1.4.258 ] && [ "$(out_of is_test)" = false ] \
-     && grep -qF "replacing the unattended failed draft PR #$2 (automatic retry $3 of 3)" <<<"$(out_of reason)"; then ok "$1"
-  else bad "$1: rc=$d_rc out=[$d_out]"; fi
-}
-
-reset; pristine; failed_draft 43; : > "$FIX/branch-exists"
-run; expect_replace_draft "an 8 hours old '[needs manual merge]' draft with only the automation's events, custom moved: replaced, as automatic retry 1" 43 1
-reads_only "detect makes no write call for a failed draft either (open-pr closes it)"
-reset; pristine; failed_draft 43 "$T_GATES"; : > "$FIX/branch-exists"; commit "$HEAD" "$TIP,$LINK" "$BOT" "$BOT" "$MSG_HEAD"
-run; expect_replace_draft "a '[gates failed]' draft is replaced although custom has NOT moved (a failed draft needs no 'stale')" 43 1
-reset; pristine; failed_draft 43 "$T_MANUAL" "2026-11-26T06:00:00Z"; : > "$FIX/branch-exists"
-run; expect_replace_draft "a draft exactly 6 hours old is old enough" 43 1
-reset; pristine; failed_draft 43 "$T_MANUAL" "2026-11-26T06:00:01Z"
-run; expect_stop "a draft one second short of 6 hours is left for a person" "5 h 59 min"
-if grep -qF "it is a failed draft opened only" <<<"$(out_of reason)" && grep -qF "6 hours old" <<<"$(out_of reason)" && grep -qF "left alone" <<<"$(out_of reason)"; then ok "and the reason says it is a young failed draft and how old it has to get"; else bad "young reason: $(out_of reason)"; fi
-reset; pristine; failed_draft 43 "$T_MANUAL" "2026-11-26T08:00:00Z"
-run; expect_stop "a 4 hours old draft is left for a person" "4 h 0 min"
-reset; pristine; failed_draft 43 "$T_MANUAL" "2026-11-26T08:00:00Z"; : > "$FIX/branch-exists"; AGE_HOURS=3
-run; AGE_HOURS=""; expect_replace_draft "SYNC_DRAFT_MIN_AGE_HOURS=3 lets the 4 hours old draft go (the age is an overridable constant)" 43 1
-reset; pristine; failed_draft; AGE_HOURS=24
-run; AGE_HOURS=""; expect_stop "SYNC_DRAFT_MIN_AGE_HOURS=24 keeps the 8 hours old draft" "left alone"
-reset; pristine; failed_draft; AGE_HOURS=abc
-run; AGE_HOURS=""
-if [ "$d_rc" != 0 ] && [ -z "$(out_of replace_pr)" ] && grep -qF "SYNC_DRAFT_MIN_AGE_HOURS must be a number" <<<"$d_out"; then ok "a SYNC_DRAFT_MIN_AGE_HOURS that is not a number fails loudly and replaces nothing"; else bad "bad age env: rc=$d_rc out=[$d_out]"; fi
-reset; pristine; failed_draft 43 "$T_MANUAL" "not-a-date"
-run; expect_stop "a draft whose creation time cannot be read is left alone" "age could not be read"
-
-# Only an exact failed-sync title of THIS tag is the automation's: a person's draft, or a title a person edited, is not.
-reset; pristine; failed_draft 43 "Sync upstream v1.4.258"
-run; expect_stop "a draft without a failed-sync prefix (a person's draft) is left alone" "title is not one this automation gives"
-reset; pristine; failed_draft 43 "WIP $T_MANUAL"
-run; expect_stop "a title a person changed ('WIP [needs manual merge] ...') is left alone" "title is not one this automation gives"
-reset; pristine; failed_draft 43 "$T_GATES (fixing by hand)"
-run; expect_stop "a title with a suffix added is left alone" "title is not one this automation gives"
-reset; pristine; failed_draft 43 "[needs manual merge] Sync upstream v1.4.259"
-run; expect_stop "a failed-sync title of ANOTHER tag is left alone" "title is not one this automation gives"
-reset; pristine; failed_draft 43 "[test] Sync upstream v1.4.258 (abcdef0)"
-run; expect_stop "a rehearsal-style title is left alone" "title is not one this automation gives"
-
 # Any person's action, however small, makes it theirs.
-reset; pristine; failed_draft; comments 43 "$BOTLOGIN" "Declined to merge" "balakumardev" "I am on this one"
-run; expect_stop "a comment by a person (after the automation's own) keeps the draft" "balakumardev) commented on it"
-reset; pristine; failed_draft; jq -n '[{user: null, body: "from a deleted account"}]' > "$FIX/comments-43.json"
+reset; pristine; draft_pr; comments 43 "$BOTLOGIN" "Declined to merge" "balakumardev" "I am on this one"
+run; expect_stop "a comment by a person (after the automation's own) keeps the PR" "balakumardev) commented on it"
+reset; pristine; draft_pr; jq -n '[{user: null, body: "from a deleted account"}]' > "$FIX/comments-43.json"
 run; expect_stop "a comment whose author cannot be read counts as a person's" "commented on it"
-reset; pristine; failed_draft; jq -n '[{user: {login: "balakumardev"}, state: "COMMENTED"}]' > "$FIX/reviews-43.json"
-run; expect_stop "a review by a person keeps the draft" "balakumardev) reviewed it"
-reset; pristine; failed_draft; jq -n '[{user: {login: "balakumardev"}}]' > "$FIX/revcomments-43.json"
-run; expect_stop "an inline review comment by a person keeps the draft" "left a review comment on it"
-reset; pristine; failed_draft; ev 43 labeled balakumardev
-run; expect_stop "a label added by a person keeps the draft" "changed its labels"
-reset; pristine; failed_draft; ev 43 unlabeled balakumardev
-run; expect_stop "a label removed by a person keeps the draft" "changed its labels"
-reset; pristine; failed_draft; ev 43 renamed balakumardev
-run; expect_stop "a title edit by a person keeps the draft (it would also fail the exact-title rule if the edit stuck)" "edited its title"
-reset; pristine; failed_draft; ev 43 convert_to_draft balakumardev
+reset; pristine; draft_pr; jq -n '[{user: {login: "balakumardev"}, state: "COMMENTED"}]' > "$FIX/reviews-43.json"
+run; expect_stop "a review by a person keeps the PR" "balakumardev) reviewed it"
+reset; pristine; draft_pr; jq -n '[{user: {login: "balakumardev"}}]' > "$FIX/revcomments-43.json"
+run; expect_stop "an inline review comment by a person keeps the PR" "left a review comment on it"
+reset; pristine; draft_pr; ev 43 labeled balakumardev
+run; expect_stop "a label added by a person keeps the PR" "changed its labels"
+reset; pristine; draft_pr; ev 43 unlabeled balakumardev
+run; expect_stop "a label removed by a person keeps the PR" "changed its labels"
+reset; pristine; draft_pr; ev 43 renamed balakumardev
+run; expect_stop "a title edit by a person keeps the PR (it would also fail the exact-title rule if the edit stuck)" "edited its title"
+reset; pristine; draft_pr; ev 43 convert_to_draft balakumardev
 run; expect_stop "a person turning it back into a draft keeps it (a person's draft)" "turned it back into a draft"
-reset; pristine; failed_draft; ev 43 ready_for_review balakumardev; ev 43 convert_to_draft balakumardev
+reset; pristine; draft_pr; ev 43 ready_for_review balakumardev; ev 43 convert_to_draft balakumardev
 run; expect_stop "ready for review, then back to draft, by a person: kept" "marked it ready for review"
-reset; pristine; failed_draft; ev 43 head_ref_force_pushed balakumardev
-run; expect_stop "a force push by a person keeps the draft (even if the head looks like ours again)" "acted on it (head_ref_force_pushed)"
-reset; pristine; failed_draft; ev 43 assigned ""
+reset; pristine; draft_pr; ev 43 head_ref_force_pushed balakumardev
+run; expect_stop "a force push by a person keeps the PR (even if the head looks like ours again)" "acted on it (head_ref_force_pushed)"
+reset; pristine; draft_pr; ev 43 assigned ""
 run; expect_stop "an event whose actor cannot be read counts as a person's" "unknown"
-reset; pristine; failed_draft; ev 43 convert_to_draft "$BOTLOGIN"; ev 43 labeled "app/github-actions"
+reset; pristine; draft_pr; ev 43 convert_to_draft "$BOTLOGIN"; ev 43 labeled "app/github-actions"
 run; if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ] && [ "$(out_of replace_pr)" = 43 ]; then ok "events by the automation under either spelling of its login (the adopt path turns a PR back into a draft itself) do not count"; else bad "bot events: $d_out"; fi
 
 # A list that cannot be read is never read as "empty".
-reset; pristine; failed_draft; rm "$FIX/events-43.json"
+reset; pristine; draft_pr; rm "$FIX/events-43.json"
 run; expect_stop "the event history cannot be read: left alone" "event history could not be read"
-reset; pristine; failed_draft; rm "$FIX/comments-43.json"
+reset; pristine; draft_pr; rm "$FIX/comments-43.json"
 run; expect_stop "the comments cannot be read: left alone" "comments could not be read"
-reset; pristine; failed_draft; rm "$FIX/reviews-43.json"
+reset; pristine; draft_pr; rm "$FIX/reviews-43.json"
 run; expect_stop "the reviews cannot be read: left alone" "reviews could not be read"
-reset; pristine; failed_draft; rm "$FIX/revcomments-43.json"
+reset; pristine; draft_pr; rm "$FIX/revcomments-43.json"
 run; expect_stop "the inline review comments cannot be read: left alone" "inline review comments could not be read"
-reset; pristine; failed_draft; rm "$FIX/view-43.json"
+reset; pristine; draft_pr; rm "$FIX/view-43.json"
 run; expect_stop "the description cannot be read: left alone" "description could not be read"
 
+reset; pristine; pr OPEN 43; ev 43 labeled balakumardev
+run; expect_stop "a label added by a person keeps a READY PR too" "changed its labels"
+
 # A key leak is for a person to rotate and decide, never retried by itself.
-reset; pristine; failed_draft
+reset; pristine; draft_pr
 # shellcheck disable=SC2016 # the backticks are markdown, not a command substitution
-printf '%s' '{"body": "> [!CAUTION]\n> **The agent output contained the API key; its edits were discarded. Rotate OCGO_API_KEY.**\n> - Round 1: `a.ts`\n\n**Merge with a MERGE COMMIT**"}' > "$FIX/view-43.json"
-run; expect_stop "a draft with a key-leak banner is left for a person to rotate the key" "key-leak warning"
+body 43 $'> [!CAUTION]\n> **The agent output contained the API key; its edits were discarded. Rotate OCGO_API_KEY.**\n> - Round 1: `a.ts`\n\n**Merge with a MERGE COMMIT**'
+run; expect_stop "a PR with a key-leak banner is left for a person to rotate the key" "key-leak warning"
 
-# The rest of the safety list still holds for a draft.
-reset; pristine; failed_draft; commit "$HEAD" "$P0,$LINK" "$HUMAN" "$HUMAN" $'Merge remote-tracking branch \'origin/custom\' into sync/v1.4.258\n'
+# The rest of the safety list holds for a draft as well.
+reset; pristine; draft_pr; commit "$HEAD" "$P0,$LINK" "$HUMAN" "$HUMAN" $'Merge remote-tracking branch \'origin/custom\' into sync/v1.4.258\n'
 run; expect_stop "a draft whose head a person made is left alone" "not the merge commit this automation made"
-reset; pristine; failed_draft; echo '{"status":"diverged"}' > "$FIX/compare.json"
-run; expect_stop "a draft whose first parent is not an ancestor of custom (compare: diverged) is left alone" "compare says 'diverged'"
-reset; pristine; failed_draft; : > "$FIX/compare-fails"
-run; expect_stop "a draft whose compare fails is left alone" "compare says 'unreadable'"
-reset; pristine; pr OPEN 43 balakumardev custom false "$HEAD" true "$T_MANUAL" "$OLD_AT"; quiet 43
-run; expect_stop "a failed-looking draft a person opened is left alone" "not opened by the automation"
-reset; pristine; pr OPEN 43 app/github-actions main false "$HEAD" true "$T_MANUAL" "$OLD_AT"; quiet 43
-run; expect_stop "a draft against another base is left alone" "base is main"
-reset; pristine; failed_draft 43; failed_draft 44
-run; expect_stop "two open PRs, one of them a failed draft: left for a person" "2 open PRs"
-reset; pristine; failed_draft 43; pr OPEN 44 app/github-actions custom true "$HEAD" true "$T_MANUAL" "$OLD_AT"; : > "$FIX/branch-exists"
-run; expect_replace_draft "a fork's draft with the same branch name is not a second open PR" 43 1
+reset; pristine; draft_pr; echo '{"status":"diverged"}' > "$FIX/compare.json"
+run; expect_stop "a draft whose first parent is not an ancestor of custom is left alone" "compare says 'diverged'"
 
-# The retry cap is shared with the stale-PR closures, and the draft's own closing comment carries the same marker.
-MARK_NEW="$(bash -c '. "$1/lib.sh"; . "$1/stale-sync-pr.sh"; superseded_draft_comment 1' _ "$scripts" 2>/dev/null)" || MARK_NEW=""
-MARK_LAST="$(bash -c '. "$1/lib.sh"; . "$1/stale-sync-pr.sh"; superseded_draft_comment 3' _ "$scripts" 2>/dev/null)" || MARK_LAST=""
-if grep -qF "unattended failed draft older than 6 hours" <<<"$MARK_NEW" && grep -qF "automatic retry 1 of 3" <<<"$MARK_NEW" && grep -qF "Automatic retries left after this one: 2" <<<"$MARK_NEW" \
-   && grep -qF "automatically" <<<"$MARK_NEW" && grep -qF '<!-- custom-sync:superseded -->' <<<"$MARK_NEW"; then ok "the draft closing comment says: unattended failed draft, older than 6 hours, automatic retry 1 of 3, 2 left, and carries the marker"; else bad "draft comment: [$MARK_NEW]"; fi
-if grep -qF "automatic retry 3 of 3" <<<"$MARK_LAST" && grep -qF "No automatic retry is left after this one" <<<"$MARK_LAST" && grep -qF '<!-- custom-sync:superseded -->' <<<"$MARK_LAST"; then ok "the third retry's comment says that no automatic retry is left"; else bad "last draft comment: [$MARK_LAST]"; fi
-closed_new() { pr CLOSED "$1"; comments "$1" "$BOTLOGIN" "$MARK_NEW"; }
-reset; pristine; closed_new 41; closed_new 42; closed_new 45; failed_draft 43
-run; expect_stop "three PRs closed with the failed-draft comment: the marker counts them, the draft stays for a person" "cap 3"
-if grep -qF "old unattended failed draft" <<<"$(out_of reason)"; then ok "and the reason says a failed draft hit the cap"; else bad "cap reason: $(out_of reason)"; fi
-reset; pristine; closed_by_us 41; closed_new 42; closed_by_us 45; failed_draft 43
-run; expect_stop "the cap counts a mix of stale-PR and failed-draft closures" "cap 3"
-reset; pristine; closed_by_us 41; closed_new 42; failed_draft 43; : > "$FIX/branch-exists"
-run; expect_replace_draft "two earlier closures: the draft is replaced as the third and last automatic retry" 43 3
-reset; pristine; closed_by_us 41; failed_draft 43; : > "$FIX/branch-exists"
-run; expect_replace_draft "one earlier closure: this is automatic retry 2" 43 2
-
-# A ready PR is judged exactly as before: its events are never read, and a person's label edit does not stop its replacement.
-reset; pristine; pr OPEN 43; : > "$FIX/branch-exists"; quiet 43; ev 43 labeled balakumardev; comments 43 balakumardev "looking"
-run; expect_replace "a stale READY PR is still replaced although a person labeled it and commented (the ready rule is unchanged)" 43
-if [ "$(out_of replace_draft)" = false ] && [ "$(out_of replace_retry)" = 1 ] && ! grep -qE 'issues/43/(events|comments)|pulls/43/' "$tmp/gh.log"; then ok "and it is announced as a ready replacement (replace_draft false), with none of the draft lists read"; else bad "ready path: draft=$(out_of replace_draft) retry=$(out_of replace_retry) log=[$(tr '\n' ';' < "$tmp/gh.log")]"; fi
-reset; pristine; failed_draft; : > "$FIX/branch-exists"
-run
-if [ "$(out_of replace_draft)" = true ]; then ok "a failed draft is announced as one (replace_draft true), which open-pr.sh re-checks as a draft"; else bad "draft flag: $(out_of replace_draft)"; fi
+# ---- an older release with a continuable PR goes before a newer one --------------------------------------------------------
+open_list() { jq -n --arg t "$1" --arg l "${2:-app/github-actions}" --argjson x "${3:-false}" '[{number: 43, headRefName: ("sync/" + $t), author: {login: $l}, isCrossRepository: $x}]' > "$FIX/prs-open.json"; }
+newer() { reset; pristine; releases v1.4.258 v1.4.260; pr OPEN 43; open_list v1.4.258; : > "$FIX/branch-exists"; }
+newer; run ""
+if [ "$(out_of proceed)" = true ] && [ "$(out_of tag)" = v1.4.258 ] && [ "$(out_of replace_pr)" = 43 ] && [ "$(out_of supersede)" = "[]" ]; then ok "an older release with a continuable PR is finished before the newer one"; else bad "finish first: $d_out"; fi
+newest_instead() { # NAME SUPERSEDE
+  if [ "$d_rc" = 0 ] && [ "$(out_of proceed)" = true ] && [ "$(out_of tag)" = v1.4.260 ] && [ -z "$(out_of replace_pr)" ] && [ "$(out_of supersede)" = "$2" ]; then ok "$1"; else bad "$1: rc=$d_rc out=[$d_out]"; fi
+}
+newer; body 43 "$(state 3 3 41)"; run ""; newest_instead "the older PR is out of budget: the newest release from scratch, which retires it" "[43]"
+newer; comments 43 balakumardev "mine"; run ""; newest_instead "a person is on the older PR: the newest release (open-pr retires the older one as before)" "[43]"
+newer; open_list v1.4.258 balakumardev; run ""; newest_instead "a person's open PR is no reason to finish the older release" "[]"
+newer; open_list v1.4.258 app/github-actions true; run ""; newest_instead "a fork's open PR is no reason either" "[]"
+newer; open_list v0.9.0; run ""; newest_instead "a PR of a tag that custom/BASE has passed is not finished" "[43]"
 
 # ---- a rehearsal is untouched ----------------------------------------------------------------------------------------------
 reset; pristine; pr OPEN 43; : > "$FIX/branch-exists"
