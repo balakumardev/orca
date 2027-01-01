@@ -83,7 +83,6 @@ test.describe('Stacked sidebar', () => {
     await waitForSessionReady(orcaPage)
     await orcaPage.evaluate(async () => {
       const settings = await window.api.settings.set({
-        agentsSidebarIntroShown: true,
         showArtifactsButton: true,
         showSkillsButton: true,
         experimentalAgentDashboardPopout: true

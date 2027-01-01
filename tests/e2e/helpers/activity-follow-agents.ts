@@ -260,7 +260,7 @@ export async function readHighlightLog(
 export async function prepareActivityFollowSession(page: Page): Promise<boolean> {
   await waitForSessionReady(page)
   await page.evaluate(async () => {
-    const settings = await window.api.settings.set({ agentsSidebarIntroShown: true })
+    const settings = await window.api.settings.set({})
     window.__store?.setState({ settings })
   })
   await waitForActiveWorktree(page)

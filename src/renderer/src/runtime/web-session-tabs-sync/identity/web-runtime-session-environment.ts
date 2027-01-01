@@ -1,7 +1,8 @@
-import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
+import type { RuntimeRpcResponse } from '#shared/remote-runtime/rpc/runtime-rpc-envelope'
 import { getRuntimeEnvironmentRevision } from '../../rpc/environment-revisions/runtime-environment-revision'
 import type { WebSessionIntentOwner } from './web-session-intent-owner'
-import { parseRelayedWslHostEnvironmentId } from '../../../../../shared/remote-runtime/relay/relayed-wsl-host-id'
+import { parseRelayedWslHostEnvironmentId } from '#shared/remote-runtime/relay/relayed-wsl-host-id'
+import { callAcceptedServer } from '../../rpc/compatibility/too-old-servers'
 import { hasRecentUserGestureFor } from '../../rpc/calls/runtime-rpc-background-read'
 
 export function isWebRuntimeSessionActive(
@@ -14,7 +15,8 @@ export function isWebRuntimeSessionActive(
 export function captureRuntimeEnvironmentCall(
   environmentId: string,
   expectedEnvironmentPairingRevision = getRuntimeEnvironmentRevision(environmentId),
-  isCurrent?: () => boolean,
+  /** `background`: an automatic resend; it reaches only a host that runs anyway. */
+  currentOrOptions?: (() => boolean) | { background?: boolean },
   expectedEnvironmentRuntimeId?: string
 ): (args: {
   method: string
@@ -25,19 +27,27 @@ export function captureRuntimeEnvironmentCall(
   // decides as every other window call does: a click or key on this host as the act begins (when
   // it captures the call) is a person's. Only a relayed WSL host needs it said: main sends an
   // unmarked call to one its machine listed idle idle-passive.
+  const isCurrent = typeof currentOrOptions === 'function' ? currentOrOptions : undefined
+  const background =
+    typeof currentOrOptions === 'object' && currentOrOptions !== null
+      ? (currentOrOptions.background ?? false)
+      : false
   const person =
+    !background &&
     parseRelayedWslHostEnvironmentId(environmentId) !== null &&
     hasRecentUserGestureFor(environmentId)
   return (args) => {
     if (isCurrent?.() === false) {
       throw new Error('session_search_host_changed')
     }
-    return window.api.runtimeEnvironments.call({
+    return callAcceptedServer({
       selector: environmentId,
       ...args,
       expectedEnvironmentPairingRevision,
       // Search callers retain the selected runtime through preparation and main-process queuing.
       ...(expectedEnvironmentRuntimeId ? { expectedEnvironmentRuntimeId } : {}),
+      ...(background ? { background: true } : {}),
+
       ...(person ? { wake: true } : {})
     })
   }

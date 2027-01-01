@@ -1,4 +1,4 @@
-import type { BrowserWindow } from 'electron'
+import { app, type BrowserWindow } from 'electron'
 import type {
   InstallReadiness,
   QuitAndInstallAdmission,
@@ -74,7 +74,7 @@ export class CustomUpdaterSetup extends UpdaterSetup {
   // A staged fork update swaps through Electron's native Squirrel. electron-updater is never loaded on a custom
   // build: with nothing staged this throws, and upstream's install catch restores the app and reports it.
   protected override invokeNativeQuitAndInstall(supervisorOwnsRelaunch: boolean): void {
-    if (!isAutoUpdateDisabledForBuild()) {
+    if (!isAutoUpdateDisabledForBuild(app.getVersion())) {
       super.invokeNativeQuitAndInstall(supervisorOwnsRelaunch)
       return
     }
@@ -90,7 +90,10 @@ export class CustomUpdaterSetup extends UpdaterSetup {
   }
 
   private startCustomUpdater(): void {
-    if (this.updateInstallMode !== 'interactive' || !isAutoUpdateDisabledForBuild()) {
+    if (
+      this.updateInstallMode !== 'interactive' ||
+      !isAutoUpdateDisabledForBuild(app.getVersion())
+    ) {
       return
     }
     this.customUpdater ??= this.createCustomUpdater()

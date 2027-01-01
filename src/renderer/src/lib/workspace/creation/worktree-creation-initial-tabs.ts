@@ -1,9 +1,6 @@
 import { useAppStore } from '@/store/index'
-import {
-  parseExecutionHostId,
-  type ExecutionHostId
-} from '../../../../../shared/execution-host/execution-host'
-import type { WorktreeDefaultTabsLaunch } from '../../../../../shared/worktree/creation/launch-types'
+import { parseExecutionHostId, type ExecutionHostId } from '#shared/execution-host/execution-host'
+import type { WorktreeDefaultTabsLaunch } from '#shared/worktree/creation/launch-types'
 import type { CreatedWorktreeResult } from '@/store/slices/worktrees/create/worktree-create-payload'
 import type { WorktreeActivationOptions } from '../activation/worktree-activation-surface-selection'
 import type { WorktreeCreationRequest } from './pending-worktree-creation'

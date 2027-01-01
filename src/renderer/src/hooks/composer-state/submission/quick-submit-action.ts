@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
+import type { TuiAgent } from '#shared/agent-launch/catalog/tui-agent'
 import type { WorktreeCreationRequest } from '@/lib/workspace/creation/pending-worktree-creation'
 import type { QuickSubmitOptions } from './quick-creation-request'
 import { reopenQuickSubmitComposer } from './quick-submit-reopen-composer'
@@ -57,7 +57,7 @@ export function useQuickSubmitAction(
   const { executeQuickCreation } = groups.quickCreationExecution
 
   const submitQuick = useCallback(
-    async (requestedAgent: TuiAgent | null, options?: QuickSubmitOptions): Promise<void> => {
+    async (requestedAgent: TuiAgent | null, options: QuickSubmitOptions): Promise<void> => {
       if (isProjectGroupTarget) {
         await submitFolderTarget(requestedAgent, options)
         return
@@ -143,7 +143,7 @@ export function useQuickSubmitAction(
       const initialNoteIsAuto = note === lastAutoNoteRef.current
 
       setCreating(true)
-      const startPageDraft = options?.startPageDraft
+      const startPageDraft = options.startPageDraft
       const handoff = scheduleComposerCreateHandoff({
         stagingRequest: {
           repoId,
@@ -156,7 +156,7 @@ export function useQuickSubmitAction(
           ...(effectiveLinkedPR != null ? { linkedPR: effectiveLinkedPR } : {}),
           setupDecision: setupDecision ?? 'inherit',
           agent: requestedAgent,
-          showChatWhilePreparing: options?.launchChoice?.route === 'structured-native-chat',
+          showChatWhilePreparing: options.launchChoice?.route === 'structured-native-chat',
           pendingFirstAgentMessageRename: false,
           note: '',
           startupPlan: null,

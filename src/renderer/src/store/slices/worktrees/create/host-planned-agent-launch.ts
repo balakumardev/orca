@@ -48,7 +48,7 @@ export async function createWorktreeOnRuntimeHost(
         // Validate after capability reads; main also enforces these fences after RPC dequeue.
         ...(request.options?.targetGuard
           ? {
-              beforeSend: request.options.targetGuard.assertCurrent,
+              beforeSend: () => request.options?.targetGuard?.assertCurrent(),
               expectedEnvironmentPairingRevision:
                 request.options.targetGuard.expectedEnvironmentPairingRevision,
               expectedEnvironmentRuntimeId: request.options.targetGuard.expectedEnvironmentRuntimeId
