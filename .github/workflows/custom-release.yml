@@ -501,22 +501,24 @@ jobs:
             -d "Orca $VERSION ($TAG) is published, signed and notarized." \
             https://ntfy.sh/bala-build-alerts || echo "ntfy.sh notification failed"
 
-  # The sync dispatches releases with the workflow token, and such a run raises no workflow_run event: custom-alerts.yml never
-  # hears that it failed, so it says so itself. A failed release started by a push is reported by custom-alerts.yml as before.
+  # The sync dispatches releases with the workflow token, and such a run raises no workflow_run event, so custom-alerts.yml never
+  # hears that it failed. This job says so from inside the run, for every release run on custom: a failed one that a push started
+  # is reported twice, which beats a missed one.
   alert:
-    needs: [plan, orcad-template, build, publish]
-    # A job that timed out or never got a runner ends `cancelled`, which failure() and custom-alerts.yml both miss. A run that a
+    needs: [build, publish]
+    # "Did not succeed", not a list of bad results: a job without a runner ends `cancelled`, and a called workflow `abandoned`.
+    # build is skipped when a job before it did not succeed; publish is skipped on a run that publishes nothing. A run that a
     # person cancels stays quiet (!cancelled()).
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/custom'
-      && (contains(needs.*.result, 'cancelled')
-      || (github.actor == 'github-actions[bot]' && contains(needs.*.result, 'failure'))) }}
+      && (needs.build.result != 'success' || (needs.publish.result != 'success' && needs.publish.result != 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
       - name: Tell Bala the release failed
         env:
+          EVENT: ${{ github.event_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           curl -fsS --retry 3 --retry-delay 2 \
@@ -524,5 +526,5 @@ jobs:
             -H "Priority: high" \
             -H "Tags: warning,orca" \
             -H "Click: $RUN_URL" \
-            -d "A release that the sync started failed. See the run log: $RUN_URL" \
+            -d "The custom-release run ($EVENT) did not succeed. See the run log: $RUN_URL" \
             https://ntfy.sh/bala-ci-automation-alerts || echo "ntfy.sh notification failed"
