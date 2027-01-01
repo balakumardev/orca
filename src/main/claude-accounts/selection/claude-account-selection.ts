@@ -4,14 +4,13 @@ import type {
   ClaudeRateLimitAccountsState
 } from '../../../shared/agent-accounts/managed-account-types'
 import { defaultProviderAccountOrder } from '#shared/agent-accounts/provider-account-order'
-import {
-  normalizeManagedAccountDisplayName,
-  withManagedAccountDisplayName
-} from '../../../shared/agent-accounts/managed-account-display-names'
 import { clearUnsharedClaudeHomeHolds } from '../../rate-limits/providers/claude/claude-usage-holds'
+import { withManagedAccountDisplayName } from '../../../shared/agent-accounts/managed-account-display-names'
 import type { DefaultLogin } from './claude-listing-logins'
 import { claudeStateFile, readClaudeFolderLogin } from '../sign-in/claude-account-folder'
 import { invalidateClaudeLoginRenewalChecks } from '../runtime-auth/claude-login-renewal-due'
+import { renameClaudeAccount } from './claude-account-rename'
+import { pruneClaudeAccountSelection } from './claude-account-selection-prune'
 import { savedWslClaudeAccountHome } from '../profiles/wsl/claude-profile-wsl-paths'
 import { forgetProjectAgentAccount } from '../../project-agent-accounts/project-agent-account-cleanup'
 import { claudeUsageAccountId, refreshClaudeAccountUsage } from './claude-account-usage-refresh'
@@ -21,7 +20,6 @@ import {
   getSelectedClaudeAccountIdForTarget,
   normalizeClaudeAccountSelectionTarget,
   normalizeClaudeRuntimeSelection,
-  pruneInvalidClaudeRuntimeSelection,
   removeClaudeAccountIdFromSelection,
   setSelectedClaudeAccountIdForTarget,
   type ClaudeAccountSelectionTarget
@@ -37,19 +35,24 @@ import {
   savedClaudeManagedAccountSummary
 } from './observed-claude-managed-login'
 
-export const CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE =
-  "Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again."
-
 import type {
   ClaudeAccountRuntime,
   ClaudeAccountSettings,
-  ClaudeAccountStore,
   ClaudeAccountUsage,
   StateAdds,
   SummaryAdds
 } from './claude-account-selection-types'
 
 export type * from './claude-account-selection-types'
+
+import {
+  CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE,
+  type ClaudeAccountStore
+} from './claude-account-store-contract'
+export {
+  CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE,
+  type ClaudeAccountStore
+} from './claude-account-store-contract'
 
 export class ClaudeAccountSelection {
   constructor(
@@ -173,14 +176,22 @@ export class ClaudeAccountSelection {
       console.warn('[claude-accounts] Could not delete the account folder:', error)
       throw new Error(CLAUDE_ACCOUNT_FOLDER_IN_USE_MESSAGE)
     }
-    const { claudeManagedAccounts, managedAccountDisplayNames: display } = this.store.getSettings()
-    const accounts = claudeManagedAccounts.filter((entry) => entry.id !== accountId)
-    const names = withManagedAccountDisplayName(display, 'claude', accountId, null)
     this.rateLimits.deleteAccountReadings?.('claude', accountId)
-    this.saveSettings({
-      claudeManagedAccounts: accounts,
-      ...(names ? { managedAccountDisplayNames: names } : {})
-    })
+    invalidateClaudeLoginRenewalChecks()
+    // A delayed save could bring back a row without its login after a crash.
+    const { claudeManagedAccounts: accounts } = await this.store.updateSettingsAndFlush(
+      {},
+      {
+        notifyListeners: true,
+        deriveUpdates: ({ claudeManagedAccounts, managedAccountDisplayNames: display }) => {
+          const names = withManagedAccountDisplayName(display, 'claude', accountId, null)
+          return {
+            claudeManagedAccounts: claudeManagedAccounts.filter(({ id }) => id !== accountId),
+            ...(names ? { managedAccountDisplayNames: names } : {})
+          }
+        }
+      }
+    )
     this.rateLimits.evictInactiveClaudeCache(accountId)
     const { router } = this.runtimeAuth
     const toH = (a: ClaudeManagedAccount) => ({
@@ -208,16 +219,15 @@ export class ClaudeAccountSelection {
   /** Names only; the account's record, sign-in and selection stay untouched. */
   rename(accountId: string, displayName: string | null): ClaudeRateLimitAccountsState {
     this.requireAccount(accountId)
-    const names = withManagedAccountDisplayName(
-      this.store.getSettings().managedAccountDisplayNames,
-      'claude',
+    return renameClaudeAccount(
+      {
+        getSettings: () => this.store.getSettings(),
+        saveSettings: (patch) => this.saveSettings(patch),
+        list: () => this.list()
+      },
       accountId,
-      normalizeManagedAccountDisplayName(displayName)
+      displayName
     )
-    if (names) {
-      this.saveSettings({ managedAccountDisplayNames: names })
-    }
-    return this.list()
   }
 
   async select(
@@ -293,21 +303,9 @@ export class ClaudeAccountSelection {
   }
 
   private pruneSelection(): void {
-    const settings = this.store.getSettings()
-    const current = normalizeClaudeRuntimeSelection(settings)
-    const next = pruneInvalidClaudeRuntimeSelection(current, settings.claudeManagedAccounts)
-    if (
-      next.host !== settings.activeClaudeManagedAccountId ||
-      JSON.stringify(next) !== JSON.stringify(current)
-    ) {
-      try {
-        this.saveSettings({
-          activeClaudeManagedAccountId: next.host,
-          activeClaudeManagedAccountIdsByRuntime: next
-        })
-      } catch (error) {
-        console.warn('[claude-accounts] Could not save pruned selection:', error)
-      }
-    }
+    pruneClaudeAccountSelection({
+      getSettings: () => this.store.getSettings(),
+      saveSettings: (patch) => this.saveSettings(patch)
+    })
   }
 }

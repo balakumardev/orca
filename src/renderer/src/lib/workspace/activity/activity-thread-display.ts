@@ -1,28 +1,28 @@
 import { agentShownMessage } from '#shared/agent-status/presentation/agent-shown-message'
-import type { AgentStateHistoryEntry } from '../../../../../shared/agent-status/lifecycle/agent-state-history'
+import type { AgentStateHistoryEntry } from '#shared/agent-status/lifecycle/agent-state-history'
 import type {
   AgentStatusEntry,
   AgentStatusState
-} from '../../../../../shared/agent-status/contracts/agent-status-types'
+} from '#shared/agent-status/contracts/agent-status-types'
 import {
   getAgentRowConversationName,
   type ConversationNameTab
-} from '../../../../../shared/agent-status/presentation/agent-row-conversation-name'
-import { withNamedSessionOverTabName } from '../../../../../shared/agent-status/presentation/named-session-over-tab-name'
-import type { Worktree } from '../../../../../shared/worktree/types'
+} from '#shared/agent-status/presentation/agent-row-conversation-name'
+import { withNamedSessionOverTabName } from '#shared/agent-status/presentation/named-session-over-tab-name'
+import type { Worktree } from '#shared/worktree/types'
 import {
   getAgentRowPrimaryText,
   isOrcaDispatchPrompt,
   orchestrationLabelsMatchLiveDispatch
-} from '../../../../../shared/agent-status/presentation/agent-row-primary-text'
-import { formatAgentToolPreview } from '../../../../../shared/agent-status/presentation/agent-row-tool-preview'
-import { agentVerdictStatusLine } from '../../../../../shared/agent-status/presentation/agent-verdict-status-line'
+} from '#shared/agent-status/presentation/agent-row-primary-text'
+import { formatAgentToolPreview } from '#shared/agent-status/presentation/agent-row-tool-preview'
+import { agentVerdictStatusLine } from '#shared/agent-status/presentation/agent-verdict-status-line'
 
 // Terse follow-ups such as “yes” are valid prompts but poor cross-worktree task labels.
 const TERSE_FOLLOW_UP_PATTERN =
   /^(yes|no|ok|yep|nope|sure|thanks|thank you|please|proceed|continue|go ahead|lgtm|done|looks good|ok proceed|hi|hey|hello|yo)\.?$/i
 
-export function isTerseAgentFollowUpPrompt(prompt: string): boolean {
+function isTerseAgentFollowUpPrompt(prompt: string): boolean {
   const trimmed = prompt.trim()
   if (!trimmed) {
     return true
@@ -195,6 +195,7 @@ export function getActivityThreadStatusPreview(
     | 'toolName'
     | 'toolInput'
     | 'lastAssistantMessage'
+    | 'lastAssistantMessageIsToolOutput'
     | 'lastCompletedAssistantMessage'
     | 'interrupted'
     | 'mainAgent'
@@ -211,12 +212,17 @@ export function getActivityThreadStatusPreview(
   if (toolPreview) {
     return toolPreview
   }
+  const isRunning = state === 'working' || state === 'waiting'
+  // A turn that ended on tool output has no reply; an older turn's must not stand in for it.
+  if (state === 'done' && entry.lastAssistantMessage && entry.lastAssistantMessageIsToolOutput) {
+    return ''
+  }
   const assistant = usefulAssistantReply(entry.lastAssistantMessage ?? '', entry)
   if (assistant) {
     return assistant
   }
   // Working/waiting pings clear lastAssistantMessage; the completed-turn snapshot retains the last useful reply.
-  if (state !== 'working' && state !== 'waiting') {
+  if (!isRunning) {
     return usefulAssistantReply(entry.lastCompletedAssistantMessage ?? '', entry)
   }
   return ''
@@ -230,6 +236,7 @@ export function resolveActivityThreadStatusPreview(
     | 'toolName'
     | 'toolInput'
     | 'lastAssistantMessage'
+    | 'lastAssistantMessageIsToolOutput'
     | 'lastCompletedAssistantMessage'
     | 'interrupted'
     | 'mainAgent'

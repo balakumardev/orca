@@ -90,6 +90,7 @@ describe('bot-finished-run-cleanup', () => {
             })
         },
         orchestration: { getExistingOrchestrationDb: () => d, getOrchestrationDb: () => d },
+        commands: { automations: { list: () => automations } },
         chats: {
           chatTabPeople: () => ['owner'],
           teammateChatTabSessionIds: () => new Set<string>()

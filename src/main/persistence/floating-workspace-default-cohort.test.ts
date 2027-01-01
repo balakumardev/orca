@@ -13,7 +13,7 @@ import {
   writeDataFile,
   writePersistedStateJson
 } from './persistence-test-harness'
-import { profileStateDatabaseFile } from '../../shared/orca-profiles/profile-state-storage-paths'
+import { profileStateDatabaseFile } from '#shared/orca-profiles/profile-state-storage-paths'
 import {
   updateAgentHookSettingsFromProfileState,
   updateAgentHookSettingsInProfileState
@@ -151,7 +151,6 @@ describe('floating workspace default cohort', () => {
         experimentalActivityCenter: settings.experimentalActivityCenter,
         showMobileButton: settings.showMobileButton,
         worktreeCardsIntroNoticeSeen: ui.worktreeCardsIntroNoticeSeen,
-        worktreeCardsUpdateNoticeSeen: ui.worktreeCardsUpdateNoticeSeen,
         worktreeCardsV2IntroNoticeSeen: ui.worktreeCardsV2IntroNoticeSeen,
         worktreeCardsMinimalDisplayIntroSeen: ui.worktreeCardsMinimalDisplayIntroSeen,
         nativeChatMarkNewMessages: settings.nativeChatMarkNewMessages,
@@ -178,7 +177,6 @@ describe('floating workspace default cohort', () => {
       experimentalActivityCenter: true,
       showMobileButton: false,
       worktreeCardsIntroNoticeSeen: true,
-      worktreeCardsUpdateNoticeSeen: true,
       worktreeCardsV2IntroNoticeSeen: true,
       worktreeCardsMinimalDisplayIntroSeen: false,
       nativeChatMarkNewMessages: false,
@@ -222,10 +220,10 @@ describe('floating workspace default cohort', () => {
     expect(store.getSettings().floatingTerminalEnabled).toBe(false)
     expect(store.getSettings().experimentalNewWorktreeCardStyle).toBe(false)
     expect(store.getUI().worktreeCardsIntroNoticeSeen).toBe(true)
-    expect(store.getUI().worktreeCardsUpdateNoticeSeen).toBe(true)
-    expect(store.getUI().statusBarCompactChangeNoticeDismissed).toBe(true)
-    expect(store.getUI().usagePercentageDisplayChangeNoticeDismissed).toBe(true)
-    expect(store.getUI().projectOrderManualDefaultNoticeDismissed).toBe(true)
+    expect(store.getUI()).not.toHaveProperty('worktreeCardsUpdateNoticeSeen')
+    expect(store.getUI()).not.toHaveProperty('statusBarCompactChangeNoticeDismissed')
+    expect(store.getUI()).not.toHaveProperty('usagePercentageDisplayChangeNoticeDismissed')
+    expect(store.getUI()).not.toHaveProperty('projectOrderManualDefaultNoticeDismissed')
   })
 
   it('seeds new worktree cards and suppresses card notices when creating a new profile', async () => {
@@ -233,7 +231,7 @@ describe('floating workspace default cohort', () => {
     const created = readPersistedState(getOrcaProfileDataFile('created', testState.dir), 'created')
     expect(created.settings.experimentalNewWorktreeCardStyle).toBe(false)
     expect(created.ui.worktreeCardsIntroNoticeSeen).toBe(true)
-    expect(created.ui.worktreeCardsUpdateNoticeSeen).toBe(true)
+    expect(created.ui).not.toHaveProperty('worktreeCardsUpdateNoticeSeen')
 
     await initializeNewOrcaProfileState(
       'created-with-telemetry',
@@ -246,7 +244,7 @@ describe('floating workspace default cohort', () => {
     )
     expect(withTelemetry.settings.experimentalNewWorktreeCardStyle).toBe(false)
     expect(withTelemetry.ui.worktreeCardsIntroNoticeSeen).toBe(true)
-    expect(withTelemetry.ui.worktreeCardsUpdateNoticeSeen).toBe(true)
+    expect(withTelemetry.ui).not.toHaveProperty('worktreeCardsUpdateNoticeSeen')
     expect(withTelemetry.ui.appRailIntroSeen).toBe(true)
   })
 
@@ -342,7 +340,7 @@ describe('floating workspace default cohort', () => {
     writeDataFile({
       repos: [makeRepo()],
       settings: { experimentalNewWorktreeCardStyle: true },
-      ui: { worktreeCardsIntroNoticeSeen: true, worktreeCardsUpdateNoticeSeen: true }
+      ui: { worktreeCardsIntroNoticeSeen: true }
     })
     const existingV1 = createStore()
     expect(existingV1.getSettings()).toMatchObject({
@@ -381,7 +379,6 @@ describe('floating workspace default cohort', () => {
     })
     expect(fresh.getUI()).toMatchObject({
       worktreeCardsIntroNoticeSeen: true,
-      worktreeCardsUpdateNoticeSeen: true,
       worktreeCardsV2IntroNoticeSeen: true,
       worktreeCardsMinimalDisplayIntroSeen: false,
       appRailIntroSeen: true
