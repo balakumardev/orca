@@ -110,7 +110,7 @@ case "$mode" in
     echo "extra EDITED AGAIN" >> src/delta-extra.ts
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
   repair-many) # more new files than a repair may keep
-    mkdir -p src/gen; for i in $(seq 1 25); do echo "export const v$i = $i" > "src/gen/f$i.ts"; done
+    mkdir -p src/gen; for i in $(seq 1 205); do echo "export const v$i = $i" > "src/gen/f$i.ts"; done
     printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"x","usage":{"input_tokens":10,"output_tokens":5}}\n' ;;
   repair-symlink) # replaces an upstream file with a symlink
     rm src/delta.ts; ln -s /etc/hosts src/delta.ts
@@ -279,7 +279,7 @@ check "the file an earlier repair round added is in the next round's list, as ki
 check "a later repair round may edit the file an earlier one added, and it stays" grep -q 'extra EDITED AGAIN' <(git -C "$tmp/rn.repo" show "$(facts rn .merge_sha):src/delta-extra.ts")
 check "...recorded with the earlier edits (the lists are kept across rounds)" test "$(facts rn '[(.repair_edits | join(",")), (.repair_new_files | join(","))] | join(" ")')" = "src/delta-extra.ts,src/delta.ts src/delta-extra.ts"
 round rm repair repair-many 2 flash r1
-check "at most 20 new files stay" test "$(facts rm '.repair_new_files | length')" = 20
+check "at most 200 new files stay" test "$(facts rm '.repair_new_files | length')" = 200
 check "the others are removed and reported" test "$(facts rm '.out_of_scope | length')" = 5
 round rs repair repair-symlink 2 flash r1
 check "an upstream file replaced by a symlink is put back" test "$(git -C "$tmp/rs.repo" ls-tree "$(facts rs .merge_sha)" -- src/delta.ts | cut -c1-6)" = 100644

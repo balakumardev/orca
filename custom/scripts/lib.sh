@@ -325,7 +325,7 @@ repair_new_file_path_ok() {
 # The most new files a repair round may keep (read by sync-merge.sh finish), and the largest one (bytes). A model that needs more than that is not
 # repairing a merge.
 # shellcheck disable=SC2034
-REPAIR_NEW_FILES_MAX=20
+REPAIR_NEW_FILES_MAX=200 # a sanity bound only: splitting large files needs many, and dropping one breaks its imports
 REPAIR_NEW_FILE_MAX_BYTES=1048576
 
 # repair_new_file_keepable PATH: finish keeps the untracked file PATH that a repair round created (run from the root of the work tree): a path
