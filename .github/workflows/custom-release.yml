@@ -18,7 +18,7 @@ name: custom-release
 #                `build:desktop` have run, and deleted again right after the build / the notarization;
 #              - the keychain is temporary, locked down to codesign, and removed in an `if: always()` step.
 #   publish  ubuntu, only when publish=true, needs plan+build, `contents: write`: uploads the exact verified zip.
-#   alert    ubuntu, only when a job above failed in a way custom-alerts.yml does not report.
+#   alert    ubuntu, every run on custom whose build or publish did not succeed: one ntfy message.
 #
 # RUNNER (the `build` job): the repository variable RELEASE_RUNS_ON holds the `runs-on` value as JSON. Unset, the job uses the
 #   hosted `macos-15` (free for this public repo, but GitHub's macOS arm64 pool often never hands out a runner: "The job was not
