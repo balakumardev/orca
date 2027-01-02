@@ -72,6 +72,8 @@ merge_custom_change() { # PATH: rule (b)
   [ "$rc" -lt 128 ] || die "not resumable: git merge-file failed on $1 (exit $rc)" # a binary file
   git checkout -q "$RESUME_HEAD" -- "$1"
   cat "$work/ours" > "$1"
+  # Staged here: finish stages what differs from the fresh merge, so a merge equal to it left the previous candidate's file staged.
+  git add --sparse -- "$1"
   [ "$rc" -eq 0 ] || printf '%s\n' "$1" >> "$work/open"
 }
 

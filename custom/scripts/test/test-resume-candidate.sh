@@ -19,16 +19,18 @@ check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else
 edit() { awk -v t="$2" -v n="$3" 'NR == n { print t; next } { print }' "$1" > "$1.new" && mv "$1.new" "$1"; } # FILE TEXT LINE
 
 # Upstream 1.0.0 -> 1.0.1 changes line 5 of theta; we change the same line, so the merge conflicts. `other` is untouched by us.
+# Upstream also changes `page`, which we do not touch until after the previous candidate exists.
 src="$tmp/source"
 git init -q -b main "$src"
 (
   cd "$src"
   mkdir src
-  for f in theta other; do seq 1 40 | sed "s/^/$f line /" > "src/$f.ts"; done
+  for f in theta other page; do seq 1 40 | sed "s/^/$f line /" > "src/$f.ts"; done
   seq 1 40 | sed 's/.*/export const util&: number = &/' > src/util.ts
   git add -A && git commit -q -m "upstream 1.0.0" && git tag v1.0.0
   git branch custom
   edit src/theta.ts "theta UPSTREAM" 5
+  edit src/page.ts "page UPSTREAM" 5
   mkdir src/lib && git mv src/util.ts src/lib/util.ts
   git add -A && git commit -q -m "upstream 1.0.1" && git tag v1.0.1
   git checkout -q custom
@@ -97,11 +99,14 @@ check "same custom: canonical parents" test "$(git -C "$tmp/same/repo" rev-parse
 check "the bundle holds the resumed commit" git -C "$tmp/same/repo" bundle verify "$tmp/same/out/merge.bundle"
 
 # ---- custom moved, no overlap: custom's new changes merge into the previous content ----------------------------------------------
-( cd "$src" && edit src/theta.ts "theta CUSTOM TWO" 30 && printf "import { util1 } from './util'\nexport const mine = util1\n" > src/new-custom.ts && git add -A && git commit -q -m "more of ours" )
+( cd "$src" && edit src/theta.ts "theta CUSTOM TWO" 30 && edit src/page.ts "page CUSTOM LATE" 30 && printf "import { util1 } from './util'\nexport const mine = util1\n" > src/new-custom.ts && git add -A && git commit -q -m "more of ours" )
 fresh moved; resume moved "$HEAD1"
 check "custom moved: nothing unresolved" test "$(fact moved '.unresolved')" = false
 check "custom moved: the previous resolution stays" has_line moved src/theta.ts "theta BOTH"
 check "custom moved: custom's change is merged in" has_line moved src/theta.ts "theta CUSTOM TWO"
+# The merge of the two sides equals the fresh merge here: written only to the work tree, it was dropped from the commit.
+check "custom moved: a first change to a file upstream changed is kept" has_line moved src/page.ts "page CUSTOM LATE"
+check "custom moved: beside upstream's change to it" has_line moved src/page.ts "page UPSTREAM"
 check "custom moved: custom's new file keeps the fresh merge's repointed import" has_line moved src/new-custom.ts "import { util1 } from './lib/util'"
 check "custom moved: the repair edit stays" has_line moved src/other.ts "other REPAIRED"
 check "custom moved: the deletion stays" absent moved src/ours-only.ts
